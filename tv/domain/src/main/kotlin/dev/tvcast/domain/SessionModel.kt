@@ -32,7 +32,12 @@ sealed class SessionState(
         val since: Long,
     ) : SessionState(teardown = listOf(Effect.HidePin))
 
-    data class Connected(val senderId: String, val lastFrameAt: Long) : SessionState() {
+    /** [lastFrameAt]: last frame received (heartbeat); [lastPingSentAt]: our last PING (keepalive). */
+    data class Connected(
+        val senderId: String,
+        val lastFrameAt: Long,
+        val lastPingSentAt: Long,
+    ) : SessionState() {
         override fun heardFromPeer(now: Long): SessionState = copy(lastFrameAt = now)
     }
 
@@ -40,6 +45,7 @@ sealed class SessionState(
         val senderId: String,
         val config: StreamConfig,
         val lastFrameAt: Long,
+        val lastPingSentAt: Long,
     ) : SessionState(teardown = listOf(Effect.StopMedia)) {
         override fun heardFromPeer(now: Long): SessionState = copy(lastFrameAt = now)
     }
@@ -68,7 +74,10 @@ sealed class SessionEvent(
 
     data class ByeReceived(val reason: ByeReason) : SessionEvent()
 
-    /** Any other control frame (PING, PONG, …); it only proves the peer is alive. */
+    /** PING{t} from the sender; answered with PONG echoing [t]. */
+    data class PingReceived(val t: Long) : SessionEvent()
+
+    /** Any other control frame (PONG, RECEIVER_REPORT echo, …); it only proves the peer is alive. */
     data object FrameReceived : SessionEvent()
 
     /** Periodic timer; the current time is the `now` passed to [ReceiverSession.transition]. */
@@ -105,6 +114,12 @@ sealed interface Effect {
     data object RejectSecondClient : Effect
 
     data object CloseConnection : Effect
+
+    /** Keepalive PING{t} to the sender (docs/protocol.md §2.3: each side, every 1 s). */
+    data class SendPing(val t: Long) : Effect
+
+    /** PONG{t} echoing the t of a received PING. */
+    data class SendPong(val t: Long) : Effect
 }
 
 data class Transition(val state: SessionState, val effects: List<Effect> = emptyList())

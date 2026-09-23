@@ -5,6 +5,7 @@ import dev.tvcast.domain.SessionEvent.ClientConnected
 import dev.tvcast.domain.SessionEvent.Disconnected
 import dev.tvcast.domain.SessionEvent.HelloReceived
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
+import dev.tvcast.domain.SessionEvent.PingReceived
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
 import dev.tvcast.domain.SessionEvent.StreamStopReceived
@@ -57,7 +58,7 @@ class ReceiverSession(
     private fun hello(hello: HelloReceived, now: Long): Transition = when {
         hello.protocolVersion != PROTOCOL_VERSION -> versionMismatch()
         isTrusted(hello.senderId, hello.pairingToken) ->
-            Transition(Connected(hello.senderId, lastFrameAt = now), listOf(Effect.SendHelloAck(HelloStatus.OK)))
+            Transition(connectedAt(hello.senderId, now), listOf(Effect.SendHelloAck(HelloStatus.OK)))
         else -> startPairing(hello, now)
     }
 
@@ -104,7 +105,7 @@ class ReceiverSession(
     private fun paired(state: ShowingPin, now: Long): Transition {
         val token = tokens.next()
         return Transition(
-            Connected(state.senderId, lastFrameAt = now),
+            connectedAt(state.senderId, now),
             listOf(
                 Effect.HidePin,
                 Effect.StoreTrust(state.senderId, token),
@@ -115,16 +116,19 @@ class ReceiverSession(
 
     private fun connected(state: Connected, event: SessionEvent, now: Long): Transition = when (event) {
         is StreamStartReceived -> Transition(
-            Streaming(state.senderId, event.config, lastFrameAt = now),
+            Streaming(state.senderId, event.config, lastFrameAt = now, lastPingSentAt = state.lastPingSentAt),
             listOf(Effect.StartMedia(event.config)),
         )
-        Tick -> closeAfter(state, state.lastFrameAt, HEARTBEAT_TIMEOUT_MS, now)
+        Tick -> liveTick(state, state.lastFrameAt, state.lastPingSentAt, now) { state.copy(lastPingSentAt = now) }
         else -> anyActive(state, event)
     }
 
     private fun streaming(state: Streaming, event: SessionEvent, now: Long): Transition = when (event) {
-        StreamStopReceived -> Transition(Connected(state.senderId, lastFrameAt = now), listOf(Effect.StopMedia))
-        Tick -> closeAfter(state, state.lastFrameAt, HEARTBEAT_TIMEOUT_MS, now)
+        StreamStopReceived -> Transition(
+            Connected(state.senderId, lastFrameAt = now, lastPingSentAt = state.lastPingSentAt),
+            listOf(Effect.StopMedia),
+        )
+        Tick -> liveTick(state, state.lastFrameAt, state.lastPingSentAt, now) { state.copy(lastPingSentAt = now) }
         else -> anyActive(state, event)
     }
 
@@ -136,13 +140,27 @@ class ReceiverSession(
             Transition(state)
         }
 
+    /** A fresh live session: the heartbeat and the PING schedule both start now. */
+    private fun connectedAt(senderId: String, now: Long) = Connected(senderId, lastFrameAt = now, lastPingSentAt = now)
+
+    /** Connected/Streaming tick: drop a silent peer, otherwise PING once a second. */
+    private fun liveTick(
+        state: SessionState,
+        lastFrameAt: Long,
+        lastPingSentAt: Long,
+        now: Long,
+        pinged: () -> SessionState,
+    ): Transition = when {
+        isOverdue(lastFrameAt, HEARTBEAT_TIMEOUT_MS, now) -> closed(state)
+        now - lastPingSentAt >= PING_INTERVAL_MS -> Transition(pinged(), listOf(Effect.SendPing(t = now)))
+        else -> Transition(state)
+    }
+
     /** The peer is considered gone: undo what the state started and close, without a BYE. */
     private fun closeAfter(state: SessionState, since: Long, limitMs: Long, now: Long): Transition =
-        if (isOverdue(since, limitMs, now)) {
-            Transition(Advertising, state.teardown + Effect.CloseConnection)
-        } else {
-            Transition(state)
-        }
+        if (isOverdue(since, limitMs, now)) closed(state) else Transition(state)
+
+    private fun closed(state: SessionState) = Transition(Advertising, state.teardown + Effect.CloseConnection)
 
     /** Exactly at the limit is still in time (docs/protocol.md §2.3; receiver_session.feature boundaries). */
     private fun isOverdue(since: Long, limitMs: Long, now: Long): Boolean = now - since > limitMs
@@ -152,6 +170,7 @@ class ReceiverSession(
         is ByeReceived -> Transition(Advertising, state.teardown + Effect.CloseConnection)
         Disconnected -> Transition(Advertising, state.teardown)
         SecondClientConnected -> Transition(state, listOf(Effect.RejectSecondClient))
+        is PingReceived -> Transition(state, listOf(Effect.SendPong(t = event.t)))
         else -> Transition(state)
     }
 
@@ -167,6 +186,9 @@ class ReceiverSession(
 
         /** docs/protocol.md §2.3 "Keepalive": no frame of any type for 3 s. */
         const val HEARTBEAT_TIMEOUT_MS = 3_000L
+
+        /** docs/protocol.md §2.3 "Keepalive": each side sends PING every 1 s. */
+        const val PING_INTERVAL_MS = 1_000L
 
         /** docs/protocol.md §2.3: the PIN wait lasts up to 120 s. */
         const val PIN_WAIT_TIMEOUT_MS = 120_000L
