@@ -27,10 +27,6 @@ Feature: Receiver session state machine
       | showingPin   | PAIR_CONFIRM with a correct proof is received  | connected   | PAIR_RESULT ok true is sent, pairingToken issued |
 
     # docs/protocol.md §2.3: "protocolVersion mismatch -> HELLO_ACK{status:"version_mismatch"}, then BYE."
-    # Needs new glue: an `events` map entry for the HELLO-with-mismatched-version event (a HelloReceived
-    # with protocolVersion != 1) and an `effects` map entry for the combined HELLO_ACK/BYE effect text.
-    # See the report for exact step texts.
-    @pending-glue
     Examples: a sender speaking a different protocol version is refused
       | state       | event                                                  | nextState   | effect                                        |
       | handshaking | HELLO with a mismatched protocol version is received   | advertising | HELLO_ACK version_mismatch and BYE are sent   |
@@ -70,9 +66,8 @@ Feature: Receiver session state machine
 
   # A second sender is rejected at the moment its TCP connection is accepted (SecondClientConnected);
   # the receiver never reads far enough to see a HELLO from it, so it cannot be "rejected because of
-  # its HELLO" the way the earlier wording implied. Needs new glue: an event step for "a client B
-  # connects" without the (never-reached) HELLO. See the report for the exact step text.
-  @protocol-2.3 @pending-glue
+  # its HELLO" the way the earlier wording implied.
+  @protocol-2.3
   Scenario Outline: a second sender while one is already connected or streaming gets BYE busy
     Given the receiver session is in state <state> with sender A already connected
     When a client B connects
@@ -103,9 +98,7 @@ Feature: Receiver session state machine
 
   Rule: the control connection dropping (not a BYE) also returns any active state to advertising, without sending BYE
 
-  # Needs new glue: an `events` map entry for "the sender disconnects" (SessionEvent.Disconnected).
-  # See the report for the exact step text.
-  @protocol-2.3 @pending-glue
+  @protocol-2.3
   Scenario Outline: the sender disconnecting from any active state returns to advertising
     Given the receiver session is in state <state>
     When the sender disconnects
@@ -119,9 +112,7 @@ Feature: Receiver session state machine
 
   Rule: STREAM_STOP ends streaming and releases the media pipeline, without ending the session
 
-  # Needs new glue: an `events` map entry for "STREAM_STOP is received" (SessionEvent.StreamStopReceived)
-  # and an `effects` map entry for "media is stopped" (asserting Effect.StopMedia). See the report.
-  @protocol-2.2 @pending-glue
+  @protocol-2.2
   Scenario: STREAM_STOP while streaming returns to connected and stops the media pipeline
     Given the receiver session is in state streaming
     When STREAM_STOP is received
@@ -144,9 +135,7 @@ Feature: Receiver session state machine
 
   Rule: each side sends PING every 1 s while connected or streaming, measured from its own last PING (docs/protocol.md §2.3 "Keepalive")
 
-  # Needs new glue: Then steps "a PING is sent" / "no PING is sent" (checking the harness's
-  # keepaliveSent / effects for Effect.SendPing). See the report for exact step texts.
-  @protocol-2.3 @pending-glue
+  @protocol-2.3
   Scenario Outline: the receiver sends PING once a second while the session is live
     Given the receiver session is in state streaming with the last received frame at time 0 ms
     When the current time reaches <elapsedMs> ms with no frame received
@@ -160,9 +149,7 @@ Feature: Receiver session state machine
 
   Rule: a PING from the sender is answered by a PONG echoing the same t, in every active state (docs/protocol.md §2.3 "Keepalive")
 
-  # Needs new glue: a When step "PING with t {int} is received" (SessionEvent.PingReceived) and a Then
-  # step "PONG with t {int} is sent" (asserting Effect.SendPong). See the report for exact step texts.
-  @protocol-2.3 @pending-glue
+  @protocol-2.3
   Scenario Outline: PING is answered with PONG in every active state, including while the PIN is shown
     Given the receiver session is in state <state>
     When PING with t <t> is received
@@ -177,9 +164,7 @@ Feature: Receiver session state machine
 
   Rule: a PING received before HELLO does not extend the 5 s handshake deadline (docs/protocol.md §2.3 "Handshake timeout")
 
-  # Needs new glue: a When step "PING with t {int} is received at time {long} ms" (SessionEvent.PingReceived
-  # at an explicit `now`, distinct from the default-`now` PING step above). See the report.
-  @protocol-2.3 @pending-glue
+  @protocol-2.3
   Scenario: a PING before HELLO does not push back the handshake deadline
     Given the receiver session is in state handshaking since time 0 ms
     When PING with t 4000 is received at time 4000 ms
@@ -215,9 +200,7 @@ Feature: Receiver session state machine
       | 120000    | showingPin  |
       | 120001    | advertising |
 
-  # Needs new glue: an `effects` map entry for "BYE with reason timeout is sent" and a Then step
-  # "the PIN is hidden" (checking the harness's pinOnScreen). See the report for exact step texts.
-  @protocol-2.3 @pending-glue
+  @protocol-2.3
   Scenario: the PIN wait timeout hides the PIN and sends BYE timeout
     Given the receiver session is in state showingPin with attemptsLeft 3
     When the current time reaches 120001 ms with no frame received
