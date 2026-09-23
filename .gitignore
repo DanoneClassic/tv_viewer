@@ -25,3 +25,5 @@ __pycache__/
 # claude local
 .claude/settings.local.json
 .claude/worktrees/
+mac_mutated/
+mac/.build-muter/
