@@ -48,6 +48,13 @@ class SessionHarness(
     var pinOnScreen: String? = null
         private set
 
+    /** The Mac named on the pairing screen ("Pair with …"), or null. */
+    var pairingWith: String? = null
+        private set
+
+    /** Keepalive frames the receiver put on the wire, e.g. "PING 1000", "PONG 7". */
+    val keepaliveSent = mutableListOf<String>()
+
     /** The nonce the sender received in the last HELLO_ACK. */
     var nonceOnWire: Nonce? = null
         private set
@@ -67,14 +74,26 @@ class SessionHarness(
 
     private fun perform(effect: Effect) {
         when (effect) {
-            is Effect.ShowPin -> pinOnScreen = effect.pin
-            Effect.HidePin -> pinOnScreen = null
+            is Effect.ShowPin -> showPin(effect)
+            Effect.HidePin -> hidePin()
+            is Effect.SendPing -> keepaliveSent += "PING ${effect.t}"
+            is Effect.SendPong -> keepaliveSent += "PONG ${effect.t}"
             is Effect.SendHelloAck -> nonceOnWire = effect.nonce
             is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
             is Effect.StartMedia -> mediaRunningWith = effect.config
             Effect.StopMedia -> mediaRunningWith = null
             else -> Unit
         }
+    }
+
+    private fun showPin(effect: Effect.ShowPin) {
+        pinOnScreen = effect.pin
+        pairingWith = effect.senderName
+    }
+
+    private fun hidePin() {
+        pinOnScreen = null
+        pairingWith = null
     }
 
     fun connect(at: Long = now) = on(SessionEvent.ClientConnected, at)

@@ -37,6 +37,7 @@ class ReceiverSessionKeepaliveTest {
 
         tv.tick(2_000)
         assertThat(tv.effects).containsExactly(Effect.SendPing(t = 2_000))
+        assertThat(tv.keepaliveSent).containsExactly("PING 1000", "PING 2000")
     }
 
     @Test
@@ -96,6 +97,7 @@ class ReceiverSessionKeepaliveTest {
         tv.toState(state, at = 0).on(SessionEvent.PingReceived(t = 987_654_321L), at = 500)
 
         assertThat(tv.effects).containsExactly(Effect.SendPong(t = 987_654_321L))
+        assertThat(tv.keepaliveSent).containsExactly("PONG 987654321")
         assertThat(SessionHarness.nameOf(tv.state)).isEqualTo(state)
     }
 

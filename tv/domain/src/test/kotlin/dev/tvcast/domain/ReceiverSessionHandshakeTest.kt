@@ -61,6 +61,7 @@ class ReceiverSessionHandshakeTest {
         tv.hello(NEW_SENDER, null, name = "Данила MacBook Pro", at = 10)
 
         assertThat(tv.effects).contains(Effect.ShowPin("0420", senderName = "Данила MacBook Pro"))
+        assertThat(tv.pairingWith).isEqualTo("Данила MacBook Pro")
     }
 
     @Test
