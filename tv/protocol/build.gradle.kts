@@ -73,14 +73,24 @@ pitest {
     pitestVersion.set(libs.versions.pitest.get())
     targetClasses.set(setOf("dev.tvcast.protocol.*"))
     targetTests.set(setOf("dev.tvcast.protocol.*"))
-    // kotlinx-serialization generates a `$$serializer` class and a
-    // `$Companion` object per @Serializable class (the encode/decode loops
-    // over kotlinx's own Encoder/Decoder API, plus the `Companion.serializer()`
-    // accessor). Both are compiler codegen, not logic we wrote, so mutating
-    // them does not test anything of ours; excluded to keep the PIT score
-    // meaningful (skill mutation-hardening: design equivalent mutants away
-    // rather than chase them).
-    excludedClasses.set(setOf("dev.tvcast.protocol.*\$\$serializer", "dev.tvcast.protocol.*\$Companion"))
+    // kotlinx-serialization generates a `$$serializer` class per
+    // @Serializable class (the encode/decode loop over kotlinx's own
+    // Encoder/Decoder API). It is compiler codegen, not logic we wrote, so
+    // mutating it does not test anything of ours; excluded to keep the PIT
+    // score meaningful (skill mutation-hardening: design equivalent
+    // mutants away rather than chase them).
+    //
+    // NOT excluded: `*$Companion`. A blanket companion-object exclusion
+    // was tried and reverted — MediaPacket's companion holds `decode`,
+    // `encodedFlags` and `streamFor`, and ControlFrameDecoder's companion
+    // holds `decodeMessage`/`payloadDecoders`/`buildJson`, all hand-written
+    // decoding logic, not codegen. Excluding `$Companion` wholesale hid
+    // those from mutation entirely. The only generated per-DTO companion
+    // member is the thin `serializer()` accessor kotlinx adds to each
+    // ControlWireDto's existing companion (it already declares `from()`);
+    // that accessor is exercised (and killable) via every encode/decode
+    // path, so no separate exclusion is needed for it.
+    excludedClasses.set(setOf("dev.tvcast.protocol.*\$\$serializer"))
     outputFormats.set(setOf("XML", "HTML"))
     timestampedReports.set(false)
     mutators.set(setOf("STRONGER"))
