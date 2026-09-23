@@ -139,19 +139,29 @@ object JsonParser {
 
         fun parseNumber(): JsonValue.Num {
             val start = pos
-            if (!isAtEnd() && peek() == '-') pos++
+            consumeSign()
             if (isAtEnd() || !peek().isDigit()) throw JsonParseException("Invalid number at $pos")
             consumeDigits()
-            if (!isAtEnd() && peek() == '.') {
-                pos++
-                consumeDigits()
-            }
-            if (!isAtEnd() && (peek() == 'e' || peek() == 'E')) {
-                pos++
-                if (!isAtEnd() && (peek() == '+' || peek() == '-')) pos++
-                consumeDigits()
-            }
+            consumeFraction()
+            consumeExponent()
             return JsonValue.Num(text.substring(start, pos))
+        }
+
+        private fun consumeSign() {
+            if (!isAtEnd() && peek() == '-') pos++
+        }
+
+        private fun consumeFraction() {
+            if (isAtEnd() || peek() != '.') return
+            pos++
+            consumeDigits()
+        }
+
+        private fun consumeExponent() {
+            if (isAtEnd() || (peek() != 'e' && peek() != 'E')) return
+            pos++
+            if (!isAtEnd() && (peek() == '+' || peek() == '-')) pos++
+            consumeDigits()
         }
 
         private fun consumeDigits() {
