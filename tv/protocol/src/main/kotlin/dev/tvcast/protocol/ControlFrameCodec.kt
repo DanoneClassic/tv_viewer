@@ -25,7 +25,14 @@ sealed interface ControlDecodeResult {
  */
 object ControlFrameCodec {
 
-    internal val json = Json { encodeDefaults = true }
+    internal val json = buildJson()
+
+    // `Json { ... }` is an inline function, so isolating the builder call
+    // in a real (non-inline) function gives PIT's coverage/kill tracking a
+    // proper call boundary to attribute to, rather than a synthetic
+    // "json$lambda$0" that Kotlin/PIT sometimes mis-tracks across forked
+    // mutant JVMs (see reports/mutation/equivalent.md history on this branch).
+    private fun buildJson(): Json = Json { encodeDefaults = true }
 
     // Table-driven so `encode` stays a single lookup instead of a 14-way
     // `when` (keeps cyclomatic complexity low, skill `mutation-hardening`).

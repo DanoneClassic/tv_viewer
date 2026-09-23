@@ -55,7 +55,11 @@ class ControlFrameDecoder {
 
     companion object {
         private const val LENGTH_FIELD_SIZE = 4
-        private val json = Json { ignoreUnknownKeys = true }
+        private val json = buildJson()
+
+        // See ControlFrameCodec's buildJson() for why this builder call is
+        // isolated in its own non-inline function.
+        private fun buildJson(): Json = Json { ignoreUnknownKeys = true }
 
         // Table-driven dispatch keeps this file's cyclomatic complexity low:
         // one map lookup instead of a 14-branch `when` per message type.
