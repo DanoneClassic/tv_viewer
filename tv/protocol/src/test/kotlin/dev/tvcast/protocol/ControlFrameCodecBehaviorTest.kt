@@ -149,6 +149,25 @@ class ControlFrameCodecBehaviorTest {
     }
 
     @Test
+    fun `StreamStop and KeyframeRequest are equal to their own type only`() {
+        assertThat(ControlMessage.StreamStop()).isEqualTo(ControlMessage.StreamStop())
+        assertThat(ControlMessage.StreamStop().hashCode()).isEqualTo(ControlMessage.StreamStop().hashCode())
+        assertThat(ControlMessage.StreamStop()).isNotEqualTo(ControlMessage.KeyframeRequest())
+        assertThat(ControlMessage.StreamStop()).isNotEqualTo("not a message")
+
+        assertThat(ControlMessage.KeyframeRequest()).isEqualTo(ControlMessage.KeyframeRequest())
+        assertThat(ControlMessage.KeyframeRequest().hashCode()).isEqualTo(ControlMessage.KeyframeRequest().hashCode())
+        assertThat(ControlMessage.KeyframeRequest()).isNotEqualTo(ControlMessage.StreamStop())
+        assertThat(ControlMessage.KeyframeRequest()).isNotEqualTo("not a message")
+
+        // Literal values, not just self-consistency: two instances would
+        // still report equal hashCodes even if hashCode() were mutated to
+        // always return 0, so pin the actual (distinct, non-zero) values.
+        assertThat(ControlMessage.StreamStop().hashCode()).isEqualTo(ControlMessage.TYPE_STREAM_STOP)
+        assertThat(ControlMessage.KeyframeRequest().hashCode()).isEqualTo(ControlMessage.TYPE_KEYFRAME_REQUEST)
+    }
+
+    @Test
     fun `bad_length and oversize do not stop the decoder from recognising a well-formed frame after them`() {
         val decoder = ControlFrameDecoder()
         val badLength = hexToBytes("00000000") // length 0

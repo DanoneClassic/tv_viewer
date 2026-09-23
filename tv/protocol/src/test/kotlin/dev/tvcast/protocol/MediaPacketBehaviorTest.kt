@@ -71,5 +71,11 @@ class MediaPacketBehaviorTest {
         assertThat(a).isNotEqualTo(differentHeader)
         assertThat(a).isNotEqualTo("not a packet")
         assertThat(a.toString()).contains("MediaPacket").contains("3 bytes")
+
+        // hashCode's exact formula (31 * header.hashCode() + payload.contentHashCode())
+        // computed independently here (unmutated test code) against the
+        // production value, so a `*`<->`/` or `+`<->`-` mutant there changes
+        // the result and this assertion actually fails.
+        assertThat(a.hashCode()).isEqualTo(31 * header.hashCode() + byteArrayOf(1, 2, 3).contentHashCode())
     }
 }
