@@ -33,13 +33,13 @@ crap: crap-mac crap-tv
 
 crap-mac:
 	@if [ -f mac/Package.swift ]; then \
-	  $(SWIFT) test --enable-code-coverage >/dev/null && \
+	  (cd mac && swift test --enable-code-coverage >/dev/null 2>&1) && \
 	  $(PY) -m tools.crap swift --package mac --out reports/crap/mac ; \
 	else echo "mac/: skip"; fi
 
 crap-tv:
 	@if [ -x tv/gradlew ]; then \
-	  $(GRADLE) test jacocoTestReport >/dev/null && \
+	  (cd tv && ./gradlew --console=plain test jacocoTestReport >/dev/null) && \
 	  $(PY) -m tools.crap kotlin --jacoco-glob 'tv/*/build/reports/jacoco/test/jacocoTestReport.xml' --out reports/crap/tv ; \
 	else echo "tv/: skip"; fi
 
