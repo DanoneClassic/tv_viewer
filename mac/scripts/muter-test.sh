@@ -32,6 +32,10 @@ set -m # job control: the test command gets its own process group, so we
        # can kill the whole tree (swift test spawns child test-runner
        # processes) instead of only the top-level `swift test` process.
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/timeout-guard.sh
+source "${SCRIPT_DIR}/lib/timeout-guard.sh"
+
 export PATH="${MUTER_TEST_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
 
 SCRATCH_PATH="${MUTER_TEST_SCRATCH_PATH:-.build-muter}"
@@ -55,38 +59,8 @@ force_recompile() {
         -exec touch -t "${future_stamp}" {} + 2>/dev/null || true
 }
 
-# Runs "$@" with a hard wall-clock timeout, killing the whole process
-# group on expiry. Exit status: the command's own status if it finished
-# in time, or a non-zero status (from SIGKILL) if it was timed out --
-# either way Muter sees a failure and counts the mutant as killed.
-run_with_timeout() {
-    local timeout_seconds="$1"
-    shift
-
-    "$@" &
-    local child=$!
-
-    (
-        sleep "${timeout_seconds}"
-        if kill -0 "${child}" 2>/dev/null; then
-            echo "muter-test.sh: TIMEOUT after ${timeout_seconds}s, killing process group ${child}" >&2
-            kill -TERM -"${child}" 2>/dev/null || kill -TERM "${child}" 2>/dev/null || true
-            sleep 5
-            kill -KILL -"${child}" 2>/dev/null || kill -KILL "${child}" 2>/dev/null || true
-        fi
-    ) &
-    local watchdog=$!
-
-    local status=0
-    wait "${child}" || status=$?
-
-    # The watchdog is no longer needed once the child is done; silence
-    # the "Terminated" job-control notice this can print.
-    kill "${watchdog}" 2>/dev/null || true
-    wait "${watchdog}" 2>/dev/null || true
-
-    return "${status}"
-}
+# run_with_timeout is defined in lib/timeout-guard.sh (sourced above) --
+# on expiry Muter sees a non-zero exit and counts the mutant as killed.
 
 main() {
     force_recompile "${SOURCE_DIRS}"
