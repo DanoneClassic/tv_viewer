@@ -1,0 +1,138 @@
+# TV Cast Wire Protocol v1
+
+This is the contract between the Mac **sender** and the TV **receiver**. The golden vectors in `specs/vectors/` pin every byte-level rule below, and both implementations are tested against them. Any change here needs a version bump or an ADR, plus updated vectors, in the same branch.
+
+All multi-byte integers are **big-endian**. Sequence numbers are unsigned and wrap around.
+
+## 1. Discovery (mDNS / DNS-SD)
+
+The receiver advertises `_tvcast._tcp.local.` on its control port. The default control port is **47800**, and any free port is allowed.
+
+TXT record:
+
+| key | example | meaning |
+|---|---|---|
+| `v` | `1` | protocol version |
+| `id` | `8c7e…` (UUID, lowercase) | stable receiver id (persisted on the TV) |
+| `nm` | `Living Room TV` | human name |
+| `md` | `Sony BRAVIA` | model (optional) |
+| `res` | `3840x2160` | max display resolution |
+| `vc` | `h264,hevc` | supported video codecs |
+| `ac` | `pcm` | supported audio codecs |
+
+The sender also supports **manual entry** `host:port`, which is used when mDNS is blocked and on the emulator.
+
+## 2. Control channel (TCP)
+
+The sender connects to `receiver:controlPort`. `TCP_NODELAY` is set on both sides. One control connection = one session.
+
+### 2.1 Framing
+
+```
++----------------+--------+---------------------+
+| length: u32 BE | type:u8| payload (length-1)  |
++----------------+--------+---------------------+
+```
+- `length` counts the type byte plus the payload, so `length ≥ 1`.
+- `length > 65536` is a protocol error. The receiver of such a frame closes the connection with `BYE{reason:"protocol_error"}`.
+- The payload is UTF-8 JSON (an object). Unknown fields MUST be ignored. Missing required fields are a protocol error.
+- A decoder must handle partial reads: one TCP read may contain half a frame or several frames.
+
+### 2.2 Message types
+
+| code | name | dir | payload |
+|---|---|---|---|
+| `0x01` | `HELLO` | S→R | `{"protocolVersion":1,"deviceId":str,"deviceName":str,"pairingToken":str?}` |
+| `0x02` | `HELLO_ACK` | R→S | `{"protocolVersion":1,"deviceId":str,"deviceName":str,"status":"ok"\|"pairing_required"\|"version_mismatch","nonce":str?,"display":{"width":int,"height":int,"refreshHz":int},"videoCodecs":[str],"audioCodecs":[str]}` |
+| `0x03` | `PAIR_CONFIRM` | S→R | `{"proof":str}` (base64) |
+| `0x04` | `PAIR_RESULT` | R→S | `{"ok":bool,"pairingToken":str?,"attemptsLeft":int}` |
+| `0x10` | `STREAM_START` | S→R | `{"video":{"codec":"h264","width":int,"height":int,"fps":int,"bitrate":int},"audio":{"codec":"pcm","sampleRate":48000,"channels":2}\|null}` |
+| `0x11` | `STREAM_STARTED` | R→S | `{"mediaPort":int}` (UDP port the receiver listens on) |
+| `0x12` | `STREAM_STOP` | both | `{}` |
+| `0x20` | `KEYFRAME_REQUEST` | R→S | `{}` |
+| `0x21` | `RECEIVER_REPORT` | R→S | `{"received":int,"lost":int,"lateFrames":int,"jitterMs":int,"decodeMs":int}` (since the previous report) |
+| `0x22` | `STREAM_RECONFIGURE` | S→R | same as `STREAM_START.video` (bitrate/resolution change without restart) |
+| `0x30` | `PING` | both | `{"t":int}` (sender monotonic ms) |
+| `0x31` | `PONG` | both | `{"t":int}` (echo) |
+| `0x7F` | `BYE` | both | `{"reason":"user"\|"protocol_error"\|"timeout"\|"version_mismatch"\|"pairing_failed"\|"busy"}` |
+
+Unknown message types are ignored (forward compatibility), except inside the handshake. See 2.3.
+
+### 2.3 Session flow
+
+```
+S: HELLO ──────────────────────────────▶ R
+R: HELLO_ACK(status=ok | pairing_required{nonce})
+   └─ pairing_required: R shows a 4-digit PIN on screen
+S: PAIR_CONFIRM{proof} ────────────────▶ R        (user typed the PIN on the Mac)
+R: PAIR_RESULT{ok, pairingToken}                  (attemptsLeft decreases; 0 → BYE pairing_failed)
+S: STREAM_START ───────────────────────▶ R
+R: STREAM_STARTED{mediaPort}
+   … UDP media S→R, RECEIVER_REPORT every 1 s, KEYFRAME_REQUEST on loss …
+either: STREAM_STOP / BYE
+```
+- `protocolVersion` mismatch → `HELLO_ACK{status:"version_mismatch"}`, then `BYE`.
+- The receiver accepts **one** active session. A second sender gets `BYE{reason:"busy"}`.
+- **Keepalive:** each side sends `PING` every 1 s. If no frame of any type arrives for **3 s**, the peer is considered gone.
+- **Handshake timeout:** 5 s without `HELLO` after connecting → close. The wait for the PIN is exempt from timeouts. It lasts up to 120 s.
+
+### 2.4 Pairing
+
+- The PIN has 4 decimal digits, `0000`–`9999`, drawn uniformly from a CSPRNG. It is regenerated for each pairing attempt window.
+- `nonce` is 16 random bytes, base64 (standard, padded).
+- `proof = base64( HMAC-SHA256( key = UTF8(PIN), message = nonceBytes ‖ UTF8(senderDeviceId) ) )`.
+- The receiver verifies the proof with a constant-time comparison and allows **3 attempts** per nonce.
+- On success the receiver issues `pairingToken` = 32 random bytes, base64. The receiver stores `(senderDeviceId → token)` and the sender stores `(receiverId → token)` in the Keychain. A later `HELLO` with a known token gets `status:"ok"` right away, like reconnecting an already paired iPad.
+
+## 3. Media channel (UDP, sender → receiver only)
+
+The receiver sends all feedback over TCP. That keeps NAT and emulator setups simple, because a single UDP redirect is enough.
+
+### 3.1 Packet
+
+```
+ 0               1               2               3
++-------+-------+---------------+-------------------------------+
+|ver(4) |strm(4)|    flags      |        sequence (u16)         |
++-------+-------+---------------+-------------------------------+
+|                         frameId (u32)                         |
++---------------------------------------------------------------+
+|                        timestamp (u32)                        |
++-------------------------------+-------------------------------+
+|       fragmentIndex (u16)     |       fragmentCount (u16)     |
++-------------------------------+-------------------------------+
+|                        payload …                              |
+```
+- Header = **16 bytes**. `ver` = `1`. `strm`: `0` = video, `1` = audio. Other values are dropped.
+- `flags`: bit0 `KEYFRAME`, bit1 `CODEC_CONFIG` (the payload starts with SPS/PPS), bits 2–7 reserved (sent as 0, ignored).
+- `sequence`: per stream, +1 per packet, wraps at 65536.
+- `frameId`: per stream, +1 per frame (access unit), wraps at 2³².
+- `timestamp`: a **90 kHz** clock for video. For audio it is the **sample index** at the sample rate.
+- `fragmentIndex < fragmentCount`, `fragmentCount ≥ 1`. A packet that violates this is dropped.
+- The maximum datagram is **1200 bytes**, so the maximum payload is **1184 bytes**. All fragments except the last carry exactly 1184 bytes.
+- A datagram shorter than 16 bytes is dropped.
+
+### 3.2 Video payload
+
+H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every keyframe the sender puts SPS and PPS before the IDR and sets `KEYFRAME|CODEC_CONFIG` on all of that frame's fragments. The encoder runs in real time with no B-frames (no reordering). A keyframe comes every 2 s and also on request.
+
+### 3.3 Audio payload
+
+PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 ms per packet** (240 frames = 960 bytes), so `fragmentCount = 1`.
+
+## 4. Receiver rules (the latency-first policy)
+
+1. **Reassembly:** a frame is complete when all `fragmentCount` fragments have arrived. Duplicates are ignored.
+2. **Freshness beats completeness:** when frame N completes, every incomplete frame older than N is discarded and counted as `lateFrames`. A frame is never held back to wait for an older one.
+3. **Decodability:** after a discarded or lost frame, P-frames are not decodable. The receiver drops frames until the next `KEYFRAME` and sends `KEYFRAME_REQUEST`. It sends at most **one request per 250 ms**.
+4. **Loss accounting:** sequence gaps are computed modulo 2¹⁶ per stream. A packet that is more than 32768 behind the highest sequence seen is treated as a wrap-around, not as a reordered packet.
+5. **Stale limit:** an incomplete frame older than **100 ms** (by arrival time) is discarded.
+6. **Audio jitter buffer:** the target depth is 40 ms. Playback starts once 40 ms is buffered. If depth > 120 ms, drop the oldest packets until it is back at 40 ms (catch-up). On underrun, play silence and re-buffer.
+7. **Video render:** a decoded frame is rendered immediately. It is not scheduled by timestamp.
+
+## 5. Sender rules
+
+1. **Adaptive bitrate (AIMD)** driven by `RECEIVER_REPORT`: if loss > 2 % or `lateFrames` > 0, multiply the bitrate by 0.8, but not below 2 Mbps. If loss is 0 for 3 reports in a row, add 1 Mbps, up to the profile max. Changes go through `STREAM_RECONFIGURE` plus an encoder property update. The encoder is never restarted.
+2. **Profiles:** `lowLatency` (1080p60, max 12 Mbps, default), `balanced` (1080p60, 20 Mbps), `quality` (up to 4K30 when the TV supports it, 35 Mbps).
+3. **Resolution:** the smaller of (the TV display, the Mac display, the profile limit), keeping the Mac aspect ratio, with even dimensions.
+4. **KEYFRAME_REQUEST:** the next encoded frame is forced to be an IDR.

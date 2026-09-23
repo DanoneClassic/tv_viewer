@@ -1,0 +1,25 @@
+.DS_Store
+# build outputs
+build/
+reports/
+!reports/mutation/equivalent.md
+mac/.build/
+mac/.swiftpm/
+*.xcodeproj/xcuserdata/
+tv/.gradle/
+tv/**/build/
+tv/local.properties
+.kotlin/
+*.apk
+*.dmg
+# python
+__pycache__/
+.pytest_cache/
+*.pyc
+# ide
+.idea/
+.vscode/
+*.iml
+# claude local
+.claude/settings.local.json
+.claude/worktrees/

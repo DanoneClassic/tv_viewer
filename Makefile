@@ -1,0 +1,76 @@
+# TV Cast — single entry point for tests and quality gates. See CLAUDE.md.
+SHELL := /bin/bash
+export JAVA_HOME ?= /opt/homebrew/opt/openjdk@17
+export ANDROID_HOME ?= /opt/homebrew/share/android-commandlinetools
+export PATH := $(ANDROID_HOME)/platform-tools:$(ANDROID_HOME)/emulator:$(JAVA_HOME)/bin:$(PATH)
+
+PY      := python3
+GRADLE  := cd tv && ./gradlew --console=plain
+SWIFT   := cd mac && swift
+MODULE  ?=
+
+.PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate \
+        mac-app tv-apk emu-up emu-link tv-install interop
+
+## ---------- tests ----------
+test: test-tools test-mac test-tv
+
+test-tools:
+	$(PY) -m pytest -q tools
+
+test-mac:
+	@if [ -f mac/Package.swift ]; then $(SWIFT) test --enable-code-coverage; else echo "mac/: no package yet"; fi
+
+test-tv:
+	@if [ -x tv/gradlew ]; then $(GRADLE) test; else echo "tv/: no gradle project yet"; fi
+
+## ---------- architecture ----------
+arch:
+	$(PY) -m tools.archlint --config tools/archlint/layers.toml --root .
+
+## ---------- CRAP ----------
+crap: crap-mac crap-tv
+
+crap-mac:
+	@if [ -f mac/Package.swift ]; then \
+	  $(SWIFT) test --enable-code-coverage >/dev/null && \
+	  $(PY) -m tools.crap swift --package mac --out reports/crap/mac ; \
+	else echo "mac/: skip"; fi
+
+crap-tv:
+	@if [ -x tv/gradlew ]; then \
+	  $(GRADLE) test jacocoTestReport >/dev/null && \
+	  $(PY) -m tools.crap kotlin --jacoco-glob 'tv/*/build/reports/jacoco/test/jacocoTestReport.xml' --out reports/crap/tv ; \
+	else echo "tv/: skip"; fi
+
+## ---------- mutation ----------
+mutation: mutation-mac mutation-tv
+
+mutation-mac:
+	@if [ -f mac/muter.conf.yml ]; then cd mac && muter run --format plain $(if $(MODULE),--files-to-mutate Sources/$(MODULE)) | tee ../reports/mutation-mac.txt; else echo "mac/: muter not configured yet"; fi
+
+mutation-tv:
+	@if [ -x tv/gradlew ]; then $(GRADLE) $(if $(MODULE),:$(MODULE):pitest,pitest); else echo "tv/: skip"; fi
+
+## ---------- all gates ----------
+gate: test arch crap mutation
+	@echo "✅ gate passed"
+
+## ---------- build / run ----------
+mac-app:
+	mac/scripts/bundle.sh
+
+tv-apk:
+	$(GRADLE) :app:assembleDebug
+
+emu-up:
+	tools/emulator/emu-up.sh
+
+emu-link:
+	tools/emulator/emu-link.sh
+
+tv-install:
+	tools/emulator/tv-install.sh
+
+interop:
+	tools/interop/run.sh
