@@ -2,6 +2,16 @@
   "description": "Packetizer fragmentation, docs/protocol.md §3.1 (max payload 1184 bytes per fragment; sequence u16 wraps at 65536 per stream; frameId u32 wraps at 2^32). 'fragments' lists (fragmentIndex, fragmentCount, payloadLength) in order for the given frame size; sequence-numbered cases also carry the per-fragment 'sequence' value.",
   "cases": [
     {
+      "name": "frame size 0 bytes -> no packets (empty access units are never sent)",
+      "input": {
+        "frameSizeBytes": 0
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": []
+      }
+    },
+    {
       "name": "frame size 1 bytes -> fragments",
       "input": {
         "frameSizeBytes": 1

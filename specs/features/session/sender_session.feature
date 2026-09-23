@@ -68,7 +68,16 @@ Feature: Sender session state machine
       | 3000      | streaming          |
       | 3001      | failed(timeout)    |
 
-  Note: docs/protocol.md §2.3 "Handshake timeout" (5 s without HELLO after connecting -> close) is a
-  receiver-side rule, since HELLO is sent by the sender immediately after connecting; it is specified
-  for the receiver session below, not here. The protocol does not state a sender-side timeout while
-  waiting for HELLO_ACK — see the ambiguities list in specs/README.md.
+  Rule: the sender waits at most 5 s for HELLO_ACK after sending HELLO, then fails without retrying (docs/protocol.md §2.3 "Handshake timeout")
+
+  @protocol-2.3
+  Scenario Outline: waiting for HELLO_ACK at exactly 5 s and one tick either side
+    Given the sender session is in state handshaking with HELLO sent at time 0 ms
+    When the current time reaches <elapsedMs> ms with no HELLO_ACK received
+    Then the session state is <state>
+
+    Examples: 4999/5000/5001 ms boundary
+      | elapsedMs | state           |
+      | 4999      | handshaking     |
+      | 5000      | handshaking     |
+      | 5001      | failed(timeout) |

@@ -88,40 +88,11 @@ these to their own error/exception types.
 | `oversize` | control frame's declared `length` is greater than 65536 |
 | `bad_payload` | control frame payload is not valid JSON, or is missing a required field |
 
-## Ambiguities for the orchestrator
+## Resolved ambiguities (orchestrator decisions, now in docs/protocol.md)
 
-Things `docs/protocol.md` / `docs/architecture.md` leave undefined. Not decided here — flagging for
-the orchestrator to resolve (by protocol clarification or ADR) before or during implementation:
-
-1. **0-byte video/audio frame.** The protocol is silent on whether a 0-byte access unit is legal and,
-   if so, how the packetizer fragments it (one 0-length fragment with `fragmentCount=1`, or is it
-   simply never produced?). No case for this exists in `vectors/packetizer.json`; do not assume one.
-2. **Sender-side timeout waiting for HELLO_ACK.** §2.3 states a 5 s "Handshake timeout: 5 s without
-   HELLO after connecting -> close", which reads naturally as the *receiver's* wait for `HELLO` (the
-   sender emits `HELLO` immediately upon connecting, so it has nothing to wait 5 s for at that point).
-   Whether the sender should also apply a timeout while waiting for `HELLO_ACK` after sending `HELLO`
-   — and if so, what happens (retry? fail?) — is not specified. `features/session/receiver_session.feature`
-   pins the receiver-side 5 s timeout only; `features/session/sender_session.feature` does not invent
-   a matching one.
-3. **KEYFRAME_REQUEST rate-limit boundary.** §4.3 says "at most one request per 250 ms" without
-   stating whether the 250 ms boundary itself is inclusive. `features/receiver/keyframe_requests.feature`
-   assumes the next request is allowed once elapsed time is `>= 250 ms` (i.e. the limit is a minimum
-   inter-request interval). An implementer picking the opposite convention (`> 250 ms`) would fail the
-   `250` row; confirm before implementing T1.5.
-4. **AIMD clean-report streak reset on a non-decreasing but non-zero-loss report.** §5.1 says the
-   bitrate increases "if loss is 0 for 3 reports in a row." It does not say whether a report with loss
-   between 0% and 2% (which by itself doesn't trigger a decrease) resets that streak.
-   `features/sender/bitrate_control.feature` assumes the streak requires loss to be *exactly* 0 and
-   resets on any non-zero-loss report, per the literal wording; confirm before implementing T2.3.
-5. **`quality` profile's exact resolution cap.** §5.2 gives `quality` as "up to 4K30 when the TV
-   supports it" without a fixed width/height limit like the other two profiles (1920x1080). The
-   vectors and `features/sender/stream_config.feature` treat its limit as 3840x2160, uncapped
-   otherwise (the TV's own resolution already bounds the result via the existing `min(...)` rule).
-   Confirm this is the intended cap, and what "when the TV supports it" means if the TV's advertised
-   `res` TXT record is below 4K but the profile is still `quality` (this may already be covered by the
-   same `min(...)` rule, but is worth an explicit ADR note).
-6. **Loss percentage source.** §5.1's "loss > 2%" is computed from `RECEIVER_REPORT`'s `received` and
-   `lost` integer counts, but the exact formula (`lost / (received + lost)` vs `lost / received`, and
-   rounding) is not stated. The vectors express loss directly as a percentage input to keep this
-   independent of that choice; confirm the formula before implementing `RECEIVER_REPORT` production on
-   the TV side and consumption on the Mac side.
+1. A 0-byte frame produces no packets, and frameId is not advanced (§3.1). Added to `vectors/packetizer.json`.
+2. The sender waits up to 5 s for `HELLO_ACK`, then fails with `timeout` and does not retry automatically (§2.3).
+3. The KEYFRAME_REQUEST interval is inclusive: a request is allowed when `elapsed ≥ 250 ms` (§4.3).
+4. The AIMD streak needs loss = 0 **and** lateFrames = 0. Any other report resets it. A report with `received+lost = 0` is ignored (§5.1).
+5. The `quality` profile limit is 3840×2160 at 30 fps, and the TV display still caps it (§5.2).
+6. `loss = lost / (received + lost)`. Vectors keep loss % as a direct input (§5.1).

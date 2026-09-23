@@ -74,7 +74,7 @@ either: STREAM_STOP / BYE
 - `protocolVersion` mismatch → `HELLO_ACK{status:"version_mismatch"}`, then `BYE`.
 - The receiver accepts **one** active session. A second sender gets `BYE{reason:"busy"}`.
 - **Keepalive:** each side sends `PING` every 1 s. If no frame of any type arrives for **3 s**, the peer is considered gone.
-- **Handshake timeout:** 5 s without `HELLO` after connecting → close. The wait for the PIN is exempt from timeouts. It lasts up to 120 s.
+- **Handshake timeout:** 5 s without `HELLO` after connecting → close (receiver). The sender also waits at most 5 s for `HELLO_ACK` after sending `HELLO`, then fails with `timeout` and does not retry automatically. The wait for the PIN is exempt from timeouts. It lasts up to 120 s.
 
 ### 2.4 Pairing
 
@@ -111,6 +111,7 @@ The receiver sends all feedback over TCP. That keeps NAT and emulator setups sim
 - `fragmentIndex < fragmentCount`, `fragmentCount ≥ 1`. A packet that violates this is dropped.
 - The maximum datagram is **1200 bytes**, so the maximum payload is **1184 bytes**. All fragments except the last carry exactly 1184 bytes.
 - A datagram shorter than 16 bytes is dropped.
+- An empty frame (0 bytes) produces **no packets**. The packetizer returns an empty list and `frameId` is not advanced.
 
 ### 3.2 Video payload
 
@@ -124,7 +125,7 @@ PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 
 
 1. **Reassembly:** a frame is complete when all `fragmentCount` fragments have arrived. Duplicates are ignored.
 2. **Freshness beats completeness:** when frame N completes, every incomplete frame older than N is discarded and counted as `lateFrames`. A frame is never held back to wait for an older one.
-3. **Decodability:** after a discarded or lost frame, P-frames are not decodable. The receiver drops frames until the next `KEYFRAME` and sends `KEYFRAME_REQUEST`. It sends at most **one request per 250 ms**.
+3. **Decodability:** after a discarded or lost frame, P-frames are not decodable. The receiver drops frames until the next `KEYFRAME` and sends `KEYFRAME_REQUEST`. It sends at most **one request per 250 ms**. The interval is inclusive: a new request is allowed once `now − lastRequest ≥ 250 ms`.
 4. **Loss accounting:** sequence gaps are computed modulo 2¹⁶ per stream. A packet that is more than 32768 behind the highest sequence seen is treated as a wrap-around, not as a reordered packet.
 5. **Stale limit:** an incomplete frame older than **100 ms** (by arrival time) is discarded.
 6. **Audio jitter buffer:** the target depth is 40 ms. Playback starts once 40 ms is buffered. If depth > 120 ms, drop the oldest packets until it is back at 40 ms (catch-up). On underrun, play silence and re-buffer.
@@ -132,7 +133,7 @@ PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 
 
 ## 5. Sender rules
 
-1. **Adaptive bitrate (AIMD)** driven by `RECEIVER_REPORT`: if loss > 2 % or `lateFrames` > 0, multiply the bitrate by 0.8, but not below 2 Mbps. If loss is 0 for 3 reports in a row, add 1 Mbps, up to the profile max. Changes go through `STREAM_RECONFIGURE` plus an encoder property update. The encoder is never restarted.
-2. **Profiles:** `lowLatency` (1080p60, max 12 Mbps, default), `balanced` (1080p60, 20 Mbps), `quality` (up to 4K30 when the TV supports it, 35 Mbps).
+1. **Adaptive bitrate (AIMD)** driven by `RECEIVER_REPORT`: if loss > 2 % or `lateFrames` > 0, multiply the bitrate by 0.8, but not below 2 Mbps. If loss is 0 and `lateFrames` is 0 for 3 reports in a row, add 1 Mbps, up to the profile max. Any other report resets that streak. `loss = lost / (received + lost)`. A report with `received + lost = 0` carries no information: it is ignored and neither changes the bitrate nor resets the streak. Changes go through `STREAM_RECONFIGURE` plus an encoder property update. The encoder is never restarted.
+2. **Profiles:** `lowLatency` (1080p60, max 12 Mbps, default), `balanced` (1080p60, 20 Mbps), `quality` (resolution limit 3840×2160 at 30 fps, 35 Mbps). The TV display size still caps it through rule 3.
 3. **Resolution:** the smaller of (the TV display, the Mac display, the profile limit), keeping the Mac aspect ratio, with even dimensions.
 4. **KEYFRAME_REQUEST:** the next encoded frame is forced to be an IDR.
