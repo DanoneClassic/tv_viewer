@@ -1,0 +1,54 @@
+Feature: Loss tracking
+  docs/protocol.md §4.4 "Loss accounting": sequence gaps are computed modulo 2^16 per stream;
+  a packet more than 32768 behind the highest sequence seen is treated as a wrap-around, not a reordered packet.
+
+  Rule: lost is the count of sequence numbers skipped as the highest sequence seen advances
+
+  @protocol-4.4
+  Scenario Outline: sequence gaps accumulate lost packets, including across the u16 wrap
+    Given a loss tracker for the video stream
+    When packets with sequence <sequences> arrive in order
+    Then lost count is <lost>
+    And received count is <received>
+
+    Examples: contiguous and gapped sequences
+      | sequences              | lost | received |
+      | 0,1,2                  | 0    | 3        |
+      | 0,2                    | 1    | 2        |
+      | 0,1,2,3,4              | 0    | 5        |
+
+    Examples: sequence wraps from 65535 to 0
+      | sequences              | lost | received |
+      | 65534,65535,0,1        | 0    | 4        |
+      | 65535,0                | 0    | 2        |
+      | 65534,0                | 1    | 2        |
+
+  Rule: a reordered packet that arrives within the window is received, not treated as a second loss event
+
+  @protocol-4.4
+  Scenario Outline: a reordered packet fills part of an already-counted gap without double counting
+    Given a loss tracker for the video stream
+    And packets with sequence 0,2 have arrived in that order
+    When a packet with sequence <sequence> arrives
+    Then lost count is <lost>
+    And received count is <received>
+
+    Examples: late arrival of the skipped sequence number
+      | sequence | lost | received |
+      | 1        | 1    | 3        |
+      | 5        | 4    | 3        |
+
+  Rule: a packet more than 32768 behind the highest sequence seen is a wrap-around, not a reorder
+
+  @protocol-4.4
+  Scenario Outline: the 32768 boundary decides wrap-around vs. in-window reorder
+    Given a loss tracker for the video stream
+    And a packet with sequence 40000 has arrived
+    When a packet with sequence <sequence> arrives
+    Then the highest sequence seen is <highestAfter>
+
+    Examples: 32768/32769 behind boundary
+      | sequence | highestAfter | reason                                            |
+      | 7231     | 7231         | 32769 behind: more than 32768, treated as wrap-around, becomes the new highest |
+      | 7232     | 40000        | exactly 32768 behind: not more than 32768, treated as an in-window reorder     |
+      | 7233     | 40000        | 32767 behind: in-window reorder                                               |

@@ -1,0 +1,416 @@
+{
+  "description": "Control channel framing and messages, docs/protocol.md §2.1-2.2. hex is the full frame (4-byte big-endian length + 1-byte type + JSON payload bytes), lowercase, no separators. Canonical JSON used to BUILD these vectors is compact with sorted keys, UTF-8 encoded; decoders are checked by comparing PARSED field values (not raw bytes), and any encoder under test is checked by round-tripping its output back through the decoder and comparing the parsed result, not by exact-matching the encoder's own byte output.",
+  "cases": [
+    {
+      "name": "HELLO realistic payload",
+      "input": {
+        "hex": "00000063017b226465766963654964223a226d61632d39633266222c226465766963654e616d65223a2244616e696c2773204d6163426f6f6b2050726f222c2270616972696e67546f6b656e223a6e756c6c2c2270726f746f636f6c56657273696f6e223a317d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "HELLO",
+          "typeCode": 1,
+          "fields": {
+            "protocolVersion": 1,
+            "deviceId": "mac-9c2f",
+            "deviceName": "Danil's MacBook Pro",
+            "pairingToken": null
+          }
+        }
+      }
+    },
+    {
+      "name": "HELLO_ACK realistic payload",
+      "input": {
+        "hex": "000000eb027b22617564696f436f64656373223a5b2270636d225d2c226465766963654964223a2274762d38633765222c226465766963654e616d65223a224c6976696e6720526f6f6d205456222c22646973706c6179223a7b22686569676874223a323136302c2272656672657368487a223a36302c227769647468223a333834307d2c226e6f6e6365223a2241414543417751464267634943516f4c4441304f44773d3d222c2270726f746f636f6c56657273696f6e223a312c22737461747573223a2270616972696e675f7265717569726564222c22766964656f436f64656373223a5b2268323634225d7d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "HELLO_ACK",
+          "typeCode": 2,
+          "fields": {
+            "protocolVersion": 1,
+            "deviceId": "tv-8c7e",
+            "deviceName": "Living Room TV",
+            "status": "pairing_required",
+            "nonce": "AAECAwQFBgcICQoLDA0ODw==",
+            "display": {
+              "width": 3840,
+              "height": 2160,
+              "refreshHz": 60
+            },
+            "videoCodecs": [
+              "h264"
+            ],
+            "audioCodecs": [
+              "pcm"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "PAIR_CONFIRM realistic payload",
+      "input": {
+        "hex": "00000021037b2270726f6f66223a226447567a644842796232396d596e6c305a584d3d227d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "PAIR_CONFIRM",
+          "typeCode": 3,
+          "fields": {
+            "proof": "dGVzdHByb29mYnl0ZXM="
+          }
+        }
+      }
+    },
+    {
+      "name": "PAIR_RESULT realistic payload",
+      "input": {
+        "hex": "00000043047b22617474656d7074734c656674223a332c226f6b223a747275652c2270616972696e67546f6b656e223a22644739725a5735306232746c626e527661325675227d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "PAIR_RESULT",
+          "typeCode": 4,
+          "fields": {
+            "ok": true,
+            "pairingToken": "dG9rZW50b2tlbnRva2Vu",
+            "attemptsLeft": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "STREAM_START realistic payload",
+      "input": {
+        "hex": "0000008a107b22617564696f223a7b226368616e6e656c73223a322c22636f646563223a2270636d222c2273616d706c6552617465223a34383030307d2c22766964656f223a7b2262697472617465223a31323030303030302c22636f646563223a2268323634222c22667073223a36302c22686569676874223a313038302c227769647468223a313932307d7d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "STREAM_START",
+          "typeCode": 16,
+          "fields": {
+            "video": {
+              "codec": "h264",
+              "width": 1920,
+              "height": 1080,
+              "fps": 60,
+              "bitrate": 12000000
+            },
+            "audio": {
+              "codec": "pcm",
+              "sampleRate": 48000,
+              "channels": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "STREAM_STARTED realistic payload",
+      "input": {
+        "hex": "00000014117b226d65646961506f7274223a34373830317d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "STREAM_STARTED",
+          "typeCode": 17,
+          "fields": {
+            "mediaPort": 47801
+          }
+        }
+      }
+    },
+    {
+      "name": "STREAM_STOP realistic payload",
+      "input": {
+        "hex": "00000003127b7d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "STREAM_STOP",
+          "typeCode": 18,
+          "fields": {}
+        }
+      }
+    },
+    {
+      "name": "KEYFRAME_REQUEST realistic payload",
+      "input": {
+        "hex": "00000003207b7d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "KEYFRAME_REQUEST",
+          "typeCode": 32,
+          "fields": {}
+        }
+      }
+    },
+    {
+      "name": "RECEIVER_REPORT realistic payload",
+      "input": {
+        "hex": "00000043217b226465636f64654d73223a392c226a69747465724d73223a342c226c6174654672616d6573223a302c226c6f7374223a322c227265636569766564223a3539387d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "RECEIVER_REPORT",
+          "typeCode": 33,
+          "fields": {
+            "received": 598,
+            "lost": 2,
+            "lateFrames": 0,
+            "jitterMs": 4,
+            "decodeMs": 9
+          }
+        }
+      }
+    },
+    {
+      "name": "STREAM_RECONFIGURE realistic payload",
+      "input": {
+        "hex": "00000047227b2262697472617465223a383030303030302c22636f646563223a2268323634222c22667073223a36302c22686569676874223a313038302c227769647468223a313932307d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "STREAM_RECONFIGURE",
+          "typeCode": 34,
+          "fields": {
+            "codec": "h264",
+            "width": 1920,
+            "height": 1080,
+            "fps": 60,
+            "bitrate": 8000000
+          }
+        }
+      }
+    },
+    {
+      "name": "PING realistic payload",
+      "input": {
+        "hex": "00000010307b2274223a3132333435363738397d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "PING",
+          "typeCode": 48,
+          "fields": {
+            "t": 123456789
+          }
+        }
+      }
+    },
+    {
+      "name": "PONG realistic payload",
+      "input": {
+        "hex": "00000010317b2274223a3132333435363738397d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "PONG",
+          "typeCode": 49,
+          "fields": {
+            "t": 123456789
+          }
+        }
+      }
+    },
+    {
+      "name": "BYE realistic payload",
+      "input": {
+        "hex": "000000127f7b22726561736f6e223a2275736572227d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "BYE",
+          "typeCode": 127,
+          "fields": {
+            "reason": "user"
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown message type is decoded as unknown, not an error",
+      "input": {
+        "hex": "00000014557b22666f6f223a22626172222c226e223a317d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "UNKNOWN",
+          "typeCode": 85,
+          "fields": {
+            "foo": "bar",
+            "n": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "declared length zero is invalid (length must be >= 1 for the type byte)",
+      "input": {
+        "hex": "00000000"
+      },
+      "expected": {
+        "error": "bad_length"
+      }
+    },
+    {
+      "name": "declared length 65537 exceeds the 65536 maximum",
+      "input": {
+        "hex": "00010001"
+      },
+      "expected": {
+        "error": "oversize"
+      }
+    },
+    {
+      "name": "declared length exactly 65536 is the maximum allowed and must not be rejected by the header alone",
+      "input": {
+        "hex": "00010000"
+      },
+      "expected": {
+        "headerAccepted": true,
+        "note": "only the 4-byte length header is given; the decoder must not raise oversize/bad_length for this length value alone, it should proceed to read type+payload"
+      }
+    },
+    {
+      "name": "non-JSON payload is a protocol error",
+      "input": {
+        "hex": "00000010016e6f74206a736f6e20617420616c6c"
+      },
+      "expected": {
+        "error": "bad_payload"
+      }
+    },
+    {
+      "name": "HELLO missing required deviceId field",
+      "input": {
+        "hex": "00000032017b226465766963654e616d65223a224e6f20496420446576696365222c2270726f746f636f6c56657273696f6e223a317d"
+      },
+      "expected": {
+        "error": "bad_payload"
+      }
+    },
+    {
+      "name": "HELLO with extra unknown fields decodes ignoring them",
+      "input": {
+        "hex": "00000078017b22616e6f74686572223a34322c226465766963654964223a226d61632d31222c226465766963654e616d65223a2254657374222c2265787472614669656c64223a2269676e6f7265642d6d65222c2270616972696e67546f6b656e223a6e756c6c2c2270726f746f636f6c56657273696f6e223a317d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "HELLO",
+          "typeCode": 1,
+          "fields": {
+            "protocolVersion": 1,
+            "deviceId": "mac-1",
+            "deviceName": "Test",
+            "pairingToken": null
+          },
+          "note": "extraField and another are present in the wire JSON but MUST be ignored by the decoder; the decoded fields shown are exactly the known HELLO fields"
+        }
+      }
+    },
+    {
+      "name": "HELLO with non-ASCII (Cyrillic) deviceName is decoded as UTF-8",
+      "input": {
+        "hex": "00000060017b226465766963654964223a226d61632d72752d31222c226465766963654e616d65223a22d093d0bed181d182d0b8d0bdd0b0d18f222c2270616972696e67546f6b656e223a6e756c6c2c2270726f746f636f6c56657273696f6e223a317d"
+      },
+      "expected": {
+        "decoded": {
+          "type": "HELLO",
+          "typeCode": 1,
+          "fields": {
+            "protocolVersion": 1,
+            "deviceId": "mac-ru-1",
+            "deviceName": "Гостиная",
+            "pairingToken": null
+          }
+        }
+      }
+    }
+  ],
+  "stream_chunks": {
+    "description": "A byte stream delivered as a list of hex chunks (simulating separate TCP reads), decoded incrementally. 'expected.decoded' is the ordered list of frames the decoder must emit after all chunks are fed in order; a frame not yet fully received must not appear.",
+    "cases": [
+      {
+        "name": "two frames arrive in a single chunk",
+        "input": {
+          "chunks": [
+            "00000008307b2274223a317d00000008307b2274223a327d"
+          ]
+        },
+        "expected": {
+          "decoded": [
+            {
+              "type": "PING",
+              "typeCode": 48,
+              "fields": {
+                "t": 1
+              }
+            },
+            {
+              "type": "PING",
+              "typeCode": 48,
+              "fields": {
+                "t": 2
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "one frame split across three chunks, split inside the length header",
+        "input": {
+          "chunks": [
+            "0000",
+            "00127f7b",
+            "22726561736f6e223a2275736572227d"
+          ]
+        },
+        "expected": {
+          "decoded": [
+            {
+              "type": "BYE",
+              "typeCode": 127,
+              "fields": {
+                "reason": "user"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "trailing partial frame yields no decoded frames yet",
+        "input": {
+          "chunks": [
+            "000000"
+          ]
+        },
+        "expected": {
+          "decoded": []
+        }
+      },
+      {
+        "name": "a complete frame followed by a trailing partial frame yields only the complete one",
+        "input": {
+          "chunks": [
+            "00000008307b2274223a317d0000000830"
+          ]
+        },
+        "expected": {
+          "decoded": [
+            {
+              "type": "PING",
+              "typeCode": 48,
+              "fields": {
+                "t": 1
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
