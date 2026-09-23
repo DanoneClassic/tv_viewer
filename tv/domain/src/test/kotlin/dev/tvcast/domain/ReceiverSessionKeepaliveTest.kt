@@ -102,6 +102,19 @@ class ReceiverSessionKeepaliveTest {
     }
 
     @Test
+    fun `PINGs before HELLO are answered but do not extend the 5 s handshake deadline`() {
+        // docs/protocol.md §2.3: 5 s without HELLO closes, whatever else the peer sends.
+        tv.toHandshaking(at = 0)
+            .on(SessionEvent.PingReceived(t = 1), at = 2_000)
+            .on(SessionEvent.PingReceived(t = 2), at = 4_500)
+            .tick(5_001)
+
+        assertThat(tv.state).isEqualTo(SessionState.Advertising)
+        assertThat(tv.effects).containsExactly(Effect.CloseConnection)
+        assertThat(tv.keepaliveSent).containsExactly("PONG 1", "PONG 2")
+    }
+
+    @Test
     fun `a PING keeps the session alive for another 3 s`() {
         tv.toConnected(at = 0).on(SessionEvent.PingReceived(t = 7), at = 2_500)
 
