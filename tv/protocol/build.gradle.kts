@@ -2,6 +2,7 @@ import org.gradle.language.jvm.tasks.ProcessResources
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     jacoco
     alias(libs.plugins.pitest)
 }
@@ -25,13 +26,11 @@ tasks.named<ProcessResources>("processTestResources") {
 }
 
 dependencies {
-    // kotlinx-serialization-json is test-only: it parses the vector fixture
-    // files (VectorFixtures.kt) and the encoded wire bytes in assertions
-    // (ControlMessageTestSupport.kt) for convenience. The main sources use a
-    // hand-rolled JSON model instead (see JsonValue.kt) because
-    // tools/archlint/layers.toml's protocol layer rule only allows
-    // kotlin.*/java.nio.*/java.util.* imports there.
-    testImplementation(libs.kotlinx.serialization.json)
+    // ADR-005: control payloads are untrusted network input, so the
+    // control-channel JSON codec uses kotlinx-serialization-json rather
+    // than a hand-rolled parser. tools/archlint/layers.toml's protocol
+    // layer rule allows kotlinx.serialization.* for exactly this reason.
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit.jupiter.api)
     testImplementation(libs.junit.jupiter.params)
@@ -74,6 +73,14 @@ pitest {
     pitestVersion.set(libs.versions.pitest.get())
     targetClasses.set(setOf("dev.tvcast.protocol.*"))
     targetTests.set(setOf("dev.tvcast.protocol.*"))
+    // kotlinx-serialization generates a `$$serializer` class and a
+    // `$Companion` object per @Serializable class (the encode/decode loops
+    // over kotlinx's own Encoder/Decoder API, plus the `Companion.serializer()`
+    // accessor). Both are compiler codegen, not logic we wrote, so mutating
+    // them does not test anything of ours; excluded to keep the PIT score
+    // meaningful (skill mutation-hardening: design equivalent mutants away
+    // rather than chase them).
+    excludedClasses.set(setOf("dev.tvcast.protocol.*\$\$serializer", "dev.tvcast.protocol.*\$Companion"))
     outputFormats.set(setOf("XML", "HTML"))
     timestampedReports.set(false)
     mutators.set(setOf("STRONGER"))
