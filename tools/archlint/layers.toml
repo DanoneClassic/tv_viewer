@@ -18,7 +18,7 @@ name = "protocol"
 paths = ["mac/Sources/CastProtocol", "tv/protocol/src/main"]
 modules = ["CastProtocol"]
 packages = ["dev.tvcast.protocol"]
-allow = ["Foundation", "CryptoKit", "kotlin.*", "java.nio.*", "java.util.*", "javax.crypto.*", "java.security.*"]
+allow = ["Foundation", "CryptoKit", "kotlin.*", "kotlinx.serialization.*", "java.nio.*", "java.util.*", "javax.crypto.*", "java.security.*"]  # kotlinx.serialization: ADR-005
 allow_layers = []
 
 [[layer]]
