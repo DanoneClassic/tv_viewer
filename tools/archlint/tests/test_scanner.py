@@ -39,11 +39,11 @@ def test_missing_layer_path_yields_no_files_and_no_error(tmp_path):
 
 def test_excludes_default_test_directories(tmp_path):
     _write(tmp_path / "mac/Sources/CastDomain/Foo.swift", "import Foundation\n")
-    _write(tmp_path / "mac/Sources/CastDomainTests/FooTests.swift", "import Foundation\n")
+    _write(tmp_path / "mac/Tests/CastDomainTests/FooTests.swift", "import Foundation\n")
     _write(tmp_path / "tv/domain/src/test/BarTest.kt", "import kotlin.Unit\n")
     layer = Layer(
         name="domain",
-        paths=["mac/Sources", "tv/domain/src"],
+        paths=["mac/Sources", "mac/Tests", "tv/domain/src"],
         modules=[],
         packages=[],
         allow=[],
