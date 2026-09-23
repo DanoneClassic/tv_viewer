@@ -27,3 +27,4 @@ __pycache__/
 .claude/worktrees/
 mac_mutated/
 mac/.build-muter/
+muter_logs/
