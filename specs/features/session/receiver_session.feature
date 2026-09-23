@@ -26,6 +26,11 @@ Feature: Receiver session state machine
       | handshaking  | HELLO with an unknown or missing pairingToken is received | showingPin | a 4-digit PIN is shown on screen |
       | showingPin   | PAIR_CONFIRM with a correct proof is received  | connected   | PAIR_RESULT ok true is sent, pairingToken issued |
 
+    # docs/protocol.md §2.3: "protocolVersion mismatch -> HELLO_ACK{status:"version_mismatch"}, then BYE."
+    Examples: a sender speaking a different protocol version is refused
+      | state       | event                                                  | nextState   | effect                                        |
+      | handshaking | HELLO with a mismatched protocol version is received   | advertising | HELLO_ACK version_mismatch and BYE are sent   |
+
   Rule: pairing allows exactly 3 attempts per nonce; the 3rd wrong proof fails pairing and returns to advertising
 
   @protocol-2.4
@@ -42,12 +47,30 @@ Feature: Receiver session state machine
       | 2        | showingPin  | 1            | PAIR_RESULT ok false is sent               |
       | 3        | advertising | 0            | BYE with reason pairing_failed is sent     |
 
-  Rule: the receiver accepts one active session; a second sender is rejected as busy
+  Rule: PAIR_RESULT on success reports the attempts that were never used up (docs/protocol.md §2.2 "attemptsLeft")
 
+  @protocol-2.4
+  Scenario Outline: attemptsLeft on a successful PAIR_CONFIRM reflects the wrong attempts already spent
+    Given the receiver session is in state showingPin with attemptsLeft 3
+    When an incorrect PAIR_CONFIRM proof is submitted <priorWrongAttempts> times in a row
+    And PAIR_CONFIRM with a correct proof is received occurs
+    Then the session moves to state connected
+    And attemptsLeft is <attemptsLeft>
+
+    Examples: succeeding on the first try vs. after one wrong PIN
+      | priorWrongAttempts | attemptsLeft |
+      | 0                   | 3            |
+      | 1                   | 2            |
+
+  Rule: the receiver accepts one active session; a second connection is rejected as busy before it is ever parsed
+
+  # A second sender is rejected at the moment its TCP connection is accepted (SecondClientConnected);
+  # the receiver never reads far enough to see a HELLO from it, so it cannot be "rejected because of
+  # its HELLO" the way the earlier wording implied.
   @protocol-2.3
   Scenario Outline: a second sender while one is already connected or streaming gets BYE busy
     Given the receiver session is in state <state> with sender A already connected
-    When a client B connects and sends HELLO
+    When a client B connects
     Then client B receives BYE with reason busy
     And the session state is still <state>
 
@@ -56,7 +79,9 @@ Feature: Receiver session state machine
       | connected |
       | streaming |
 
-  Rule: any state returns to advertising on BYE or on a 3 s heartbeat timeout
+  Rule: any state other than showingPin returns to advertising on BYE or on a 3 s heartbeat timeout;
+    the PIN wait (showingPin) is exempt from the 3 s heartbeat and instead uses its own 120 s timeout
+    (docs/protocol.md §2.3 "Handshake timeout": "The wait for the PIN is exempt from timeouts.")
 
   @protocol-2.3
   Scenario Outline: BYE or heartbeat timeout from any connected state returns to advertising
@@ -64,11 +89,35 @@ Feature: Receiver session state machine
     When <event> occurs
     Then the session moves to state advertising
 
-    Examples: BYE from every non-idle state
+    Examples: BYE from every non-idle state, including while the PIN is shown
       | state       | event                            |
       | connected   | BYE with reason user is received |
       | streaming   | BYE with reason user is received |
       | handshaking | BYE with reason user is received |
+      | showingPin  | BYE with reason user is received |
+
+  Rule: the control connection dropping (not a BYE) also returns any active state to advertising, without sending BYE
+
+  @protocol-2.3
+  Scenario Outline: the sender disconnecting from any active state returns to advertising
+    Given the receiver session is in state <state>
+    When the sender disconnects
+    Then the session moves to state advertising
+
+    Examples: disconnect while connected, streaming, or showing the PIN
+      | state       |
+      | connected   |
+      | streaming   |
+      | showingPin  |
+
+  Rule: STREAM_STOP ends streaming and releases the media pipeline, without ending the session
+
+  @protocol-2.2
+  Scenario: STREAM_STOP while streaming returns to connected and stops the media pipeline
+    Given the receiver session is in state streaming
+    When STREAM_STOP is received
+    Then the session moves to state connected
+    And the effect is media is stopped
 
   Rule: no frame of any type for 3 s while connected is treated as the peer being gone (docs/protocol.md §2.3 "Keepalive")
 
@@ -84,6 +133,44 @@ Feature: Receiver session state machine
       | 3000      | streaming   |
       | 3001      | advertising |
 
+  Rule: each side sends PING every 1 s while connected or streaming, measured from its own last PING (docs/protocol.md §2.3 "Keepalive")
+
+  @protocol-2.3
+  Scenario Outline: the receiver sends PING once a second while the session is live
+    Given the receiver session is in state streaming with the last received frame at time 0 ms
+    When the current time reaches <elapsedMs> ms with no frame received
+    Then <outcome>
+
+    Examples: 999/1000/1001 ms since the last PING
+      | elapsedMs | outcome            |
+      | 999       | no PING is sent    |
+      | 1000      | a PING is sent     |
+      | 1001      | a PING is sent     |
+
+  Rule: a PING from the sender is answered by a PONG echoing the same t, in every active state (docs/protocol.md §2.3 "Keepalive")
+
+  @protocol-2.3
+  Scenario Outline: PING is answered with PONG in every active state, including while the PIN is shown
+    Given the receiver session is in state <state>
+    When PING with t <t> is received
+    Then PONG with t <t> is sent
+
+    Examples: handshaking, showingPin, connected and streaming all answer PING
+      | state       | t     |
+      | handshaking | 12345 |
+      | showingPin  | 12345 |
+      | connected   | 12345 |
+      | streaming   | 12345 |
+
+  Rule: a PING received before HELLO does not extend the 5 s handshake deadline (docs/protocol.md §2.3 "Handshake timeout")
+
+  @protocol-2.3
+  Scenario: a PING before HELLO does not push back the handshake deadline
+    Given the receiver session is in state handshaking since time 0 ms
+    When PING with t 4000 is received at time 4000 ms
+    And the current time reaches 5001 ms with no HELLO received
+    Then the session state is advertising
+
   Rule: the handshake must complete within 5 s of the TCP connection accepting, or the receiver closes it (docs/protocol.md §2.3 "Handshake timeout")
 
   @protocol-2.3
@@ -97,3 +184,25 @@ Feature: Receiver session state machine
       | 4999      | handshaking |
       | 5000      | handshaking |
       | 5001      | advertising |
+
+  Rule: the PIN wait is exempt from the 3 s heartbeat and 5 s handshake timeouts but still ends after 120 s
+    (docs/protocol.md §2.3 "Handshake timeout": "The wait for the PIN is exempt from timeouts. It lasts up to 120 s.")
+
+  @protocol-2.3
+  Scenario Outline: PIN wait timeout at exactly 120 s and one tick either side
+    Given the receiver session is in state showingPin with attemptsLeft 3
+    When the current time reaches <elapsedMs> ms with no frame received
+    Then the session state is <state>
+
+    Examples: 119999/120000/120001 ms boundary
+      | elapsedMs | state       |
+      | 119999    | showingPin  |
+      | 120000    | showingPin  |
+      | 120001    | advertising |
+
+  @protocol-2.3
+  Scenario: the PIN wait timeout hides the PIN and sends BYE timeout
+    Given the receiver session is in state showingPin with attemptsLeft 3
+    When the current time reaches 120001 ms with no frame received
+    Then the effect is BYE with reason timeout is sent
+    And the PIN is hidden
