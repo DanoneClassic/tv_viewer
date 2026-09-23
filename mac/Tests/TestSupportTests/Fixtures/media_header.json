@@ -1,0 +1,15 @@
+{
+  "description": "Fixture golden vector for GoldenVectorsTests. Not real protocol data.",
+  "cases": [
+    {
+      "name": "video keyframe first fragment",
+      "input": {"stream": 0, "flags": 3, "count": 2, "keyframe": true, "label": "kf"},
+      "expected": {"hex": "1003ff", "ok": true}
+    },
+    {
+      "name": "too short",
+      "input": {"hex": "1003"},
+      "expected": {"error": "truncated"}
+    }
+  ]
+}
