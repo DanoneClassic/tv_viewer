@@ -47,7 +47,10 @@ crap-tv:
 mutation: mutation-mac mutation-tv
 
 mutation-mac:
-	@if [ -f mac/muter.conf.yml ]; then cd mac && muter run --format plain $(if $(MODULE),--files-to-mutate Sources/$(MODULE)) | tee ../reports/mutation-mac.txt; else echo "mac/: muter not configured yet"; fi
+	@if [ -f mac/muter.conf.yml ]; then \
+	  mkdir -p reports/mutation/mac && \
+	  cd mac && muter run --format plain $(if $(MODULE),--files-to-mutate $$(find Sources/$(MODULE) -name '*.swift')) | tee ../reports/mutation/mac/report.txt; \
+	else echo "mac/: muter not configured yet"; fi
 
 mutation-tv:
 	@if [ -x tv/gradlew ]; then $(GRADLE) $(if $(MODULE),:$(MODULE):pitest,pitest); else echo "tv/: skip"; fi
