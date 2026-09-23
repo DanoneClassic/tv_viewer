@@ -1,0 +1,55 @@
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    jacoco
+    alias(libs.plugins.pitest)
+}
+
+group = "dev.tvcast"
+
+kotlin {
+    jvmToolchain(17)
+}
+
+dependencies {
+    implementation(project(":domain"))
+    implementation(project(":protocol"))
+    implementation(libs.kotlinx.coroutines.core)
+
+    testImplementation(libs.junit.jupiter.api)
+    testImplementation(libs.junit.jupiter.params)
+    testRuntimeOnly(libs.junit.jupiter.engine)
+    testImplementation(libs.assertj.core)
+    testImplementation(libs.kotlinx.coroutines.test)
+}
+
+tasks.test {
+    useJUnitPlatform()
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+jacoco {
+    toolVersion = "0.8.12"
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+}
+
+pitest {
+    junit5PluginVersion.set(libs.versions.pitestJunit5.get())
+    pitestVersion.set(libs.versions.pitest.get())
+    targetClasses.set(setOf("dev.tvcast.transport.*"))
+    targetTests.set(setOf("dev.tvcast.transport.*"))
+    outputFormats.set(setOf("XML", "HTML"))
+    timestampedReports.set(false)
+    mutators.set(setOf("STRONGER"))
+    mutationThreshold.set(70)
+    // The skeleton module has no branching logic yet (just a module-name
+    // constant), so PIT finds zero mutations. Don't fail the build over that;
+    // real adapters land in T1.x and will bring real mutants with them.
+    failWhenNoMutations.set(false)
+}
