@@ -1,6 +1,10 @@
 arguments:
+- PATH=/usr/bin:/bin:/usr/sbin:/sbin
+- /usr/bin/swift
 - test
-executable: /usr/bin/swift
+- --scratch-path
+- .build-muter
+executable: /usr/bin/env
 exclude:
 - Package.swift
 - Sources/TVCastApp
