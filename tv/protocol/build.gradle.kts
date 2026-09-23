@@ -69,9 +69,19 @@ pitest {
     pitestVersion.set(libs.versions.pitest.get())
     targetClasses.set(setOf("dev.tvcast.protocol.*"))
     targetTests.set(setOf("dev.tvcast.protocol.*"))
+    // kotlinx-serialization generates a $$serializer companion per
+    // @Serializable class (encode/decode loops over kotlinx's own Encoder/
+    // Decoder API). It is compiler-generated plumbing, not hand-written
+    // logic, so mutating it does not test anything we wrote; excluded to
+    // keep the score meaningful (skill mutation-hardening: equivalent
+    // mutants should be designed away, not chased).
+    excludedClasses.set(setOf("dev.tvcast.protocol.*\$\$serializer"))
     outputFormats.set(setOf("XML", "HTML"))
     timestampedReports.set(false)
     mutators.set(setOf("STRONGER"))
     mutationThreshold.set(85)
     failWhenNoMutations.set(false)
+    // PIT launches its own JVM for coverage/mutation runs, so the vector
+    // tests need the same tvcast.specs system property tasks.test sets up.
+    jvmArgs.set(listOf("-Dtvcast.specs=${sharedSpecsDir.absolutePath}"))
 }
