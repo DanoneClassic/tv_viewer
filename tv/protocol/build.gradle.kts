@@ -2,6 +2,7 @@ import org.gradle.language.jvm.tasks.ProcessResources
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     jacoco
     alias(libs.plugins.pitest)
 }
@@ -25,6 +26,8 @@ tasks.named<ProcessResources>("processTestResources") {
 }
 
 dependencies {
+    implementation(libs.kotlinx.serialization.json)
+
     testImplementation(libs.junit.jupiter.api)
     testImplementation(libs.junit.jupiter.params)
     testRuntimeOnly(libs.junit.jupiter.engine)
@@ -38,8 +41,14 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
+// Golden wire vectors live once at the repo root and are shared with mac/.
+// Rather than copying them into test resources, point tests at the
+// directory directly via a system property (see specs/README.md).
+val sharedSpecsDir = rootProject.projectDir.resolve("../specs")
+
 tasks.test {
     useJUnitPlatform()
+    systemProperty("tvcast.specs", sharedSpecsDir.absolutePath)
     finalizedBy(tasks.jacocoTestReport)
 }
 
