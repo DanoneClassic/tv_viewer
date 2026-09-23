@@ -83,8 +83,9 @@ class SessionHarness(
         senderId: String,
         token: String?,
         version: Int = 1,
+        name: String = "Test Mac",
         at: Long = now,
-    ) = on(SessionEvent.HelloReceived(version, senderId, "Test Mac", token), at)
+    ) = on(SessionEvent.HelloReceived(version, senderId, name, token), at)
 
     fun helloKnown(at: Long = now) = hello(KNOWN_SENDER, KNOWN_TOKEN, at = at)
 

@@ -28,11 +28,18 @@ class ReceiverSessionHandshakeTest {
         tv.hello(senderId, token, at = 10)
 
         assertThat(tv.state).isEqualTo(
-            SessionState.ShowingPin(senderId, "0420", Nonce("AAECAwQFBgcICQoLDA0ODw=="), attemptsLeft = 3, since = 10),
+            SessionState.ShowingPin(
+                senderId,
+                senderName = "Test Mac",
+                pin = "0420",
+                nonce = Nonce("AAECAwQFBgcICQoLDA0ODw=="),
+                attemptsLeft = 3,
+                since = 10,
+            ),
         )
         assertThat(tv.effects).containsExactly(
             Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, Nonce("AAECAwQFBgcICQoLDA0ODw==")),
-            Effect.ShowPin("0420"),
+            Effect.ShowPin("0420", senderName = "Test Mac"),
         )
     }
 
@@ -47,6 +54,20 @@ class ReceiverSessionHandshakeTest {
             Effect.SendBye(ByeReason.VERSION_MISMATCH),
             Effect.CloseConnection,
         )
+    }
+
+    @Test
+    fun `the PIN screen names the Mac that asked to pair`() {
+        tv.hello(NEW_SENDER, null, name = "Данила MacBook Pro", at = 10)
+
+        assertThat(tv.effects).contains(Effect.ShowPin("0420", senderName = "Данила MacBook Pro"))
+    }
+
+    @Test
+    fun `a wrong attempt keeps naming the same Mac on the PIN screen`() {
+        tv.hello(NEW_SENDER, null, name = "Office Mac", at = 10).confirmWrongPin()
+
+        assertThat((tv.state as SessionState.ShowingPin).senderName).isEqualTo("Office Mac")
     }
 
     @Test
