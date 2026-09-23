@@ -1,0 +1,535 @@
+{
+  "description": "Media packet header, docs/protocol.md \u00a73.1. hex is the full 16-byte header plus payload bytes (lowercase, no separators). decoded.payload is the hex of all bytes after byte 16. keyframe/codecConfig are derived booleans from flags bits 0 and 1; reserved bits 2-7 are ignored on decode.",
+  "cases": [
+    {
+      "name": "stream video zero all-zero fields",
+      "input": {
+        "hex": "10000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "stream audio",
+      "input": {
+        "hex": "11000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 1,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "sequence zero",
+      "input": {
+        "hex": "10000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "sequence max 65535",
+      "input": {
+        "hex": "1000ffff000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 65535,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "frameId zero",
+      "input": {
+        "hex": "10000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "frameId max 4294967295",
+      "input": {
+        "hex": "10000000ffffffff0000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 4294967295,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "timestamp zero",
+      "input": {
+        "hex": "10000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "timestamp max 4294967295",
+      "input": {
+        "hex": "1000000000000000ffffffff00000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 4294967295,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "single fragment frame",
+      "input": {
+        "hex": "10000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "last fragment index equals count-1",
+      "input": {
+        "hex": "10000000000000000000000000020003"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 2,
+          "fragmentCount": 3,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "fragmentCount max 65535 with index max-1",
+      "input": {
+        "hex": "100000000000000000000000fffeffff"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 65534,
+          "fragmentCount": 65535,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "flag none set",
+      "input": {
+        "hex": "10000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "flag keyframe bit0 alone",
+      "input": {
+        "hex": "10010000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 1,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": true,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "flag codec_config bit1 alone",
+      "input": {
+        "hex": "10020000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 2,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": true
+        }
+      }
+    },
+    {
+      "name": "flag keyframe and codec_config combined",
+      "input": {
+        "hex": "10030000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 3,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": true,
+          "codecConfig": true
+        }
+      }
+    },
+    {
+      "name": "payload with bytes",
+      "input": {
+        "hex": "10000000000000000000000000000001deadbeef"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "deadbeef",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "empty payload after header",
+      "input": {
+        "hex": "10000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "reserved flag bits set are ignored, keyframe still exposed",
+      "input": {
+        "hex": "10fd0000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 253,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": true,
+          "codecConfig": false,
+          "note": "reserved bits 2-7 are ignored on decode; re-encoding must emit only the known bits (0x01) in flags, not the raw 0xFD read from the wire"
+        }
+      }
+    },
+    {
+      "name": "reserved flag bits set with codec_config only",
+      "input": {
+        "hex": "10fe0000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 254,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": true,
+          "note": "reserved bits ignored; only bit1 CODEC_CONFIG contributes"
+        }
+      }
+    },
+    {
+      "name": "stream 2 is out of range",
+      "input": {
+        "hex": "12000000000000000000000000000001"
+      },
+      "expected": {
+        "error": "bad_stream"
+      }
+    },
+    {
+      "name": "stream 7 is out of range",
+      "input": {
+        "hex": "17000000000000000000000000000001"
+      },
+      "expected": {
+        "error": "bad_stream"
+      }
+    },
+    {
+      "name": "stream 15 is out of range",
+      "input": {
+        "hex": "1f000000000000000000000000000001"
+      },
+      "expected": {
+        "error": "bad_stream"
+      }
+    },
+    {
+      "name": "version 0 is not 1",
+      "input": {
+        "hex": "00000000000000000000000000000001"
+      },
+      "expected": {
+        "error": "bad_version"
+      }
+    },
+    {
+      "name": "version 2 is not 1",
+      "input": {
+        "hex": "20000000000000000000000000000001"
+      },
+      "expected": {
+        "error": "bad_version"
+      }
+    },
+    {
+      "name": "version 15 is not 1",
+      "input": {
+        "hex": "f0000000000000000000000000000001"
+      },
+      "expected": {
+        "error": "bad_version"
+      }
+    },
+    {
+      "name": "empty datagram",
+      "input": {
+        "hex": ""
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "one byte",
+      "input": {
+        "hex": "10"
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "fifteen bytes (one short of header)",
+      "input": {
+        "hex": "100000000000000000000000000000"
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "exactly sixteen bytes no payload is valid",
+      "input": {
+        "hex": "10000000000000000000000000000001"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 0,
+          "fragmentCount": 1,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "fragmentCount zero is invalid",
+      "input": {
+        "hex": "10000000000000000000000000000000"
+      },
+      "expected": {
+        "error": "bad_fragment"
+      }
+    },
+    {
+      "name": "fragmentIndex equals fragmentCount is invalid",
+      "input": {
+        "hex": "10000000000000000000000000030003"
+      },
+      "expected": {
+        "error": "bad_fragment"
+      }
+    },
+    {
+      "name": "fragmentIndex equals fragmentCount minus one is valid",
+      "input": {
+        "hex": "10000000000000000000000000020003"
+      },
+      "expected": {
+        "decoded": {
+          "strm": 0,
+          "flags": 0,
+          "sequence": 0,
+          "frameId": 0,
+          "timestamp": 0,
+          "fragmentIndex": 2,
+          "fragmentCount": 3,
+          "payload": "",
+          "keyframe": false,
+          "codecConfig": false
+        }
+      }
+    },
+    {
+      "name": "fragmentIndex greater than fragmentCount is invalid",
+      "input": {
+        "hex": "10000000000000000000000000050003"
+      },
+      "expected": {
+        "error": "bad_fragment"
+      }
+    }
+  ]
+}

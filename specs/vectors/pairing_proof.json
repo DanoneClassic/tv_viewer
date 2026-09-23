@@ -1,0 +1,88 @@
+{
+  "description": "Pairing proof, docs/protocol.md §2.4. proof = base64(HMAC-SHA256(key=UTF8(pin), message=nonceBytes || UTF8(senderDeviceId))). nonce_b64 is standard padded base64 of the 16 raw nonce bytes. Positive cases give the expected proof_b64. Negative cases give a candidate_proof_b64 computed with a DIFFERENT (wrong) pin than input.pin; verifying that candidate against input.pin must return verify:false (the receiver's constant-time comparison rejects it).",
+  "cases": [
+    {
+      "name": "pin 0000 ascii device id",
+      "input": {
+        "pin": "0000",
+        "nonce_b64": "AAECAwQFBgcICQoLDA0ODw==",
+        "sender_device_id": "mac-device-0001"
+      },
+      "expected": {
+        "proof_b64": "TmysaUr25QAgFV0x1CpC/o7R1OI2xXwwbvlvO1V1SI8="
+      }
+    },
+    {
+      "name": "pin 0420 ascii device id",
+      "input": {
+        "pin": "0420",
+        "nonce_b64": "/////////////////////w==",
+        "sender_device_id": "mac-device-0002"
+      },
+      "expected": {
+        "proof_b64": "k2Q08bFz4QgbvjAkRtGg7pfJTdmL3WR+UOqrHYf2d4k="
+      }
+    },
+    {
+      "name": "pin 9999 ascii device id",
+      "input": {
+        "pin": "9999",
+        "nonce_b64": "yMnKy8zNzs/Q0dLT1NXW1w==",
+        "sender_device_id": "mac-device-0003"
+      },
+      "expected": {
+        "proof_b64": "ZhvYoKy04oZXDjBrhomaOLeLn6ej2HlB6wmSemDGTFE="
+      }
+    },
+    {
+      "name": "pin 1234 with non-ASCII Cyrillic device id",
+      "input": {
+        "pin": "1234",
+        "nonce_b64": "AAECAwQFBgcICQoLDA0ODw==",
+        "sender_device_id": "макбук-данила"
+      },
+      "expected": {
+        "proof_b64": "7jnrFc5gNCyp50M+Bm+zk3o5POZVAfxblvtczXfJLFk="
+      }
+    },
+    {
+      "name": "wrong pin produces a different proof (0000 vs 0001)",
+      "input": {
+        "pin": "0000",
+        "nonce_b64": "AAECAwQFBgcICQoLDA0ODw==",
+        "sender_device_id": "mac-device-0001",
+        "candidate_proof_b64": "ssc4TDyVrc5eeVcF9x52F/kXo3mtiUherKWRXNjH88s="
+      },
+      "expected": {
+        "verify": false,
+        "note": "candidate_proof_b64 was computed with pin='0001' instead of the correct pin '0000'; verifying it against pin '0000' must fail"
+      }
+    },
+    {
+      "name": "wrong pin produces a different proof (9999 vs 9998)",
+      "input": {
+        "pin": "9999",
+        "nonce_b64": "yMnKy8zNzs/Q0dLT1NXW1w==",
+        "sender_device_id": "mac-device-0003",
+        "candidate_proof_b64": "aP0sQ87sHJx+j0t3QXABAVmvV7fFzWZi8vzISpILBFA="
+      },
+      "expected": {
+        "verify": false,
+        "note": "candidate_proof_b64 was computed with pin='9998' instead of the correct pin '9999'; verifying it against pin '9999' must fail"
+      }
+    },
+    {
+      "name": "wrong pin produces a different proof (0420 vs 0421)",
+      "input": {
+        "pin": "0420",
+        "nonce_b64": "/////////////////////w==",
+        "sender_device_id": "mac-device-0002",
+        "candidate_proof_b64": "uWz+PIPJrY7Y9hR1A1cPrMbRN+8cfNajEO85b8s0y4M="
+      },
+      "expected": {
+        "verify": false,
+        "note": "candidate_proof_b64 was computed with pin='0421' instead of the correct pin '0420'; verifying it against pin '0420' must fail"
+      }
+    }
+  ]
+}

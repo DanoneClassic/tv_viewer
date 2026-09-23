@@ -1,0 +1,222 @@
+{
+  "description": "Packetizer fragmentation, docs/protocol.md §3.1 (max payload 1184 bytes per fragment; sequence u16 wraps at 65536 per stream; frameId u32 wraps at 2^32). 'fragments' lists (fragmentIndex, fragmentCount, payloadLength) in order for the given frame size; sequence-numbered cases also carry the per-fragment 'sequence' value.",
+  "cases": [
+    {
+      "name": "frame size 1 bytes -> fragments",
+      "input": {
+        "frameSizeBytes": 1
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": [
+          {
+            "fragmentIndex": 0,
+            "fragmentCount": 1,
+            "payloadLength": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "frame size 1183 bytes -> fragments",
+      "input": {
+        "frameSizeBytes": 1183
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": [
+          {
+            "fragmentIndex": 0,
+            "fragmentCount": 1,
+            "payloadLength": 1183
+          }
+        ]
+      }
+    },
+    {
+      "name": "frame size 1184 bytes -> fragments",
+      "input": {
+        "frameSizeBytes": 1184
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": [
+          {
+            "fragmentIndex": 0,
+            "fragmentCount": 1,
+            "payloadLength": 1184
+          }
+        ]
+      }
+    },
+    {
+      "name": "frame size 1185 bytes -> fragments",
+      "input": {
+        "frameSizeBytes": 1185
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": [
+          {
+            "fragmentIndex": 0,
+            "fragmentCount": 2,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 1,
+            "fragmentCount": 2,
+            "payloadLength": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "frame size 2368 bytes -> fragments",
+      "input": {
+        "frameSizeBytes": 2368
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": [
+          {
+            "fragmentIndex": 0,
+            "fragmentCount": 2,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 1,
+            "fragmentCount": 2,
+            "payloadLength": 1184
+          }
+        ]
+      }
+    },
+    {
+      "name": "frame size 2369 bytes -> fragments",
+      "input": {
+        "frameSizeBytes": 2369
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": [
+          {
+            "fragmentIndex": 0,
+            "fragmentCount": 3,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 1,
+            "fragmentCount": 3,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 2,
+            "fragmentCount": 3,
+            "payloadLength": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "frame size 11840 bytes -> fragments",
+      "input": {
+        "frameSizeBytes": 11840
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": [
+          {
+            "fragmentIndex": 0,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 1,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 2,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 3,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 4,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 5,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 6,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 7,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 8,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          },
+          {
+            "fragmentIndex": 9,
+            "fragmentCount": 10,
+            "payloadLength": 1184
+          }
+        ]
+      }
+    },
+    {
+      "name": "sequence numbers wrap from 65534 across a 3-fragment frame",
+      "input": {
+        "startSequence": 65534,
+        "frameSizeBytes": 2369
+      },
+      "expected": {
+        "maxPayload": 1184,
+        "fragments": [
+          {
+            "fragmentIndex": 0,
+            "fragmentCount": 3,
+            "payloadLength": 1184,
+            "sequence": 65534
+          },
+          {
+            "fragmentIndex": 1,
+            "fragmentCount": 3,
+            "payloadLength": 1184,
+            "sequence": 65535
+          },
+          {
+            "fragmentIndex": 2,
+            "fragmentCount": 3,
+            "payloadLength": 1,
+            "sequence": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "frameId wraps from 4294967295 to 0 for the next frame",
+      "input": {
+        "frameId": 4294967295,
+        "nextFrameFrameId": null
+      },
+      "expected": {
+        "nextFrameId": 0
+      }
+    }
+  ]
+}
