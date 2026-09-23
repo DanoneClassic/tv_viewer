@@ -61,6 +61,40 @@ class ReceiverSessionTimeoutsTest {
         assertThat(tv.state).isEqualTo(SessionState.Advertising)
     }
 
+    @ParameterizedTest(name = "{0} while {1}")
+    @CsvSource(
+        "hello,  connected",
+        "proof,  connected",
+        "stop,   connected",
+        "hello,  streaming",
+        "proof,  streaming",
+        "start,  streaming",
+    )
+    fun `an unexpected control message is ignored but still proves the peer is alive`(message: String, state: String) {
+        tv.toState(state, at = 0)
+        val event = mapOf(
+            "hello" to SessionEvent.HelloReceived(1, SessionHarness.KNOWN_SENDER, "Mac", SessionHarness.KNOWN_TOKEN),
+            "proof" to SessionEvent.PairConfirmReceived("proof"),
+            "stop" to SessionEvent.StreamStopReceived,
+            "start" to SessionEvent.StreamStartReceived(SessionHarness.CONFIG),
+        ).getValue(message)
+
+        tv.on(event, at = 2_000)
+        assertThat(SessionHarness.nameOf(tv.state)).isEqualTo(state)
+        assertThat(tv.effects).isEmpty()
+
+        tv.tick(5_000)
+        assertThat(SessionHarness.nameOf(tv.state)).isEqualTo(state)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("connected", "streaming")
+    fun `a second sender knocking does not keep the first session alive`(state: String) {
+        tv.toState(state, at = 0).on(SessionEvent.SecondClientConnected, at = 2_000).tick(3_001)
+
+        assertThat(tv.state).isEqualTo(SessionState.Advertising)
+    }
+
     @Test
     fun `a received frame itself has no effect`() {
         tv.toStreaming(at = 0).on(SessionEvent.FrameReceived, at = 100)
