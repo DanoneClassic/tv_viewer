@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
  */
 
 @Serializable
-internal data class HelloDto(
+internal class HelloDto(
     val protocolVersion: Int,
     val deviceId: String,
     val deviceName: String,
@@ -26,7 +26,7 @@ internal data class HelloDto(
 }
 
 @Serializable
-internal data class DisplayDto(val width: Int, val height: Int, val refreshHz: Int) {
+internal class DisplayDto(val width: Int, val height: Int, val refreshHz: Int) {
     fun toMessage() = ControlMessage.Display(width, height, refreshHz)
 
     companion object {
@@ -35,7 +35,7 @@ internal data class DisplayDto(val width: Int, val height: Int, val refreshHz: I
 }
 
 @Serializable
-internal data class HelloAckDto(
+internal class HelloAckDto(
     val protocolVersion: Int,
     val deviceId: String,
     val deviceName: String,
@@ -58,7 +58,7 @@ internal data class HelloAckDto(
 }
 
 @Serializable
-internal data class PairConfirmDto(val proof: String) {
+internal class PairConfirmDto(val proof: String) {
     fun toMessage() = ControlMessage.PairConfirm(proof)
 
     companion object {
@@ -67,7 +67,7 @@ internal data class PairConfirmDto(val proof: String) {
 }
 
 @Serializable
-internal data class PairResultDto(val ok: Boolean, val pairingToken: String? = null, val attemptsLeft: Int) {
+internal class PairResultDto(val ok: Boolean, val pairingToken: String? = null, val attemptsLeft: Int) {
     fun toMessage() = ControlMessage.PairResult(ok, pairingToken, attemptsLeft)
 
     companion object {
@@ -76,7 +76,7 @@ internal data class PairResultDto(val ok: Boolean, val pairingToken: String? = n
 }
 
 @Serializable
-internal data class VideoConfigDto(val codec: String, val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
+internal class VideoConfigDto(val codec: String, val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
     fun toMessage() = ControlMessage.VideoConfig(codec, width, height, fps, bitrate)
 
     companion object {
@@ -85,7 +85,7 @@ internal data class VideoConfigDto(val codec: String, val width: Int, val height
 }
 
 @Serializable
-internal data class AudioConfigDto(val codec: String, val sampleRate: Int, val channels: Int) {
+internal class AudioConfigDto(val codec: String, val sampleRate: Int, val channels: Int) {
     fun toMessage() = ControlMessage.AudioConfig(codec, sampleRate, channels)
 
     companion object {
@@ -94,7 +94,7 @@ internal data class AudioConfigDto(val codec: String, val sampleRate: Int, val c
 }
 
 @Serializable
-internal data class StreamStartDto(val video: VideoConfigDto, val audio: AudioConfigDto?) {
+internal class StreamStartDto(val video: VideoConfigDto, val audio: AudioConfigDto?) {
     fun toMessage() = ControlMessage.StreamStart(video.toMessage(), audio?.toMessage())
 
     companion object {
@@ -104,7 +104,7 @@ internal data class StreamStartDto(val video: VideoConfigDto, val audio: AudioCo
 }
 
 @Serializable
-internal data class StreamStartedDto(val mediaPort: Int) {
+internal class StreamStartedDto(val mediaPort: Int) {
     fun toMessage() = ControlMessage.StreamStarted(mediaPort)
 
     companion object {
@@ -113,7 +113,7 @@ internal data class StreamStartedDto(val mediaPort: Int) {
 }
 
 @Serializable
-internal data class ReceiverReportDto(
+internal class ReceiverReportDto(
     val received: Int,
     val lost: Int,
     val lateFrames: Int,
@@ -129,7 +129,7 @@ internal data class ReceiverReportDto(
 }
 
 @Serializable
-internal data class StreamReconfigureDto(val codec: String, val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
+internal class StreamReconfigureDto(val codec: String, val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
     fun toMessage() = ControlMessage.StreamReconfigure(codec, width, height, fps, bitrate)
 
     companion object {
@@ -139,7 +139,7 @@ internal data class StreamReconfigureDto(val codec: String, val width: Int, val 
 }
 
 @Serializable
-internal data class PingDto(val t: Long) {
+internal class PingDto(val t: Long) {
     fun toMessage() = ControlMessage.Ping(t)
 
     companion object {
@@ -148,7 +148,7 @@ internal data class PingDto(val t: Long) {
 }
 
 @Serializable
-internal data class PongDto(val t: Long) {
+internal class PongDto(val t: Long) {
     fun toMessage() = ControlMessage.Pong(t)
 
     companion object {
@@ -157,7 +157,7 @@ internal data class PongDto(val t: Long) {
 }
 
 @Serializable
-internal data class ByeDto(val reason: String) {
+internal class ByeDto(val reason: String) {
     fun toMessage() = ControlMessage.Bye(reason)
 
     companion object {

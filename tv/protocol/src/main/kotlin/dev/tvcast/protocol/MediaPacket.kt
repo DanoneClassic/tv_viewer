@@ -92,9 +92,11 @@ class MediaPacket(val header: MediaPacketHeader, val payload: ByteArray) {
             val flags = bytes[1].toInt() and 0xFF
             val fragmentIndex = readU16BE(bytes, 12)
             val fragmentCount = readU16BE(bytes, 14)
-            if (fragmentCount < 1 || fragmentIndex >= fragmentCount) {
-                return MediaDecodeResult.Error(MediaDecodeError.BAD_FRAGMENT)
-            }
+            // Two separate guards (rather than one `||` condition) so each
+            // boundary is its own mutation target, killed by its own vector
+            // pair (fragmentCount 0/1, fragmentIndex == count-1 / == count).
+            if (fragmentCount < 1) return MediaDecodeResult.Error(MediaDecodeError.BAD_FRAGMENT)
+            if (fragmentIndex >= fragmentCount) return MediaDecodeResult.Error(MediaDecodeError.BAD_FRAGMENT)
 
             val header = MediaPacketHeader(
                 stream = stream,
