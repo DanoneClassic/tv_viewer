@@ -12,7 +12,7 @@ seg = r"(?:^|[;&|(]\s*|\n\s*)"
 commit = re.search(seg + r"git(?:\s+-C\s+\S+)?\s+commit\b", cmd)
 if not commit:
     print("ok"); sys.exit()
-switch = re.search(seg + r"git(?:\s+-C\s+\S+)?\s+(?:checkout|switch)\s+(?:-[a-zA-Z-]+\s+)*(?:-b|-c|--create)\b", cmd)
+switch = re.search(seg + r"git(?:\s+-C\s+\S+)?\s+(?:checkout\s+-b|switch\s+-c)\b", cmd)
 if switch and switch.start() < commit.start():
     print("ok"); sys.exit()
 def git(*a):
