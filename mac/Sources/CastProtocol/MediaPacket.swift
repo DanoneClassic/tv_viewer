@@ -64,17 +64,17 @@ public struct MediaPacketHeader: Sendable, Equatable {
 
     /// Decodes the fixed 16-byte header from the front of `data`. The
     /// caller (`MediaPacket.decode`) guarantees `data.count >= byteCount`.
-    static func decode(from data: Data) throws(MediaPacketError) -> MediaPacketHeader {
+    static func decode(from data: Data) throws -> MediaPacketHeader {
         let versionAndStream = data[data.startIndex]
         let version = versionAndStream >> 4
-        guard version == wireVersion else { throw .badVersion }
+        guard version == wireVersion else { throw MediaPacketError.badVersion }
 
-        guard let stream = MediaStream(rawValue: versionAndStream & 0x0f) else { throw .badStream }
+        guard let stream = MediaStream(rawValue: versionAndStream & 0x0f) else { throw MediaPacketError.badStream }
 
         let flags = data[data.index(after: data.startIndex)]
         let fragmentIndex = data.readUInt16BE(at: 12)
         let fragmentCount = data.readUInt16BE(at: 14)
-        guard fragmentCount >= 1, fragmentIndex < fragmentCount else { throw .badFragment }
+        guard fragmentCount >= 1, fragmentIndex < fragmentCount else { throw MediaPacketError.badFragment }
 
         return MediaPacketHeader(
             stream: stream,
@@ -125,8 +125,8 @@ public struct MediaPacket: Sendable, Equatable {
         return data
     }
 
-    public static func decode(_ data: Data) throws(MediaPacketError) -> MediaPacket {
-        guard data.count >= MediaPacketHeader.byteCount else { throw .truncated }
+    public static func decode(_ data: Data) throws -> MediaPacket {
+        guard data.count >= MediaPacketHeader.byteCount else { throw MediaPacketError.truncated }
         let header = try MediaPacketHeader.decode(from: data)
         let payloadStart = data.index(data.startIndex, offsetBy: MediaPacketHeader.byteCount)
         let payload = data.subdata(in: payloadStart..<data.endIndex)
