@@ -1,8 +1,11 @@
 package dev.tvcast.domain
 
+import dev.tvcast.domain.SessionEvent.ByeReceived
 import dev.tvcast.domain.SessionEvent.ClientConnected
+import dev.tvcast.domain.SessionEvent.Disconnected
 import dev.tvcast.domain.SessionEvent.HelloReceived
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
+import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
 import dev.tvcast.domain.SessionState.Advertising
 import dev.tvcast.domain.SessionState.Connected
@@ -22,7 +25,7 @@ class ReceiverSession(
         is Handshaking -> handshaking(state, event, now)
         is ShowingPin -> showingPin(state, event, now)
         is Connected -> connected(state, event, now)
-        is Streaming -> Transition(state)
+        is Streaming -> anyActive(state, event)
     }
 
     private fun advertising(event: SessionEvent, now: Long): Transition = when (event) {
@@ -32,7 +35,7 @@ class ReceiverSession(
 
     private fun handshaking(state: Handshaking, event: SessionEvent, now: Long): Transition = when (event) {
         is HelloReceived -> hello(event, now)
-        else -> Transition(state)
+        else -> anyActive(state, event)
     }
 
     private fun hello(hello: HelloReceived, now: Long): Transition =
@@ -58,7 +61,7 @@ class ReceiverSession(
 
     private fun showingPin(state: ShowingPin, event: SessionEvent, now: Long): Transition = when (event) {
         is PairConfirmReceived -> pairConfirm(state, event.proof, now)
-        else -> Transition(state)
+        else -> anyActive(state, event)
     }
 
     private fun pairConfirm(state: ShowingPin, proof: String, now: Long): Transition {
@@ -89,6 +92,14 @@ class ReceiverSession(
             Streaming(state.senderId, event.config, lastFrameAt = now),
             listOf(Effect.StartMedia(event.config)),
         )
+        else -> anyActive(state, event)
+    }
+
+    /** Events every non-advertising state handles the same way. */
+    private fun anyActive(state: SessionState, event: SessionEvent): Transition = when (event) {
+        is ByeReceived -> Transition(Advertising, state.teardown + Effect.CloseConnection)
+        Disconnected -> Transition(Advertising, state.teardown)
+        SecondClientConnected -> Transition(state, listOf(Effect.RejectSecondClient))
         else -> Transition(state)
     }
 

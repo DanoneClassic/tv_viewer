@@ -11,6 +11,9 @@ enum class ByeReason { USER, PROTOCOL_ERROR, TIMEOUT, VERSION_MISMATCH, PAIRING_
  * Timestamps are monotonic milliseconds supplied by the caller.
  */
 sealed interface SessionState {
+    /** Effects that undo what this state started (screen, media) when the session ends. */
+    val teardown: List<Effect> get() = emptyList()
+
     data object Advertising : SessionState
 
     /** TCP accepted at [since]; waiting for HELLO. */
@@ -23,11 +26,15 @@ sealed interface SessionState {
         val nonce: Nonce,
         val attemptsLeft: Int,
         val since: Long,
-    ) : SessionState
+    ) : SessionState {
+        override val teardown: List<Effect> get() = listOf(Effect.HidePin)
+    }
 
     data class Connected(val senderId: String, val lastFrameAt: Long) : SessionState
 
-    data class Streaming(val senderId: String, val config: StreamConfig, val lastFrameAt: Long) : SessionState
+    data class Streaming(val senderId: String, val config: StreamConfig, val lastFrameAt: Long) : SessionState {
+        override val teardown: List<Effect> get() = listOf(Effect.StopMedia)
+    }
 }
 
 /** What the control connection (or the timer) reports to the session. */
