@@ -1,0 +1,9 @@
+arguments:
+- test
+executable: /usr/bin/swift
+exclude:
+- Package.swift
+- Sources/TVCastApp
+- Tests
+- .build
+excludeCalls: []
