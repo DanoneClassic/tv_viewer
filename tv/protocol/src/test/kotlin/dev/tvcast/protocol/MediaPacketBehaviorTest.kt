@@ -56,4 +56,20 @@ class MediaPacketBehaviorTest {
         val encoded = MediaPacket(header, ByteArray(0)).encode()
         assertThat(encoded).hasSize(MediaPacket.HEADER_SIZE)
     }
+
+    @Test
+    fun `equals and hashCode compare header and payload content, not identity`() {
+        val header = MediaPacketHeader(Stream.VIDEO, keyframe = true, codecConfig = false, sequence = 1, frameId = 1, timestamp = 1, fragmentIndex = 0, fragmentCount = 1)
+        val a = MediaPacket(header, byteArrayOf(1, 2, 3))
+        val b = MediaPacket(header, byteArrayOf(1, 2, 3))
+        val differentPayload = MediaPacket(header, byteArrayOf(1, 2, 4))
+        val differentHeader = MediaPacket(header.copy(sequence = 2), byteArrayOf(1, 2, 3))
+
+        assertThat(a).isEqualTo(b)
+        assertThat(a.hashCode()).isEqualTo(b.hashCode())
+        assertThat(a).isNotEqualTo(differentPayload)
+        assertThat(a).isNotEqualTo(differentHeader)
+        assertThat(a).isNotEqualTo("not a packet")
+        assertThat(a.toString()).contains("MediaPacket").contains("3 bytes")
+    }
 }

@@ -108,6 +108,46 @@ class ControlFrameCodecBehaviorTest {
         assertThat(decoded.fields).isEqualTo(unknown.fields)
     }
 
+    // The round-trip tests above encode a message and decode the very same
+    // bytes back; a field-mapping bug that returns the wrong value on BOTH
+    // sides of that trip (e.g. an encoder that always writes `ok: true`)
+    // would stay self-consistent and slip through. These tests instead
+    // parse the encoded wire bytes independently, against a literal
+    // expected value, so a wrong-but-consistent encoder is still caught.
+
+    @Test
+    fun `encode writes the actual false value of a boolean field, not just a truthy one`() {
+        val frame = ControlFrameCodec.encode(ControlMessage.PairResult(ok = false, pairingToken = null, attemptsLeft = 0))
+        val payload = frame.copyOfRange(ControlFrameCodec.FRAME_HEADER_SIZE, frame.size).toString(Charsets.UTF_8)
+
+        assertThat(payload).contains("\"ok\":false")
+    }
+
+    @Test
+    fun `encode writes a non-zero field value, not just zero`() {
+        val frame = ControlFrameCodec.encode(ControlMessage.ReceiverReport(received = 100, lost = 1, lateFrames = 5, jitterMs = 2, decodeMs = 3))
+        val payload = frame.copyOfRange(ControlFrameCodec.FRAME_HEADER_SIZE, frame.size).toString(Charsets.UTF_8)
+
+        assertThat(payload).contains("\"lateFrames\":5")
+    }
+
+    @Test
+    fun `encode omits a null-default field only when it truly is null`() {
+        val withToken = ControlFrameCodec.encode(ControlMessage.Hello(1, "mac-1", "Test", "abc123"))
+        val payloadWithToken = withToken.copyOfRange(ControlFrameCodec.FRAME_HEADER_SIZE, withToken.size).toString(Charsets.UTF_8)
+        assertThat(payloadWithToken).contains("\"pairingToken\":\"abc123\"")
+
+        val withoutToken = ControlFrameCodec.encode(ControlMessage.Hello(1, "mac-1", "Test", null))
+        val payloadWithoutToken = withoutToken.copyOfRange(ControlFrameCodec.FRAME_HEADER_SIZE, withoutToken.size).toString(Charsets.UTF_8)
+        assertThat(payloadWithoutToken).contains("\"pairingToken\":null")
+    }
+
+    @Test
+    fun `StreamStop and KeyframeRequest have distinct, named toString`() {
+        assertThat(ControlMessage.StreamStop().toString()).isEqualTo("StreamStop")
+        assertThat(ControlMessage.KeyframeRequest().toString()).isEqualTo("KeyframeRequest")
+    }
+
     @Test
     fun `bad_length and oversize do not stop the decoder from recognising a well-formed frame after them`() {
         val decoder = ControlFrameDecoder()
