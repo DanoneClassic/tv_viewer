@@ -100,8 +100,12 @@ def _strip_comments(lines):
 def _strip_comment(line):
     in_string = False
     for i, char in enumerate(line):
-        if char == '"' and (i == 0 or line[i - 1] != "\\"):
+        if _is_unescaped_quote(line, i):
             in_string = not in_string
         elif char == "#" and not in_string:
             return line[:i]
     return line
+
+
+def _is_unescaped_quote(line, i):
+    return line[i] == '"' and not (i > 0 and line[i - 1] == "\\")
