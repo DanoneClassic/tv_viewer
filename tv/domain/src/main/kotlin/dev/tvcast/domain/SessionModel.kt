@@ -22,9 +22,10 @@ sealed class SessionState(
     /** TCP accepted at [since]; waiting for HELLO. */
     data class Handshaking(val since: Long) : SessionState()
 
-    /** Unknown sender [senderId]: [pin] is on screen since [since]. */
+    /** Unknown sender [senderId] ([senderName], from its HELLO): [pin] is on screen since [since]. */
     data class ShowingPin(
         val senderId: String,
+        val senderName: String,
         val pin: String,
         val nonce: Nonce,
         val attemptsLeft: Int,
@@ -84,7 +85,8 @@ sealed class SessionEvent(
 sealed interface Effect {
     data class SendHelloAck(val status: HelloStatus, val nonce: Nonce? = null) : Effect
 
-    data class ShowPin(val pin: String) : Effect
+    /** Show [pin] on the TV, e.g. "Pair with [senderName]". */
+    data class ShowPin(val pin: String, val senderName: String) : Effect
 
     data object HidePin : Effect
 

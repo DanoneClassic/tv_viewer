@@ -58,7 +58,7 @@ class ReceiverSession(
         hello.protocolVersion != PROTOCOL_VERSION -> versionMismatch()
         isTrusted(hello.senderId, hello.pairingToken) ->
             Transition(Connected(hello.senderId, lastFrameAt = now), listOf(Effect.SendHelloAck(HelloStatus.OK)))
-        else -> startPairing(hello.senderId, now)
+        else -> startPairing(hello, now)
     }
 
     private fun versionMismatch(): Transition = Transition(
@@ -75,12 +75,12 @@ class ReceiverSession(
         return constantTimeEquals(stored.encodeToByteArray(), (presented ?: return false).encodeToByteArray())
     }
 
-    private fun startPairing(senderId: String, now: Long): Transition {
+    private fun startPairing(hello: HelloReceived, now: Long): Transition {
         val pin = pins.next()
         val nonce = nonces.next()
         return Transition(
-            ShowingPin(senderId, pin, nonce, attemptsLeft = PAIRING_ATTEMPTS, since = now),
-            listOf(Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, nonce), Effect.ShowPin(pin)),
+            ShowingPin(hello.senderId, hello.senderName, pin, nonce, attemptsLeft = PAIRING_ATTEMPTS, since = now),
+            listOf(Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, nonce), Effect.ShowPin(pin, hello.senderName)),
         )
     }
 
