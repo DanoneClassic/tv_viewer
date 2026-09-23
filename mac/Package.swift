@@ -66,6 +66,17 @@ let package = Package(
 
         // Test targets
         .testTarget(
+            name: "TestSupportTests",
+            dependencies: [
+                "TestSupport",
+            ],
+            path: "Tests/TestSupportTests",
+            resources: [
+                .copy("Fixtures"),
+            ]
+        ),
+
+        .testTarget(
             name: "CastDomainTests",
             dependencies: [
                 "CastDomain",
