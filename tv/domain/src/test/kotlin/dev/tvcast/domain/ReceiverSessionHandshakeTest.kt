@@ -36,6 +36,19 @@ class ReceiverSessionHandshakeTest {
         )
     }
 
+    @ParameterizedTest(name = "protocolVersion {0}")
+    @CsvSource("0", "2", "255")
+    fun `HELLO with another protocol version is answered version_mismatch, then BYE and close`(version: Int) {
+        tv.hello(KNOWN_SENDER, KNOWN_TOKEN, version = version, at = 10)
+
+        assertThat(tv.state).isEqualTo(SessionState.Advertising)
+        assertThat(tv.effects).containsExactly(
+            Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH),
+            Effect.SendBye(ByeReason.VERSION_MISMATCH),
+            Effect.CloseConnection,
+        )
+    }
+
     @Test
     fun `HELLO with the sender's own stored token connects that sender`() {
         tv.hello(KNOWN_SENDER, KNOWN_TOKEN, at = 10)
