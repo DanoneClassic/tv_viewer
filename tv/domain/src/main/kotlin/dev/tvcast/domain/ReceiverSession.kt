@@ -3,10 +3,13 @@ package dev.tvcast.domain
 import dev.tvcast.domain.SessionEvent.ByeReceived
 import dev.tvcast.domain.SessionEvent.ClientConnected
 import dev.tvcast.domain.SessionEvent.Disconnected
+import dev.tvcast.domain.SessionEvent.FrameReceived
 import dev.tvcast.domain.SessionEvent.HelloReceived
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
+import dev.tvcast.domain.SessionEvent.StreamStopReceived
+import dev.tvcast.domain.SessionEvent.Tick
 import dev.tvcast.domain.SessionState.Advertising
 import dev.tvcast.domain.SessionState.Connected
 import dev.tvcast.domain.SessionState.Handshaking
@@ -25,7 +28,7 @@ class ReceiverSession(
         is Handshaking -> handshaking(state, event, now)
         is ShowingPin -> showingPin(state, event, now)
         is Connected -> connected(state, event, now)
-        is Streaming -> anyActive(state, event)
+        is Streaming -> streaming(state, event, now)
     }
 
     private fun advertising(event: SessionEvent, now: Long): Transition = when (event) {
@@ -35,6 +38,7 @@ class ReceiverSession(
 
     private fun handshaking(state: Handshaking, event: SessionEvent, now: Long): Transition = when (event) {
         is HelloReceived -> hello(event, now)
+        Tick -> closeAfter(state, state.since, HANDSHAKE_TIMEOUT_MS, now)
         else -> anyActive(state, event)
     }
 
@@ -61,6 +65,7 @@ class ReceiverSession(
 
     private fun showingPin(state: ShowingPin, event: SessionEvent, now: Long): Transition = when (event) {
         is PairConfirmReceived -> pairConfirm(state, event.proof, now)
+        Tick -> pinWaitTick(state, now)
         else -> anyActive(state, event)
     }
 
@@ -92,8 +97,36 @@ class ReceiverSession(
             Streaming(state.senderId, event.config, lastFrameAt = now),
             listOf(Effect.StartMedia(event.config)),
         )
+        FrameReceived -> Transition(state.copy(lastFrameAt = now))
+        Tick -> closeAfter(state, state.lastFrameAt, HEARTBEAT_TIMEOUT_MS, now)
         else -> anyActive(state, event)
     }
+
+    private fun streaming(state: Streaming, event: SessionEvent, now: Long): Transition = when (event) {
+        StreamStopReceived -> Transition(Connected(state.senderId, lastFrameAt = now), listOf(Effect.StopMedia))
+        FrameReceived -> Transition(state.copy(lastFrameAt = now))
+        Tick -> closeAfter(state, state.lastFrameAt, HEARTBEAT_TIMEOUT_MS, now)
+        else -> anyActive(state, event)
+    }
+
+    /** The PIN wait is exempt from the heartbeat and handshake timeouts but lasts at most 120 s. */
+    private fun pinWaitTick(state: ShowingPin, now: Long): Transition =
+        if (isOverdue(state.since, PIN_WAIT_TIMEOUT_MS, now)) {
+            Transition(Advertising, state.teardown + Effect.SendBye(ByeReason.TIMEOUT) + Effect.CloseConnection)
+        } else {
+            Transition(state)
+        }
+
+    /** The peer is considered gone: undo what the state started and close, without a BYE. */
+    private fun closeAfter(state: SessionState, since: Long, limitMs: Long, now: Long): Transition =
+        if (isOverdue(since, limitMs, now)) {
+            Transition(Advertising, state.teardown + Effect.CloseConnection)
+        } else {
+            Transition(state)
+        }
+
+    /** Exactly at the limit is still in time (docs/protocol.md §2.3; receiver_session.feature boundaries). */
+    private fun isOverdue(since: Long, limitMs: Long, now: Long): Boolean = now - since > limitMs
 
     /** Events every non-advertising state handles the same way. */
     private fun anyActive(state: SessionState, event: SessionEvent): Transition = when (event) {
@@ -106,5 +139,14 @@ class ReceiverSession(
     private companion object {
         /** docs/protocol.md §2.4: 3 attempts per nonce. */
         const val PAIRING_ATTEMPTS = 3
+
+        /** docs/protocol.md §2.3 "Handshake timeout". */
+        const val HANDSHAKE_TIMEOUT_MS = 5_000L
+
+        /** docs/protocol.md §2.3 "Keepalive": no frame of any type for 3 s. */
+        const val HEARTBEAT_TIMEOUT_MS = 3_000L
+
+        /** docs/protocol.md §2.3: the PIN wait lasts up to 120 s. */
+        const val PIN_WAIT_TIMEOUT_MS = 120_000L
     }
 }
