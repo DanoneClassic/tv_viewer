@@ -3,6 +3,7 @@ package dev.tvcast.domain.support
 import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.ByeReason
 import dev.tvcast.domain.Effect
+import dev.tvcast.domain.Nonce
 import dev.tvcast.domain.NonceGenerator
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
@@ -15,9 +16,12 @@ import dev.tvcast.domain.VideoConfig
 
 /**
  * Drives a [ReceiverSession] the way the control connection would, with explicit
- * timestamps (no real clock) and deterministic randomness. Holds only the current
- * state and the effects of the most recent event, i.e. what an observer of the TV
- * and of the wire would see.
+ * timestamps (no real clock) and deterministic randomness.
+ *
+ * It also plays the adapters: it keeps what is on screen (ShowPin/HidePin), what the
+ * sender last learned on the wire (the HELLO_ACK nonce), what the media pipeline was
+ * started with, and it applies StoreTrust to the trust store. Tests assert on those
+ * observations and on the effects of the most recent event.
  */
 class SessionHarness(
     pinDraw: Int = 4242,
@@ -40,12 +44,37 @@ class SessionHarness(
     var now: Long = 0
         private set
 
+    /** The PIN currently displayed on the TV, or null. */
+    var pinOnScreen: String? = null
+        private set
+
+    /** The nonce the sender received in the last HELLO_ACK. */
+    var nonceOnWire: Nonce? = null
+        private set
+
+    /** The configuration the media pipeline is currently running with, or null. */
+    var mediaRunningWith: StreamConfig? = null
+        private set
+
     fun on(event: SessionEvent, at: Long = now): SessionHarness {
         now = at
         val transition = session.transition(state, event, at)
         state = transition.state
         effects = transition.effects
+        effects.forEach(::perform)
         return this
+    }
+
+    private fun perform(effect: Effect) {
+        when (effect) {
+            is Effect.ShowPin -> pinOnScreen = effect.pin
+            Effect.HidePin -> pinOnScreen = null
+            is Effect.SendHelloAck -> nonceOnWire = effect.nonce
+            is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
+            is Effect.StartMedia -> mediaRunningWith = effect.config
+            Effect.StopMedia -> mediaRunningWith = null
+            else -> Unit
+        }
     }
 
     fun connect(at: Long = now) = on(SessionEvent.ClientConnected, at)
@@ -61,15 +90,16 @@ class SessionHarness(
 
     fun helloUnknown(at: Long = now) = hello(NEW_SENDER, null, at = at)
 
+    /** What a sender does after the user typed [pin]: proof over the nonce it got in HELLO_ACK. */
     fun confirmPin(pin: String, at: Long = now): SessionHarness {
-        val showing = state as SessionState.ShowingPin
-        return on(SessionEvent.PairConfirmReceived(verifier.proofFor(pin, showing.nonce, NEW_SENDER)), at)
+        val nonce = checkNotNull(nonceOnWire) { "no nonce was sent" }
+        return on(SessionEvent.PairConfirmReceived(verifier.proofFor(pin, nonce, NEW_SENDER)), at)
     }
 
-    fun confirmCorrectPin(at: Long = now) = confirmPin((state as SessionState.ShowingPin).pin, at)
+    fun confirmCorrectPin(at: Long = now) = confirmPin(checkNotNull(pinOnScreen) { "no PIN on screen" }, at)
 
     fun confirmWrongPin(at: Long = now): SessionHarness {
-        val right = (state as SessionState.ShowingPin).pin
+        val right = checkNotNull(pinOnScreen) { "no PIN on screen" }
         return confirmPin(if (right == "0000") "0001" else "0000", at)
     }
 
