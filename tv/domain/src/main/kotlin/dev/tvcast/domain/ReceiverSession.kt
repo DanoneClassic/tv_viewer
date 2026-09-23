@@ -15,6 +15,16 @@ import dev.tvcast.domain.SessionState.Handshaking
 import dev.tvcast.domain.SessionState.ShowingPin
 import dev.tvcast.domain.SessionState.Streaming
 
+/**
+ * The receiver's session state machine (docs/architecture.md "ReceiverSession (TV)",
+ * docs/protocol.md §2.3–2.4) as a pure function: `(state, event, now) → (state, effects)`.
+ *
+ * It holds no mutable state and reads no clock: the caller keeps the current state,
+ * feeds every control-channel event plus a periodic [SessionEvent.Tick] with a
+ * monotonic `now` in ms, and executes the returned [Effect]s through its adapters.
+ * Each state has its own small handler; events shared by all live states
+ * (BYE, disconnect, second client) are handled once in [anyActive].
+ */
 class ReceiverSession(
     private val trustStore: TrustStore,
     private val pins: PinGenerator,
