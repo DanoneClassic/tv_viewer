@@ -31,3 +31,11 @@ def test_allowlist_matches_by_glob_and_function_name():
     assert allowlist.matches(file="mac/Sources/CastProtocol/Header.swift", function="decodeLegacyHeader") is True
     assert allowlist.matches(file="mac/Sources/CastProtocol/Header.swift", function="other") is False
     assert allowlist.matches(file="mac/Sources/Other/Header.swift", function="decodeLegacyHeader") is False
+
+
+def test_allowlist_function_pattern_can_also_be_a_glob():
+    allowlist = Allowlist([
+        AllowlistEntry(file="*", function="legacy*", reason="x"),
+    ])
+    assert allowlist.matches(file="anything.swift", function="legacyParse") is True
+    assert allowlist.matches(file="anything.swift", function="modernParse") is False
