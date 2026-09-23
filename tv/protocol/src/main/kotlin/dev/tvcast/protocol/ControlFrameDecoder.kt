@@ -1,9 +1,5 @@
 package dev.tvcast.protocol
 
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-
 /**
  * Streaming decoder for the control channel (docs/protocol.md §2.1). One TCP
  * read may contain part of a frame (even a split length header), several
@@ -55,42 +51,104 @@ class ControlFrameDecoder {
 
     companion object {
         private const val LENGTH_FIELD_SIZE = 4
-        private val json = Json { ignoreUnknownKeys = true }
 
         // Table-driven dispatch keeps this file's cyclomatic complexity low:
-        // one map lookup instead of a 14-branch `when` per message type.
-        private val payloadDecoders: Map<Int, (JsonObject) -> ControlMessage> = mapOf(
-            ControlMessage.TYPE_HELLO to { el -> json.decodeFromJsonElement(HelloDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_HELLO_ACK to { el -> json.decodeFromJsonElement(HelloAckDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_PAIR_CONFIRM to { el -> json.decodeFromJsonElement(PairConfirmDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_PAIR_RESULT to { el -> json.decodeFromJsonElement(PairResultDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_STREAM_START to { el -> json.decodeFromJsonElement(StreamStartDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_STREAM_STARTED to { el -> json.decodeFromJsonElement(StreamStartedDto.serializer(), el).toMessage() },
+        // one map lookup instead of a 13-branch `when` per message type.
+        private val payloadDecoders: Map<Int, (JsonValue.Obj) -> ControlMessage> = mapOf(
+            ControlMessage.TYPE_HELLO to ::decodeHello,
+            ControlMessage.TYPE_HELLO_ACK to ::decodeHelloAck,
+            ControlMessage.TYPE_PAIR_CONFIRM to { o -> ControlMessage.PairConfirm(proof = o.requireString("proof")) },
+            ControlMessage.TYPE_PAIR_RESULT to ::decodePairResult,
+            ControlMessage.TYPE_STREAM_START to ::decodeStreamStart,
+            ControlMessage.TYPE_STREAM_STARTED to { o -> ControlMessage.StreamStarted(mediaPort = o.requireInt("mediaPort")) },
             ControlMessage.TYPE_STREAM_STOP to { _ -> ControlMessage.StreamStop() },
             ControlMessage.TYPE_KEYFRAME_REQUEST to { _ -> ControlMessage.KeyframeRequest() },
-            ControlMessage.TYPE_RECEIVER_REPORT to { el -> json.decodeFromJsonElement(ReceiverReportDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_STREAM_RECONFIGURE to { el -> json.decodeFromJsonElement(StreamReconfigureDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_PING to { el -> json.decodeFromJsonElement(PingDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_PONG to { el -> json.decodeFromJsonElement(PongDto.serializer(), el).toMessage() },
-            ControlMessage.TYPE_BYE to { el -> json.decodeFromJsonElement(ByeDto.serializer(), el).toMessage() },
+            ControlMessage.TYPE_RECEIVER_REPORT to ::decodeReceiverReport,
+            ControlMessage.TYPE_STREAM_RECONFIGURE to ::decodeStreamReconfigure,
+            ControlMessage.TYPE_PING to { o -> ControlMessage.Ping(t = o.requireLong("t")) },
+            ControlMessage.TYPE_PONG to { o -> ControlMessage.Pong(t = o.requireLong("t")) },
+            ControlMessage.TYPE_BYE to { o -> ControlMessage.Bye(reason = o.requireString("reason")) },
+        )
+
+        private fun decodeHello(o: JsonValue.Obj) = ControlMessage.Hello(
+            protocolVersion = o.requireInt("protocolVersion"),
+            deviceId = o.requireString("deviceId"),
+            deviceName = o.requireString("deviceName"),
+            pairingToken = o.optionalString("pairingToken"),
+        )
+
+        private fun decodeDisplay(o: JsonValue.Obj) = ControlMessage.Display(
+            width = o.requireInt("width"),
+            height = o.requireInt("height"),
+            refreshHz = o.requireInt("refreshHz"),
+        )
+
+        private fun decodeHelloAck(o: JsonValue.Obj) = ControlMessage.HelloAck(
+            protocolVersion = o.requireInt("protocolVersion"),
+            deviceId = o.requireString("deviceId"),
+            deviceName = o.requireString("deviceName"),
+            status = o.requireString("status"),
+            nonce = o.optionalString("nonce"),
+            display = decodeDisplay(o.requireObject("display")),
+            videoCodecs = o.requireStringArray("videoCodecs"),
+            audioCodecs = o.requireStringArray("audioCodecs"),
+        )
+
+        private fun decodePairResult(o: JsonValue.Obj) = ControlMessage.PairResult(
+            ok = o.requireBoolean("ok"),
+            pairingToken = o.optionalString("pairingToken"),
+            attemptsLeft = o.requireInt("attemptsLeft"),
+        )
+
+        private fun decodeVideoConfig(o: JsonValue.Obj) = ControlMessage.VideoConfig(
+            codec = o.requireString("codec"),
+            width = o.requireInt("width"),
+            height = o.requireInt("height"),
+            fps = o.requireInt("fps"),
+            bitrate = o.requireInt("bitrate"),
+        )
+
+        private fun decodeAudioConfig(o: JsonValue.Obj) = ControlMessage.AudioConfig(
+            codec = o.requireString("codec"),
+            sampleRate = o.requireInt("sampleRate"),
+            channels = o.requireInt("channels"),
+        )
+
+        private fun decodeStreamStart(o: JsonValue.Obj) = ControlMessage.StreamStart(
+            video = decodeVideoConfig(o.requireObject("video")),
+            audio = o.optionalObject("audio")?.let { decodeAudioConfig(it) },
+        )
+
+        private fun decodeReceiverReport(o: JsonValue.Obj) = ControlMessage.ReceiverReport(
+            received = o.requireInt("received"),
+            lost = o.requireInt("lost"),
+            lateFrames = o.requireInt("lateFrames"),
+            jitterMs = o.requireInt("jitterMs"),
+            decodeMs = o.requireInt("decodeMs"),
+        )
+
+        private fun decodeStreamReconfigure(o: JsonValue.Obj) = ControlMessage.StreamReconfigure(
+            codec = o.requireString("codec"),
+            width = o.requireInt("width"),
+            height = o.requireInt("height"),
+            fps = o.requireInt("fps"),
+            bitrate = o.requireInt("bitrate"),
         )
 
         private fun decodeMessage(typeCode: Int, payloadBytes: ByteArray): ControlDecodeResult {
             val element = try {
-                json.parseToJsonElement(payloadBytes.toString(Charsets.UTF_8))
-            } catch (e: SerializationException) {
+                JsonParser.parse(payloadBytes.toString(Charsets.UTF_8))
+            } catch (e: JsonParseException) {
                 return ControlDecodeResult.Error(ControlDecodeError.BAD_PAYLOAD)
             }
-            if (element !is JsonObject) return ControlDecodeResult.Error(ControlDecodeError.BAD_PAYLOAD)
+            if (element !is JsonValue.Obj) return ControlDecodeResult.Error(ControlDecodeError.BAD_PAYLOAD)
 
             val decode = payloadDecoders[typeCode]
                 ?: return ControlDecodeResult.Ok(ControlMessage.Unknown(typeCode, element))
 
             return try {
                 ControlDecodeResult.Ok(decode(element))
-            } catch (e: SerializationException) {
-                ControlDecodeResult.Error(ControlDecodeError.BAD_PAYLOAD)
-            } catch (e: IllegalArgumentException) {
+            } catch (e: JsonFieldException) {
                 ControlDecodeResult.Error(ControlDecodeError.BAD_PAYLOAD)
             }
         }

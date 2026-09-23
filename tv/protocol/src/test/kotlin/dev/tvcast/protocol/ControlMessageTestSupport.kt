@@ -1,5 +1,6 @@
 package dev.tvcast.protocol
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
@@ -22,13 +23,18 @@ fun typeNameOf(message: ControlMessage): String = when (message) {
     is ControlMessage.Unknown -> "UNKNOWN"
 }
 
+private val testJson = Json
+
 /**
  * The JSON fields of an already-encoded message, as a [JsonObject], so tests
  * can compare *parsed values* against a vector's `expected.decoded.fields`
  * (specs/README.md: vectors are graded on parsed values, not raw bytes).
+ * Parsed here with kotlinx-serialization (test-only; :protocol's own
+ * production code uses its hand-rolled JsonParser, see JsonValue.kt) purely
+ * as a convenient, independent JSON reader for assertions.
  */
 fun actualFieldsJson(message: ControlMessage): JsonObject {
     val frame = ControlFrameCodec.encode(message)
     val payload = frame.copyOfRange(ControlFrameCodec.FRAME_HEADER_SIZE, frame.size)
-    return ControlFrameCodec.json.parseToJsonElement(payload.toString(Charsets.UTF_8)).jsonObject
+    return testJson.parseToJsonElement(payload.toString(Charsets.UTF_8)).jsonObject
 }

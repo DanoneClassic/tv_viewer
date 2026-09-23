@@ -2,7 +2,6 @@ import org.gradle.language.jvm.tasks.ProcessResources
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
-    alias(libs.plugins.kotlin.serialization)
     jacoco
     alias(libs.plugins.pitest)
 }
@@ -26,7 +25,13 @@ tasks.named<ProcessResources>("processTestResources") {
 }
 
 dependencies {
-    implementation(libs.kotlinx.serialization.json)
+    // kotlinx-serialization-json is test-only: it parses the vector fixture
+    // files (VectorFixtures.kt) and the encoded wire bytes in assertions
+    // (ControlMessageTestSupport.kt) for convenience. The main sources use a
+    // hand-rolled JSON model instead (see JsonValue.kt) because
+    // tools/archlint/layers.toml's protocol layer rule only allows
+    // kotlin.*/java.nio.*/java.util.* imports there.
+    testImplementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit.jupiter.api)
     testImplementation(libs.junit.jupiter.params)
@@ -69,20 +74,6 @@ pitest {
     pitestVersion.set(libs.versions.pitest.get())
     targetClasses.set(setOf("dev.tvcast.protocol.*"))
     targetTests.set(setOf("dev.tvcast.protocol.*"))
-    // kotlinx-serialization generates a $$serializer companion per
-    // @Serializable class (encode/decode loops over kotlinx's own Encoder/
-    // Decoder API). It is compiler-generated plumbing, not hand-written
-    // logic, so mutating it does not test anything we wrote; excluded to
-    // keep the score meaningful (skill mutation-hardening: equivalent
-    // mutants should be designed away, not chased).
-    //
-    // The *Dto classes (ControlWireDto.kt) are plain JSON-shape carriers
-    // for kotlinx-serialization. Every read of their properties compiles
-    // to a same-class GETFIELD (never their public getter) from their own
-    // toMessage()/from() bodies, so PIT's per-getter return-value mutants
-    // there are unreachable through this program's compiled bytecode, not
-    // an untested behaviour (see reports/mutation/equivalent.md).
-    excludedClasses.set(setOf("dev.tvcast.protocol.*\$\$serializer", "dev.tvcast.protocol.*Dto"))
     outputFormats.set(setOf("XML", "HTML"))
     timestampedReports.set(false)
     mutators.set(setOf("STRONGER"))
