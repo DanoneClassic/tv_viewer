@@ -42,12 +42,21 @@ class ReceiverSession(
         else -> anyActive(state, event)
     }
 
-    private fun hello(hello: HelloReceived, now: Long): Transition =
-        if (isTrusted(hello.senderId, hello.pairingToken)) {
+    private fun hello(hello: HelloReceived, now: Long): Transition = when {
+        hello.protocolVersion != PROTOCOL_VERSION -> versionMismatch()
+        isTrusted(hello.senderId, hello.pairingToken) ->
             Transition(Connected(hello.senderId, lastFrameAt = now), listOf(Effect.SendHelloAck(HelloStatus.OK)))
-        } else {
-            startPairing(hello.senderId, now)
-        }
+        else -> startPairing(hello.senderId, now)
+    }
+
+    private fun versionMismatch(): Transition = Transition(
+        Advertising,
+        listOf(
+            Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH),
+            Effect.SendBye(ByeReason.VERSION_MISMATCH),
+            Effect.CloseConnection,
+        ),
+    )
 
     private fun isTrusted(senderId: String, presented: String?): Boolean {
         val stored = trustStore.get(senderId) ?: return false
@@ -137,6 +146,9 @@ class ReceiverSession(
     }
 
     private companion object {
+        /** docs/protocol.md: this receiver speaks wire protocol v1 only. */
+        const val PROTOCOL_VERSION = 1
+
         /** docs/protocol.md §2.4: 3 attempts per nonce. */
         const val PAIRING_ATTEMPTS = 3
 
