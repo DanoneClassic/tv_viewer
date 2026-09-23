@@ -23,24 +23,33 @@ class AllowlistEntry:
 
 
 def parse_allowlist(text: str) -> List[AllowlistEntry]:
-    entries = []
+    return [_to_entry(_parse_block(block)) for block in _split_into_blocks(text)]
+
+
+def _split_into_blocks(text: str) -> List[List[str]]:
+    blocks: List[List[str]] = []
     current = None
     for raw_line in text.splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("#"):
+        if not _is_significant(line):
             continue
         if line == "[[allow]]":
-            if current is not None:
-                entries.append(_to_entry(current))
-            current = {}
+            current = []
+            blocks.append(current)
             continue
-        if current is None:
-            continue
-        key, value = _parse_key_value(line)
-        current[key] = value
-    if current is not None:
-        entries.append(_to_entry(current))
-    return entries
+        if current is not None:
+            current.append(line)
+    return blocks
+
+
+def _is_significant(line: str) -> bool:
+    if not line:
+        return False
+    return not line.startswith("#")
+
+
+def _parse_block(lines: List[str]) -> dict:
+    return dict(_parse_key_value(line) for line in lines)
 
 
 def _parse_key_value(line: str):

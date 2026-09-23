@@ -49,38 +49,45 @@ def _add_gate_args(parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = build_arg_parser()
-    try:
-        args = parser.parse_args(argv)
-    except SystemExit as exc:
-        # argparse exits with code 2 on its own for bad usage; keep that.
-        return exc.code if isinstance(exc.code, int) else 2
+    args = _parse_args(build_arg_parser(), argv)
+    if isinstance(args, int):
+        return args
 
     try:
-        if args.command == "swift":
-            metrics = _swift_metrics(args)
-        else:
-            metrics = _kotlin_metrics(args)
-        allowlist = Allowlist.from_file(args.allowlist) if args.allowlist else Allowlist.empty()
-        changed_lines = (
-            git_changed_lines(args.changed_since, cwd=os.getcwd()) if args.changed_since else {}
-        )
+        rows = _evaluate_args(args)
     except UsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    rows = evaluate(
+    _write_reports(rows, args)
+    _print_summary(rows, args.max, args.max_changed)
+    return 1 if has_violations(rows) else 0
+
+
+def _parse_args(parser: argparse.ArgumentParser, argv):
+    try:
+        return parser.parse_args(argv)
+    except SystemExit as exc:
+        # argparse exits with code 2 on its own for bad usage; keep that.
+        return exc.code if isinstance(exc.code, int) else 2
+
+
+def _evaluate_args(args):
+    metrics = _swift_metrics(args) if args.command == "swift" else _kotlin_metrics(args)
+    allowlist = Allowlist.from_file(args.allowlist) if args.allowlist else Allowlist.empty()
+    changed_lines = git_changed_lines(args.changed_since, cwd=os.getcwd()) if args.changed_since else {}
+    return evaluate(
         metrics,
         allowlist=allowlist,
         max_score=args.max,
         max_changed=args.max_changed,
         changed_lines=changed_lines,
     )
+
+
+def _write_reports(rows, args) -> None:
     write_json(rows, os.path.join(args.out, "crap.json"))
     write_md(rows, os.path.join(args.out, "crap.md"), max_score=args.max, max_changed=args.max_changed)
-    _print_summary(rows, args.max, args.max_changed)
-
-    return 1 if has_violations(rows) else 0
 
 
 def _swift_metrics(args) -> list:

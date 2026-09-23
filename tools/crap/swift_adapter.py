@@ -94,16 +94,15 @@ def line_coverage_for_span(regions: Sequence[tuple], start_line: int, end_line: 
 
 
 def _line_is_covered(regions: Sequence[tuple], line: int) -> bool:
-    best = None
-    best_span = None
-    for region in regions:
-        r_start, _, r_end, _, count = region[0], region[1], region[2], region[3], region[4]
-        if r_start <= line <= r_end:
-            span = r_end - r_start
-            if best_span is None or span < best_span:
-                best_span = span
-                best = count
-    return bool(best and best > 0)
+    containing = [r for r in regions if _region_contains_line(r, line)]
+    if not containing:
+        return False
+    smallest = min(containing, key=lambda r: r[2] - r[0])
+    return smallest[4] > 0
+
+
+def _region_contains_line(region: tuple, line: int) -> bool:
+    return region[0] <= line <= region[2]
 
 
 def metrics_from_lizard_and_codecov(lizard_csv_text: str, codecov_json_text: str) -> List[FunctionMetric]:
@@ -129,14 +128,21 @@ def metrics_from_lizard_and_codecov(lizard_csv_text: str, codecov_json_text: str
 def _regions_for_file(codecov_functions, file: str, start_line: int, end_line: int) -> List[tuple]:
     regions = []
     for cf in codecov_functions:
-        if not any(_same_file(file, name) for name in cf.filenames):
-            continue
-        for region in cf.regions:
-            r_start, r_end = region[0], region[2]
-            if r_end < start_line or r_start > end_line:
-                continue
-            regions.append(region)
+        if _covers_file(cf, file):
+            regions.extend(_overlapping_regions(cf.regions, start_line, end_line))
     return regions
+
+
+def _covers_file(cf: "CodecovFunction", file: str) -> bool:
+    return any(_same_file(file, name) for name in cf.filenames)
+
+
+def _overlapping_regions(regions: Sequence[tuple], start_line: int, end_line: int) -> List[tuple]:
+    return [r for r in regions if _spans_overlap(r[0], r[2], start_line, end_line)]
+
+
+def _spans_overlap(a_start: int, a_end: int, b_start: int, b_end: int) -> bool:
+    return a_start <= b_end and b_start <= a_end
 
 
 def _same_file(a: str, b: str) -> bool:
