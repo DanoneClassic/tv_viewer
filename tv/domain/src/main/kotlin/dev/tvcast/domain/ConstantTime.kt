@@ -11,7 +11,8 @@ package dev.tvcast.domain
 fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean {
     var difference = a.size xor b.size
     for (i in a.indices) {
-        difference = difference or (a[i].toInt() xor b.getOrElse(i) { 0 }.toInt())
+        val other = if (i < b.size) b[i].toInt() else 0
+        difference = difference or (a[i].toInt() xor other)
     }
     return difference == 0
 }
