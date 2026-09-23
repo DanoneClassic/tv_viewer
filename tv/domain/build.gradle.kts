@@ -79,8 +79,5 @@ pitest {
     mutators.set(setOf("STRONGER"))
     mutationThreshold.set(85)
     jvmArgs.set(listOf("-Dtvcast.specs=$sharedSpecsDir"))
-    // Kotlin inserts Intrinsics.checkNotNull* calls on platform-typed values (e.g.
-    // java.util.Base64 results); removing them can never change behaviour.
-    avoidCallsTo.set(setOf("kotlin.jvm.internal"))
     failWhenNoMutations.set(false)
 }
