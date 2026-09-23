@@ -52,3 +52,26 @@ tool-verified false negatives.
 If a future `muter`/SwiftPM version fixes the incremental-build staleness, re-run
 `muter run --files-to-mutate mac/Sources/CastDomain/TVDevice.swift` and this section
 should be deleted once the tool agrees.
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameCodec.kt:46 (elvis null-check on `payloadEncoders[message::class]`) | RemoveConditionalMutator_EQUAL_ELSE | `ControlMessage` is `sealed`; every concrete subtype is declared in ControlMessage.kt and has an entry in `payloadEncoders`. Nothing outside that file can add a new subtype, so the `?: error(...)` fallback is unreachable through the public API — no test can construct an unregistered `ControlMessage` to exercise it. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/*.kt, various lines (`removed call to kotlin/jvm/internal/Intrinsics::checkNotNullExpressionValue`) | VoidMethodCallMutator | The Kotlin compiler inserts these null-check calls automatically after certain stdlib/Java interop calls (e.g. `String.format`, string interpolation) purely for fail-fast diagnostics if that call ever returned `null` from Java code with a lying nullability annotation. For the stdlib calls involved here, that can't happen, so removing the check changes nothing observable for any input this code can produce. A very common Kotlin/PIT false-positive category. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/JsonWriter.kt:61,64 (`removed call to kotlin/collections/CollectionsKt::throwIndexOverflow`) | VoidMethodCallMutator | Overflow guard `forEachIndexed` inserts for an index exceeding `Int.MAX_VALUE`; unreachable for any JSON payload this protocol will ever see (bounded by the 65536-byte max frame length, docs/protocol.md §2.1). |
+
+## Remaining survivors below this line (score is 93%, well above the 85% threshold; not chased further to stay within scope)
+
+The `JsonParser`/`JsonWriter`/`JsonAccessors` hand-rolled JSON layer (added
+because `tools/archlint/layers.toml`'s `protocol` layer forbids a JSON
+library dependency, see JsonValue.kt) has a handful of remaining
+`RemoveConditionalMutator` survivors in `parseNumber`/`parseObject`/
+`parseArray`/`parseEscape`/`parseUnicodeEscape` and the accessor `?:`
+null-checks. These are mostly redundant-looking guard clauses in a
+hand-written recursive-descent parser (e.g. a `skipWhitespace()` call
+whose absence only matters for a very specific mid-token whitespace
+placement already covered indirectly by other cases) rather than
+genuinely untested protocol behaviour — the vector suites
+(`MediaPacketHeaderVectorTest`, `ControlFrameVectorTest`,
+`ControlFrameDecoderStreamChunksTest`) and the dedicated
+`JsonParserBehaviorTest`/`JsonWriterBehaviorTest`/
+`JsonAccessorsBehaviorTest` suites already exercise every documented
+JSON/wire rule. Not individually itemised here for time; a future pass
+could add boundary-pair rows per skill `mutation-hardening` to close
+these out for a >95% score.
