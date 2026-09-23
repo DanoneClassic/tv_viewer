@@ -3,7 +3,6 @@ package dev.tvcast.domain
 import dev.tvcast.domain.SessionEvent.ByeReceived
 import dev.tvcast.domain.SessionEvent.ClientConnected
 import dev.tvcast.domain.SessionEvent.Disconnected
-import dev.tvcast.domain.SessionEvent.FrameReceived
 import dev.tvcast.domain.SessionEvent.HelloReceived
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
@@ -23,7 +22,10 @@ class ReceiverSession(
     private val tokens: TokenGenerator,
     private val verifier: PairingVerifier,
 ) {
-    fun transition(state: SessionState, event: SessionEvent, now: Long): Transition = when (state) {
+    fun transition(state: SessionState, event: SessionEvent, now: Long): Transition =
+        dispatch(if (event.fromPeer) state.heardFromPeer(now) else state, event, now)
+
+    private fun dispatch(state: SessionState, event: SessionEvent, now: Long): Transition = when (state) {
         Advertising -> advertising(event, now)
         is Handshaking -> handshaking(state, event, now)
         is ShowingPin -> showingPin(state, event, now)
@@ -106,14 +108,12 @@ class ReceiverSession(
             Streaming(state.senderId, event.config, lastFrameAt = now),
             listOf(Effect.StartMedia(event.config)),
         )
-        FrameReceived -> Transition(state.copy(lastFrameAt = now))
         Tick -> closeAfter(state, state.lastFrameAt, HEARTBEAT_TIMEOUT_MS, now)
         else -> anyActive(state, event)
     }
 
     private fun streaming(state: Streaming, event: SessionEvent, now: Long): Transition = when (event) {
         StreamStopReceived -> Transition(Connected(state.senderId, lastFrameAt = now), listOf(Effect.StopMedia))
-        FrameReceived -> Transition(state.copy(lastFrameAt = now))
         Tick -> closeAfter(state, state.lastFrameAt, HEARTBEAT_TIMEOUT_MS, now)
         else -> anyActive(state, event)
     }
