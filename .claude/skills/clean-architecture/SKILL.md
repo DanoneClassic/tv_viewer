@@ -12,7 +12,7 @@ App ──▶ Presentation ──▶ Domain ◀── Infrastructure ──▶ P
 | Layer | Mac target | TV module | Allowed imports |
 |---|---|---|---|
 | Domain | `CastDomain` | `:domain` | Foundation / kotlin stdlib, kotlinx-coroutines-core |
-| Protocol | `CastProtocol` | `:protocol` | Foundation, CryptoKit / kotlin stdlib, java.security, javax.crypto |
+| Protocol | `CastProtocol` | `:protocol` | Foundation, CryptoKit / kotlin stdlib, kotlinx.serialization (ADR-005), java.security, javax.crypto |
 | Infrastructure | `CastInfrastructure` | `:transport`, `:platform` | Domain, Protocol, platform SDKs |
 | Presentation | `CastPresentation` | `:presentation` | Domain, SwiftUI or Compose, Observation / androidx.lifecycle |
 | App | `TVCastApp` | `:app` | everything |
