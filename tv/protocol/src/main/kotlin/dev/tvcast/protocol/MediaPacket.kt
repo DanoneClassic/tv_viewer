@@ -92,10 +92,13 @@ class MediaPacket(val header: MediaPacketHeader, val payload: ByteArray) {
             val flags = bytes[1].toInt() and 0xFF
             val fragmentIndex = readU16BE(bytes, 12)
             val fragmentCount = readU16BE(bytes, 14)
-            // Two separate guards (rather than one `||` condition) so each
-            // boundary is its own mutation target, killed by its own vector
-            // pair (fragmentCount 0/1, fragmentIndex == count-1 / == count).
-            if (fragmentCount < 1) return MediaDecodeResult.Error(MediaDecodeError.BAD_FRAGMENT)
+            // docs/protocol.md §3.1: "fragmentIndex < fragmentCount,
+            // fragmentCount >= 1". fragmentIndex is read as an unsigned u16
+            // (readU16BE never returns a negative Int), so it is always
+            // >= 0; when fragmentCount is 0 that alone already makes
+            // `fragmentIndex >= fragmentCount` true. A separate
+            // `fragmentCount < 1` guard would therefore never fire on its
+            // own and is redundant, not an independent rule to test.
             if (fragmentIndex >= fragmentCount) return MediaDecodeResult.Error(MediaDecodeError.BAD_FRAGMENT)
 
             val header = MediaPacketHeader(

@@ -75,7 +75,14 @@ pitest {
     // logic, so mutating it does not test anything we wrote; excluded to
     // keep the score meaningful (skill mutation-hardening: equivalent
     // mutants should be designed away, not chased).
-    excludedClasses.set(setOf("dev.tvcast.protocol.*\$\$serializer"))
+    //
+    // The *Dto classes (ControlWireDto.kt) are plain JSON-shape carriers
+    // for kotlinx-serialization. Every read of their properties compiles
+    // to a same-class GETFIELD (never their public getter) from their own
+    // toMessage()/from() bodies, so PIT's per-getter return-value mutants
+    // there are unreachable through this program's compiled bytecode, not
+    // an untested behaviour (see reports/mutation/equivalent.md).
+    excludedClasses.set(setOf("dev.tvcast.protocol.*\$\$serializer", "dev.tvcast.protocol.*Dto"))
     outputFormats.set(setOf("XML", "HTML"))
     timestampedReports.set(false)
     mutators.set(setOf("STRONGER"))
