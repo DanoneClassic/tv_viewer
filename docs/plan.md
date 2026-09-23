@@ -15,6 +15,7 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T0.4 | Mac skeleton: `Package.swift` with all targets and test targets, a smoke test per target, `bundle.sh` (Info.plist: LSUIElement, NSLocalNetworkUsageDescription, NSBonjourServices), Makefile targets | mac-engineer | S | T0.1 |
 | T0.5 | TV skeleton: Gradle wrapper, version catalog, modules, JUnit5 + AssertJ, JaCoCo, PIT plugin (JVM modules), Cucumber on `:protocol` / `:domain`, Compose-for-TV hello screen, leanback manifest | tv-engineer | M | T0.1 |
 | T0.6 | Swift test support: `ExamplesTable` (reads `Examples:` tables from `.feature`), `GoldenVectors` loader, Muter config + `make mutation-mac` | mac-engineer | M | T0.4 |
+| T0.8 | Reliable Swift mutation runs: Muter sometimes reuses a stale incremental build, so a mutant is reported as surviving although the tests kill it (found in the T2.1 gate). Make each mutant rebuild deterministically (e.g. touch or clean the mutated target), and add a regression check with a known-killed mutant | tools-engineer | M | T0.6 |
 | T0.7 | `make gate` wiring (test + arch + crap + mutation), `make emu-*` scripts, AVD creation | tools-engineer | S | T0.2–T0.6 |
 
 ## M1 — Wire protocol (both sides tested against the same vectors)
@@ -26,6 +27,7 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T1.3 | mac `Packetizer` (1184-byte fragments, sequence/frameId wrap), `AnnexB` (AVCC→Annex-B, SPS/PPS prepend), `PairingProof` (HMAC) | mac-engineer | M | T1.1 |
 | T1.4 | tv `:protocol`: header, control codec, messages | tv-engineer | M | T1.1 |
 | T1.5 | tv `FrameReassembler`, `LossTracker` (u16 wrap), `DecodabilityGate`, `KeyframeRequestLimiter`, stale-frame expiry | tv-engineer | **L** | T1.4 |
+| T1.7 | Spec follow-ups from the T2.4 gate: keepalive scenarios (receiver sends PING every 1 s, PONG echo), plus the missing `receiver_session.feature` rows: version_mismatch, 120 s PIN wait, disconnect, STREAM_STOP, BYE while showing the PIN, `attemptsLeft` on success. Fix the Rule wording that contradicts §2.3 (the PIN wait is exempt from timeouts) and the busy scenario (B is rejected on connect) | spec-writer | M | T2.4 |
 | T1.6 | tv `AudioJitterBuffer` (start threshold, catch-up, underrun) | tv-engineer | M | T1.4 |
 
 ## M2 — Domain: sessions, pairing, policies
@@ -83,4 +85,5 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T7.1 | Latency metrics: PING RTT, frame age at render, debug HUD on the TV (DPAD long-press) | tv-engineer + mac-engineer | M | CP-D |
 | T7.2 | ADR + implementation: media / control encryption keyed from the pairing token (AES-GCM, ChaCha20) | mac-engineer + tv-engineer | **L** | CP-D |
 | T7.3 | Resilience: Wi-Fi change, Mac sleep/wake, TV app backgrounded → clean stop and fast reconnect | mac-engineer + tv-engineer | **L** | CP-D |
+| T7.5 | ADR + implementation: back-off after repeated failed pairing windows (each reconnect currently grants 3 more PIN attempts) | tv-engineer | **L** | T2.4 |
 | T7.4 | Packaging: ad-hoc signed `TVCast.app` + `.dmg`; release `.apk`; README for install | tools-engineer | S | CP-D |
