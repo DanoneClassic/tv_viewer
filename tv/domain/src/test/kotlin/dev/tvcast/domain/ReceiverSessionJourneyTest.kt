@@ -12,12 +12,14 @@ class ReceiverSessionJourneyTest {
 
     @Test
     fun `a newly paired sender reconnects later with its issued token and skips the PIN`() {
-        tv.toShowingPin(at = 0).confirmCorrectPin(at = 1_000).bye(at = 2_000)
-        val issued = tv.trustStore.get(NEW_SENDER)
+        tv.toShowingPin(at = 0).confirmCorrectPin(at = 1_000)
+        // The sender keeps the token it received on the wire in PAIR_RESULT.
+        val issued = tv.effects.filterIsInstance<Effect.SendPairResult>().single().pairingToken
+        tv.bye(at = 2_000)
 
         tv.connect(at = 10_000).hello(NEW_SENDER, issued, at = 10_001)
 
-        assertThat(issued).isNotNull()
+        assertThat(issued).isNotBlank()
         assertThat(tv.state).isEqualTo(SessionState.Connected(NEW_SENDER, lastFrameAt = 10_001))
         assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK))
         assertThat(tv.pinOnScreen).isNull()
