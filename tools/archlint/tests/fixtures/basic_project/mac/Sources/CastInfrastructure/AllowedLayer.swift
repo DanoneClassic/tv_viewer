@@ -1,0 +1,3 @@
+import CastDomain
+
+struct AllowedLayer {}

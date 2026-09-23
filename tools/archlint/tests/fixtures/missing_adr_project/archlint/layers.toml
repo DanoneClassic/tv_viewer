@@ -1,0 +1,5 @@
+[[layer]]
+name = "domain"
+paths = ["mac/Sources/CastDomain"]
+modules = ["CastDomain"]
+allow = ["Foundation"]

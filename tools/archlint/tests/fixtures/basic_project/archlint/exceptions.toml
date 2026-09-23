@@ -1,0 +1,6 @@
+# One exception, with an ADR, excepting the Network import below.
+
+[[exception]]
+file = "mac/Sources/CastDomain/ForbiddenExternal.swift"
+import = "Network"
+adr = "ADR-099"
