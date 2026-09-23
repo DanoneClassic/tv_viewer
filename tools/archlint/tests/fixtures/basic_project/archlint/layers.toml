@@ -1,0 +1,19 @@
+# Fixture layers.toml: a minimal two-layer project used by
+# tools/archlint/tests/test_fixtures.py to exercise the scanner and
+# checker end to end against real files, not synthetic strings.
+
+[[layer]]
+name = "domain"
+paths = ["mac/Sources/CastDomain", "mac/Tests", "tv/domain/src/main"]
+modules = ["CastDomain"]
+packages = ["dev.tvcast.domain"]
+allow = ["Foundation", "kotlin.*"]
+allow_layers = []
+
+[[layer]]
+name = "infrastructure"
+paths = ["mac/Sources/CastInfrastructure"]
+modules = ["CastInfrastructure"]
+packages = []
+allow = ["Foundation"]
+allow_layers = ["domain"]

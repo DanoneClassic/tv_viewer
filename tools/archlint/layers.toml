@@ -1,0 +1,72 @@
+# Layer rules for TV Cast, checked by `make arch` (tools/archlint).
+# Dependencies point inward only: App -> Presentation -> Domain <- Infrastructure -> Protocol.
+# See docs/architecture.md ("Layers and modules") and CLAUDE.md ("Architecture").
+#
+# Nonexistent `paths` (targets/modules not scaffolded yet) are fine: archlint
+# simply finds no files there and exits 0.
+
+[[layer]]
+name = "domain"
+paths = ["mac/Sources/CastDomain", "tv/domain/src/main"]
+modules = ["CastDomain"]
+packages = ["dev.tvcast.domain"]
+allow = ["Foundation", "kotlin.*", "kotlinx.coroutines.*", "java.util.*", "java.time.*"]
+allow_layers = []
+
+[[layer]]
+name = "protocol"
+paths = ["mac/Sources/CastProtocol", "tv/protocol/src/main"]
+modules = ["CastProtocol"]
+packages = ["dev.tvcast.protocol"]
+allow = ["Foundation", "CryptoKit", "kotlin.*", "java.nio.*", "java.util.*", "javax.crypto.*", "java.security.*"]
+allow_layers = []
+
+[[layer]]
+name = "transport"
+paths = ["tv/transport/src/main"]
+modules = []
+packages = ["dev.tvcast.transport"]
+allow = ["kotlin.*", "kotlinx.*", "java.*", "javax.*"]
+allow_layers = ["domain", "protocol"]
+
+[[layer]]
+name = "infrastructure"
+paths = ["mac/Sources/CastInfrastructure", "tv/platform/src/main"]
+modules = ["CastInfrastructure"]
+packages = ["dev.tvcast.platform"]
+allow = [
+  "Foundation",
+  "Network",
+  "ScreenCaptureKit",
+  "VideoToolbox",
+  "CoreMedia",
+  "CoreVideo",
+  "CoreAudio",
+  "AVFoundation",
+  "Security",
+  "OSLog",
+  "Dispatch",
+  "kotlin.*",
+  "kotlinx.*",
+  "java.*",
+  "javax.*",
+  "android.*",
+  "androidx.*",
+]
+allow_layers = ["domain", "protocol", "transport"]
+
+[[layer]]
+name = "presentation"
+paths = ["mac/Sources/CastPresentation", "tv/presentation/src/main"]
+modules = ["CastPresentation"]
+packages = ["dev.tvcast.presentation"]
+allow = ["Foundation", "SwiftUI", "Observation", "AppKit", "kotlin.*", "kotlinx.*", "androidx.*", "android.*"]
+allow_layers = ["domain"]
+
+[[layer]]
+name = "app"
+paths = ["mac/Sources/TVCastApp", "tv/app/src/main"]
+modules = ["TVCastApp"]
+packages = ["dev.tvcast.app"]
+allow = ["*"]
+allow_layers = ["domain", "protocol", "transport", "infrastructure", "presentation"]
