@@ -494,4 +494,64 @@ struct DeviceDirectoryTests {
         dir.addManual(manual)
         #expect(dir.devices.count == 2)
     }
+
+    // Test 13: Manual devices sorted by name (case-insensitive), independently of the discovered group.
+    // Kills survivors at TVDevice.swift:209 (`== .orderedSame` in sortedManual) and :212
+    // (`== .orderedAscending` in sortedManual): with only one manual device in earlier tests,
+    // that branch of the sortedManual closure was never exercised.
+    @Test("manual devices sorted by name within group")
+    func manualDevicesSortedByNameCaseInsensitive() {
+        var dir = DeviceDirectory()
+        let zebra = TVDevice(
+            id: "manual:zebra",
+            name: "Zebra",
+            model: nil,
+            endpoint: .hostPort(host: "zebra.local", port: 47800),
+            maxResolution: nil,
+            videoCodecs: [],
+            source: .manual
+        )
+        let apple = TVDevice(
+            id: "manual:apple",
+            name: "Apple",
+            model: nil,
+            endpoint: .hostPort(host: "apple.local", port: 47800),
+            maxResolution: nil,
+            videoCodecs: [],
+            source: .manual
+        )
+        dir.addManual(zebra)
+        dir.addManual(apple)
+        #expect(dir.devices[0].name == "Apple")
+        #expect(dir.devices[1].name == "Zebra")
+    }
+
+    // Test 14: Manual devices with the same name are tie-broken by id, independently of the
+    // discovered group. Kills the survivor at TVDevice.swift:210 (`a.id < b.id` in sortedManual).
+    @Test("manual devices with same name sorted by id")
+    func manualDevicesTiedByNameSortedById() {
+        var dir = DeviceDirectory()
+        let zzz = TVDevice(
+            id: "manual:zzz",
+            name: "TV",
+            model: nil,
+            endpoint: .hostPort(host: "host1", port: 47800),
+            maxResolution: nil,
+            videoCodecs: [],
+            source: .manual
+        )
+        let aaa = TVDevice(
+            id: "manual:aaa",
+            name: "TV",
+            model: nil,
+            endpoint: .hostPort(host: "host2", port: 47800),
+            maxResolution: nil,
+            videoCodecs: [],
+            source: .manual
+        )
+        dir.addManual(zzz)
+        dir.addManual(aaa)
+        #expect(dir.devices[0].id == "manual:aaa")
+        #expect(dir.devices[1].id == "manual:zzz")
+    }
 }
