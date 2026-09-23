@@ -40,7 +40,8 @@ class MediaPacketHeaderVectorTest {
             val packet = (result as MediaDecodeResult.Ok).packet
             val decoded = expected.obj("decoded")
 
-            assertThat(packet.header.stream).isEqualTo(if (decoded["strm"]!!.jsonPrimitive.int == 0) Stream.VIDEO else Stream.AUDIO)
+            val expectedStream = if (decoded["strm"]!!.jsonPrimitive.int == 0) dev.tvcast.protocol.Stream.VIDEO else dev.tvcast.protocol.Stream.AUDIO
+            assertThat(packet.header.stream).isEqualTo(expectedStream)
             assertThat(packet.header.sequence).isEqualTo(decoded["sequence"]!!.jsonPrimitive.int)
             assertThat(packet.header.frameId).isEqualTo(decoded["frameId"]!!.jsonPrimitive.long)
             assertThat(packet.header.timestamp).isEqualTo(decoded["timestamp"]!!.jsonPrimitive.long)
