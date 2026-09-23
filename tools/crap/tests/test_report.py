@@ -77,5 +77,5 @@ def test_write_json_and_md_produce_sorted_reports():
         with open(os.path.join(out_dir, "crap.md"), encoding="utf-8") as handle:
             md = handle.read()
         assert "## Violations" in md
-        assert "high" in md
-        assert md.index("high") < md.index("low")
+        assert "| high |" in md
+        assert md.index("| high |") < md.index("| low |")
