@@ -67,7 +67,7 @@ class Allowlist:
 
     def matching_entry(self, file: str, function: str):
         for entry in self._entries:
-            if entry.function == function and fnmatch(file, entry.file):
+            if fnmatch(function, entry.function) and fnmatch(file, entry.file):
                 return entry
         return None
 
