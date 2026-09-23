@@ -1,10 +1,14 @@
 package dev.tvcast.protocol
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * The control channel message types from docs/protocol.md §2.2. These are
- * plain data classes; [ControlFrameCodec]/[ControlFrameDecoder] convert
- * to/from the hand-rolled [JsonValue] model (see JsonValue.kt for why this
- * module doesn't use a JSON library).
+ * plain data classes: the JSON wire shape lives separately in
+ * ControlWireDto.kt (kotlinx-serialization needs a serializable type's
+ * superclass to itself be serializable with a no-arg constructor, which a
+ * sealed class carrying `typeCode` is not), and [ControlFrameCodec] /
+ * [ControlFrameDecoder] convert between the two with small lookup tables.
  */
 sealed class ControlMessage(val typeCode: Int) {
 
@@ -92,7 +96,7 @@ sealed class ControlMessage(val typeCode: Int) {
     data class Bye(val reason: String) : ControlMessage(TYPE_BYE)
 
     /** A message type this decoder does not know, forwarded verbatim (§2.2: "ignored" outside the handshake). */
-    data class Unknown(val code: Int, val fields: JsonValue.Obj) : ControlMessage(code)
+    data class Unknown(val code: Int, val fields: JsonObject) : ControlMessage(code)
 
     companion object {
         const val TYPE_HELLO = 0x01

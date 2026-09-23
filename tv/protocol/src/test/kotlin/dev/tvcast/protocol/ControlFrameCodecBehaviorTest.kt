@@ -1,5 +1,7 @@
 package dev.tvcast.protocol
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -39,7 +41,7 @@ class ControlFrameCodecBehaviorTest {
             ControlMessage.Ping(123456789L),
             ControlMessage.Pong(123456789L),
             ControlMessage.Bye("user"),
-            ControlMessage.Unknown(0x55, JsonValue.Obj(mapOf("foo" to JsonValue.Str("bar"), "n" to JsonValue.Num("1")))),
+            ControlMessage.Unknown(0x55, JsonObject(mapOf("foo" to JsonPrimitive("bar"), "n" to JsonPrimitive(1)))),
         )
     }
 
@@ -96,7 +98,7 @@ class ControlFrameCodecBehaviorTest {
     fun `unknown message type round trips its raw fields through encode`() {
         val unknown = ControlMessage.Unknown(
             code = 0x99,
-            fields = JsonValue.Obj(mapOf("a" to JsonValue.Num("1"), "b" to JsonValue.Str("x"))),
+            fields = JsonObject(mapOf("a" to JsonPrimitive(1), "b" to JsonPrimitive("x"))),
         )
 
         val frame = ControlFrameCodec.encode(unknown)
