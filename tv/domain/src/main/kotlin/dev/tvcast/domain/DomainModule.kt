@@ -1,9 +1,9 @@
 package dev.tvcast.domain
 
 /**
- * Marker for the `:domain` module. Real content (ReceiverSession,
- * PinGenerator, PairingVerifier, TrustStore port, HeartbeatMonitor,
- * ReceiverIdentity — see docs/architecture.md) lands starting with M2.
+ * Marker for the `:domain` module (see docs/architecture.md). Its content is the
+ * receiver session ([ReceiverSession]), pairing ([PinGenerator], [PairingVerifier])
+ * and the ports it needs ([TrustStore], [RandomSource], [HmacSha256]).
  */
 object DomainModule {
     const val NAME: String = "domain"

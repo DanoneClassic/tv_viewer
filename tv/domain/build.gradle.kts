@@ -47,8 +47,13 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
+// Golden vectors (specs/vectors/*.json) are read in place from the repo-root specs/
+// directory, so both platforms test against the very same files.
+val sharedSpecsDir = rootProject.projectDir.resolve("../specs").canonicalPath
+
 tasks.test {
     useJUnitPlatform()
+    systemProperty("tvcast.specs", sharedSpecsDir)
     finalizedBy(tasks.jacocoTestReport)
 }
 
@@ -73,5 +78,6 @@ pitest {
     timestampedReports.set(false)
     mutators.set(setOf("STRONGER"))
     mutationThreshold.set(85)
+    jvmArgs.set(listOf("-Dtvcast.specs=$sharedSpecsDir"))
     failWhenNoMutations.set(false)
 }
