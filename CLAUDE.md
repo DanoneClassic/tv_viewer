@@ -84,6 +84,24 @@ Environment: `JAVA_HOME=/opt/homebrew/opt/openjdk@17`, `ANDROID_HOME=/opt/homebr
 - Checkpoints are annotated tags `cp-A`, `cp-B`, … created after emulator verification (skill `emulator-checkpoint`).
 - Parallel subagents work in separate git worktrees on their own branches. The orchestrator merges.
 
+## Multisession workflow (skills)
+
+To avoid context pollution, TV Cast is managed through **Bionic skills** in separate sessions:
+- **Orchestrator session** (`@tv-cast-orchestrator`) — reads `docs/plan.md`, picks the next ready task, decides agent and tier, then gives the user a ready-to-paste prompt for a new agent session.
+- **Agent sessions** (`@tv-cast-mac-engineer`, `@tv-cast-tv-engineer`, `@tv-cast-tools-engineer`, `@tv-cast-spec-writer`) — each gets exactly one task on its own branch. The skill already contains the relevant parts of architecture, protocol, and quality-gate rules, so the agent does not need to load multiple files manually.
+- **Quality-gate session** (`@tv-cast-quality-gate`) — runs after an agent reports "done", before any merge.
+- **Emulator session** (`@tv-cast-emulator-tester`) — runs checkpoint scenarios (`cp-A` … `cp-D`) after a milestone is complete.
+
+Workflow:
+1. Open a session with `@tv-cast-orchestrator`. Ask "What is next?"
+2. The orchestrator replies with a ready prompt. Open a **new** session, trigger the suggested skill, paste the prompt.
+3. The agent works independently (red → green → refactor) and reports back.
+4. Open a new session with `@tv-cast-quality-gate`, give it the branch name. Wait for `VERDICT: APPROVE`.
+5. Return to the orchestrator session and ask to merge the branch.
+6. Repeat.
+
+See `.agents/runbook.md` for the full cheat-sheet.
+
 ## Agents (`.claude/agents/`)
 
 | Agent | Role |
