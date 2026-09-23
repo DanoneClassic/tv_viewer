@@ -74,7 +74,7 @@ class ReceiverSessionHandshakeTest {
     fun `HELLO with the sender's own stored token connects that sender`() {
         tv.hello(KNOWN_SENDER, KNOWN_TOKEN, at = 10)
 
-        assertThat(tv.state).isEqualTo(SessionState.Connected(KNOWN_SENDER, lastFrameAt = 10))
+        assertThat(tv.state).isEqualTo(SessionState.Connected(KNOWN_SENDER, lastFrameAt = 10, lastPingSentAt = 10))
         assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK))
     }
 
@@ -83,7 +83,7 @@ class ReceiverSessionHandshakeTest {
         tv.helloUnknown(at = 10).confirmCorrectPin(at = 20)
 
         val token = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=" // second random draw: bytes 1..32
-        assertThat(tv.state).isEqualTo(SessionState.Connected(NEW_SENDER, lastFrameAt = 20))
+        assertThat(tv.state).isEqualTo(SessionState.Connected(NEW_SENDER, lastFrameAt = 20, lastPingSentAt = 20))
         assertThat(tv.effects).containsExactly(
             Effect.HidePin,
             Effect.StoreTrust(NEW_SENDER, token),

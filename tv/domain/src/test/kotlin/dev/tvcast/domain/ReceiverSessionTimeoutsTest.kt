@@ -38,14 +38,13 @@ class ReceiverSessionTimeoutsTest {
     }
 
     @Test
-    fun `a tick within the heartbeat window changes nothing`() {
+    fun `a tick within the heartbeat window keeps the session and only pings`() {
         tv.toStreaming(at = 0)
-        val before = tv.state
 
         tv.tick(3_000)
 
-        assertThat(tv.state).isEqualTo(before)
-        assertThat(tv.effects).isEmpty()
+        assertThat(SessionHarness.nameOf(tv.state)).isEqualTo("streaming")
+        assertThat(tv.effects).containsExactly(Effect.SendPing(t = 3_000))
     }
 
     @ParameterizedTest(name = "{0}")
@@ -55,7 +54,7 @@ class ReceiverSessionTimeoutsTest {
 
         tv.tick(5_500)
         assertThat(SessionHarness.nameOf(tv.state)).isEqualTo(state)
-        assertThat(tv.effects).isEmpty()
+        assertThat(tv.effects).doesNotContain(Effect.CloseConnection)
 
         tv.tick(5_501)
         assertThat(tv.state).isEqualTo(SessionState.Advertising)
@@ -106,7 +105,7 @@ class ReceiverSessionTimeoutsTest {
     fun `STREAM_STOP stops media, keeps the sender connected and counts as a frame`() {
         tv.toStreaming(at = 0).on(SessionEvent.StreamStopReceived, at = 2_000)
 
-        assertThat(tv.state).isEqualTo(SessionState.Connected(SessionHarness.KNOWN_SENDER, lastFrameAt = 2_000))
+        assertThat(tv.state).isEqualTo(SessionState.Connected(SessionHarness.KNOWN_SENDER, lastFrameAt = 2_000, lastPingSentAt = 0))
         assertThat(tv.effects).containsExactly(Effect.StopMedia)
     }
 
