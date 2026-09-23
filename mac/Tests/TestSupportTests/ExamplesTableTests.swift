@@ -88,14 +88,13 @@ import Testing
 
     @Test
     func loadFeatureConvenienceResolvesUnderSpecsFeaturesDirectory() {
-        // specs/features/ has no content yet (owned by another in-flight
-        // task), so this only characterizes path resolution: it must fail
-        // with a missing-file error, not a missing-outline error.
+        // Uses a path that never exists, so the test does not depend on the
+        // real content of specs/features: it only pins path resolution.
         #expect {
-            _ = try ExamplesTable.load(feature: "receiver/frame_reassembly", outline: "anything")
+            _ = try ExamplesTable.load(feature: "__nonexistent__/probe", outline: "anything")
         } throws: { error in
             guard case ExamplesTableError.featureFileNotFound(let url) = error else { return false }
-            return url.path.hasSuffix("specs/features/receiver/frame_reassembly.feature")
+            return url.path.hasSuffix("specs/features/__nonexistent__/probe.feature")
         }
     }
 }
