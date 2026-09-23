@@ -78,8 +78,16 @@ public struct ControlFrameDecoder: Sendable {
     public mutating func feed(_ chunk: Data) -> [Result<ControlMessage, ControlFrameError>] {
         buffer.append(chunk)
         var results: [Result<ControlMessage, ControlFrameError>] = []
-        while let outcome = extractNextFrame() {
+        // Every successful extraction removes at least lengthFieldSize
+        // bytes from `buffer`, so at most `buffer.count` extractions can
+        // ever be valid. Bounding the loop by that count means feed(_:)
+        // always terminates, even if a future change to
+        // extractNextFrame() broke the buffer-shrinking invariant, rather
+        // than spinning forever re-decoding a buffer that never empties.
+        var remainingIterations = buffer.count
+        while remainingIterations > 0, let outcome = extractNextFrame() {
             results.append(outcome)
+            remainingIterations -= 1
         }
         return results
     }
