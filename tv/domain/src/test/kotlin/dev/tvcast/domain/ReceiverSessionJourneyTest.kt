@@ -1,9 +1,12 @@
 package dev.tvcast.domain
 
+import dev.tvcast.domain.support.JcaHmacSha256
 import dev.tvcast.domain.support.SessionHarness
 import dev.tvcast.domain.support.SessionHarness.Companion.NEW_SENDER
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 /** End-to-end journeys through the session as the viewer, the sender and the adapters see them. */
 class ReceiverSessionJourneyTest {
@@ -55,6 +58,29 @@ class ReceiverSessionJourneyTest {
         tv.toStreaming().on(SessionEvent.StreamStopReceived)
 
         assertThat(tv.mediaRunningWith).isNull()
+    }
+
+    @ParameterizedTest(name = "window ended by {0}")
+    @ValueSource(strings = ["three wrong proofs", "a dropped connection"])
+    fun `reconnecting after a pairing window opens a new nonce, so the old window cannot be replayed`(end: String) {
+        tv.toShowingPin(at = 0)
+        val oldNonce = checkNotNull(tv.nonceOnWire)
+        val oldPin = checkNotNull(tv.pinOnScreen)
+        if (end == "three wrong proofs") {
+            tv.confirmWrongPin().confirmWrongPin().confirmWrongPin()
+        } else {
+            tv.on(SessionEvent.Disconnected)
+        }
+
+        tv.connect(at = 1_000).helloUnknown(at = 1_000)
+        val replayed = PairingVerifier(JcaHmacSha256()).proofFor(oldPin, oldNonce, NEW_SENDER)
+        tv.on(SessionEvent.PairConfirmReceived(replayed))
+
+        // docs/protocol.md §2.4: 3 attempts per nonce. A reconnect never continues the old
+        // window; the right PIN over the old nonce is just another wrong attempt.
+        assertThat(tv.nonceOnWire).isNotEqualTo(oldNonce)
+        assertThat(tv.effects).containsExactly(Effect.SendPairResult(ok = false, pairingToken = null, attemptsLeft = 2))
+        assertThat(tv.trustStore.get(NEW_SENDER)).isNull()
     }
 
     private fun describe(config: StreamConfig?): String {
