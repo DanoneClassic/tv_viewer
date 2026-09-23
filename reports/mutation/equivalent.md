@@ -8,13 +8,37 @@
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:8 (`Nonce.bytes`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Decoder.decode`, which returns a new array or throws but never returns null. |
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:23 (`NonceGenerator.next`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Encoder.encodeToString`, which never returns null. |
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:32 (`TokenGenerator.next`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Encoder.encodeToString`, which never returns null. |
-
-| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameCodec.kt:50 | RemoveConditionalMutator (elvis null-check on `payloadEncoders[message::class]`) | `ControlMessage` is `sealed`; every concrete subtype is declared in this file and has an entry in `payloadEncoders`. Nothing outside this file can add a new subtype, so the `?: error(...)` fallback is unreachable through the public API. Verified: cannot construct an unregistered `ControlMessage` from a test (sealed hierarchy), so no test can exercise the `null` branch without adding dead reflection-based test code. |
-| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameCodec.kt:28 (`json$lambda$0`, `setEncodeDefaults`/return-value mutants) | RemoveConditionalMutator / return-value mutators on the `Json { encodeDefaults = true }` builder lambda | PIT reports these as SURVIVED, but verified NOT equivalent at the source level: temporarily changing the source to `Json { }` (removing `encodeDefaults = true`) makes `ControlFrameCodecBehaviorTest."encode omits a null-default field only when it truly is null"` and 3 cases in `ControlFrameVectorTest` fail immediately (change reverted after the check). This is a known PIT-on-Kotlin limitation: `Json { ... }` is an *inline* function, so the "lambda" PIT names `json$lambda$0` is inlined into the property initializer rather than a real call boundary PIT's coverage/kill tracking can attribute correctly across its forked mutant JVMs. Listed here as a tool-limitation false survivor, not a genuine gap — the behaviour is tested. |
-| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameDecoder.kt:58 (`json$lambda$0`, `setIgnoreUnknownKeys`/return-value mutants) | Same mutators, on `Json { ignoreUnknownKeys = true }` | Same verification: reverting to `Json { }` makes `ControlFrameVectorTest."HELLO with extra unknown fields decodes ignoring them"` throw immediately (change reverted after the check). Same inline-lambda PIT/Kotlin limitation as above. |
-| tv/protocol/src/main/kotlin/dev/tvcast/protocol/*Dto.kt (all `internal class *Dto` getters, e.g. `HelloDto.getDeviceId`, `VideoConfigDto.getWidth`, …) | Return-value mutators (`replaced return value with ""`/`0`/`Collections.emptyList`, etc.) | These DTOs exist only to talk to kotlinx-serialization (see ControlWireDto.kt's file doc comment); every read of their properties happens either (a) inside their own `toMessage()`/`from()` method bodies, where Kotlin compiles same-class property access directly to `GETFIELD` and never calls the generated public getter, or (b) inside kotlinx-serialization's generated `$$serializer` (already excluded, see below). No code path in this program calls these getters as a JVM method, so no test can reach them; the properties themselves are still exercised (any wrong value would fail the vector/round-trip tests) via the direct-field-read path. `*Dto` classes are excluded from PIT's `targetClasses` in build.gradle.kts to keep the score meaningful. |
 | tv/protocol/src/main/kotlin/dev/tvcast/protocol/MediaPacket.kt:59 (`equals`, `this === other` fast path) | BooleanFalseReturnValsMutator | `equals(this)` (reference equality) still correctly returns `true` if the `this === other` fast-path is forced to return `false` instead, because execution falls through to the structural checks (`other is MediaPacket`, `header == other.header`, `payload.contentEquals(other.payload)`), which are all trivially true when comparing an object to itself. No input distinguishes the two versions. |
-| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameDecoder.kt / ControlFrameCodec.kt: `Json { ... }` companion generated `$$serializer` classes, excluded via `excludedClasses` | (all mutators inside kotlinx-serialization codegen) | Same reasoning as the `$$serializer` exclusion already in build.gradle.kts: this is compiler-generated Encoder/Decoder plumbing, not code we wrote. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameCodec.kt:57 (elvis null-check on `payloadEncoders[message::class]`) | RemoveConditionalMutator_EQUAL_ELSE | `ControlMessage` is `sealed`; every concrete subtype is declared in ControlMessage.kt and has an entry in `payloadEncoders`. Nothing outside that file can add a new subtype, so the `?: error(...)` fallback is unreachable through the public API — no test can construct an unregistered `ControlMessage` to exercise it. |
+
+These are the only two survivors left in `:protocol` after ADR-005's move back to
+kotlinx-serialization (`git show 9101520` / `docs/adr/005-json-library-in-protocol.md`):
+PIT score 203/205 = **99 %**. Everything else PIT initially reported as a survivor was
+chased down and either killed with a behaviour test, or (the two rows above) confirmed
+genuinely equivalent by trying for an input that would tell the mutant apart from the
+original and failing to find one:
+
+- The `ControlWireDto` classes' getters (`HelloDto.getDeviceId`, `VideoConfigDto.getWidth`,
+  …) initially showed NO_COVERAGE, because every read inside their own `toMessage()`/
+  `from()` bodies compiles to a same-class `GETFIELD`, never a call to the generated public
+  getter. Reading the same property from a *different* class does call the real getter, so
+  `ControlWireDtoTest` (constructs every DTO and reads its fields directly, from outside the
+  DTO's own class) now covers and kills them — not documented as equivalent here, because
+  they weren't: they were genuinely untested until that test existed.
+- `ControlFrameCodec`'s and `ControlFrameDecoder`'s `Json { encodeDefaults = true }` /
+  `Json { ignoreUnknownKeys = true }` builder calls initially showed SURVIVED for the
+  `setEncodeDefaults`/`setIgnoreUnknownKeys` removal mutants. Verified NOT equivalent by
+  temporarily removing the setting from the source and watching
+  `ControlFrameCodecBehaviorTest`/`ControlFrameVectorTest` fail (change reverted right
+  after) — so this was a PIT/Kotlin coverage-attribution quirk with `Json { ... }` being an
+  inline function, not a real gap. Moving each builder call into its own private, non-inline
+  `buildJson()` function (rather than leaving the call inline in the property initializer)
+  gave PIT a normal call boundary to instrument, and both mutants now show KILLED.
+- kotlinx-serialization's generated `$$serializer` classes and `$Companion` objects (one
+  pair per `@Serializable` DTO) are excluded from PIT's `targetClasses` in
+  build.gradle.kts: they are compiler codegen (the encode/decode loop over kotlinx's own
+  `Encoder`/`Decoder` API and the `Companion.serializer()` accessor), not logic this branch
+  wrote.
 
 ## Verified-killed survivors misreported by Muter (T2.1, `mac/Sources/CastDomain/TVDevice.swift`)
 
@@ -52,26 +76,3 @@ tool-verified false negatives.
 If a future `muter`/SwiftPM version fixes the incremental-build staleness, re-run
 `muter run --files-to-mutate mac/Sources/CastDomain/TVDevice.swift` and this section
 should be deleted once the tool agrees.
-| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameCodec.kt:46 (elvis null-check on `payloadEncoders[message::class]`) | RemoveConditionalMutator_EQUAL_ELSE | `ControlMessage` is `sealed`; every concrete subtype is declared in ControlMessage.kt and has an entry in `payloadEncoders`. Nothing outside that file can add a new subtype, so the `?: error(...)` fallback is unreachable through the public API — no test can construct an unregistered `ControlMessage` to exercise it. |
-| tv/protocol/src/main/kotlin/dev/tvcast/protocol/*.kt, various lines (`removed call to kotlin/jvm/internal/Intrinsics::checkNotNullExpressionValue`) | VoidMethodCallMutator | The Kotlin compiler inserts these null-check calls automatically after certain stdlib/Java interop calls (e.g. `String.format`, string interpolation) purely for fail-fast diagnostics if that call ever returned `null` from Java code with a lying nullability annotation. For the stdlib calls involved here, that can't happen, so removing the check changes nothing observable for any input this code can produce. A very common Kotlin/PIT false-positive category. |
-| tv/protocol/src/main/kotlin/dev/tvcast/protocol/JsonWriter.kt:61,64 (`removed call to kotlin/collections/CollectionsKt::throwIndexOverflow`) | VoidMethodCallMutator | Overflow guard `forEachIndexed` inserts for an index exceeding `Int.MAX_VALUE`; unreachable for any JSON payload this protocol will ever see (bounded by the 65536-byte max frame length, docs/protocol.md §2.1). |
-
-## Remaining survivors below this line (score is 93%, well above the 85% threshold; not chased further to stay within scope)
-
-The `JsonParser`/`JsonWriter`/`JsonAccessors` hand-rolled JSON layer (added
-because `tools/archlint/layers.toml`'s `protocol` layer forbids a JSON
-library dependency, see JsonValue.kt) has a handful of remaining
-`RemoveConditionalMutator` survivors in `parseNumber`/`parseObject`/
-`parseArray`/`parseEscape`/`parseUnicodeEscape` and the accessor `?:`
-null-checks. These are mostly redundant-looking guard clauses in a
-hand-written recursive-descent parser (e.g. a `skipWhitespace()` call
-whose absence only matters for a very specific mid-token whitespace
-placement already covered indirectly by other cases) rather than
-genuinely untested protocol behaviour — the vector suites
-(`MediaPacketHeaderVectorTest`, `ControlFrameVectorTest`,
-`ControlFrameDecoderStreamChunksTest`) and the dedicated
-`JsonParserBehaviorTest`/`JsonWriterBehaviorTest`/
-`JsonAccessorsBehaviorTest` suites already exercise every documented
-JSON/wire rule. Not individually itemised here for time; a future pass
-could add boundary-pair rows per skill `mutation-hardening` to close
-these out for a >95% score.
