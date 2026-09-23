@@ -24,6 +24,23 @@ import TestSupport
     }
 
     @Test
+    func feedTerminatesOnAStreamOfNothingButMalformedFrames() throws {
+        // A pathological chunk made only of zero-length-field frames must
+        // still make `feed(_:)` return in bounded time (proportional to
+        // the chunk size), one .badLength failure per 4-byte frame, rather
+        // than loop forever because a decoded frame failed to shrink the
+        // internal buffer.
+        let frameCount = 500
+        let chunk = Data(repeating: 0, count: 4 * frameCount)
+
+        var decoder = ControlFrameDecoder()
+        let results = decoder.feed(chunk)
+
+        #expect(results.count == frameCount)
+        #expect(results.allSatisfy { if case .failure(.badLength) = $0 { return true } else { return false } })
+    }
+
+    @Test
     func declaredLengthZeroIsBadLength() throws {
         let vector = try #require(Self.vectors.first { $0.name.contains("declared length zero") })
 
