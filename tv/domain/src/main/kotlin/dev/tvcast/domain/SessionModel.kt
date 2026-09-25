@@ -72,6 +72,13 @@ sealed class SessionEvent(
 
     data object StreamStopReceived : SessionEvent()
 
+    /**
+     * STREAM_RECONFIGURE: new video settings for the running stream, without a restart. The
+     * decoder picks the change up in-band (new SPS/PPS and a keyframe), so the session only
+     * records what is now being streamed.
+     */
+    data class StreamReconfigureReceived(val video: VideoConfig) : SessionEvent()
+
     data class ByeReceived(val reason: ByeReason) : SessionEvent()
 
     /** PING{t} from the sender; answered with PONG echoing [t]. */

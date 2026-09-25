@@ -9,6 +9,7 @@ import dev.tvcast.domain.SessionEvent.PingReceived
 import dev.tvcast.domain.SessionEvent.ProtocolErrorReceived
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
+import dev.tvcast.domain.SessionEvent.StreamReconfigureReceived
 import dev.tvcast.domain.SessionEvent.StreamStopReceived
 import dev.tvcast.domain.SessionEvent.Tick
 import dev.tvcast.domain.SessionEvent.UnknownMessageReceived
@@ -133,6 +134,7 @@ class ReceiverSession(
             Connected(state.senderId, lastFrameAt = now, lastPingSentAt = state.lastPingSentAt),
             listOf(Effect.StopMedia),
         )
+        is StreamReconfigureReceived -> Transition(state.copy(config = state.config.copy(video = event.video)))
         Tick -> liveTick(state, state.lastFrameAt, state.lastPingSentAt, now) { state.copy(lastPingSentAt = now) }
         else -> anyActive(state, event)
     }
