@@ -130,6 +130,14 @@ class FrameReassemblerTest {
     }
 
     @Test
+    fun `a frame exactly half the frameId ring away is not treated as newer`() {
+        reassembler.accept(packet(0, index = 0, count = 1), nowMs = 0)
+
+        assertThat(reassembler.accept(packet(2_147_483_648L, index = 0, count = 1), nowMs = 0).completed).isNull()
+        assertThat(reassembler.accept(packet(2_147_483_647L, index = 0, count = 1), nowMs = 0).completed).isNotNull()
+    }
+
+    @Test
     fun `the first completed frame reports no missing frames`() {
         assertThat(reassembler.accept(packet(500, index = 0, count = 1), nowMs = 0).framesMissingBefore).isFalse()
     }
