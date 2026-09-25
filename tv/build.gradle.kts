@@ -9,4 +9,5 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.pitest) apply false
+    alias(libs.plugins.animalsniffer) apply false
 }

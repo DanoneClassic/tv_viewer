@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     jacoco
     alias(libs.plugins.pitest)
+    alias(libs.plugins.animalsniffer)
 }
 
 group = "dev.tvcast"
@@ -62,4 +63,18 @@ pitest {
     // constant), so PIT finds zero mutations. Don't fail the build over that;
     // real adapters land in T1.x and will bring real mutants with them.
     failWhenNoMutations.set(false)
+}
+
+// These JVM modules run on Android (minSdk 28, no core-library desugaring): fail the build if
+// main code calls a JDK API that Android 9 does not have (e.g. CompletableFuture.delayedExecutor).
+animalsniffer {
+    sourceSets = listOf(project.sourceSets["main"])
+}
+
+dependencies {
+    signature("${libs.android.signature.api28.get()}@signature")
+}
+
+tasks.test {
+    dependsOn(tasks.named("animalsnifferMain"))
 }
