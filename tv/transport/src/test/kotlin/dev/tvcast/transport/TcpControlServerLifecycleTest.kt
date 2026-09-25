@@ -16,6 +16,7 @@ import dev.tvcast.transport.support.TestSender
 import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import java.net.ConnectException
+import java.net.InetAddress
 import java.net.SocketException
 
 class TcpControlServerLifecycleTest {
@@ -56,6 +57,21 @@ class TcpControlServerLifecycleTest {
                 return // already reset by the receiver
             }
             assertThat(it.receiveUntilClosedOrReset()).isEmpty()
+        }
+    }
+
+    /** The app restarts the server on its fixed control port; close() must have let go of it. */
+    @RepeatedTest(20)
+    fun `the control port can be bound again as soon as close returns`() {
+        val first = ServerFixture()
+        first.close()
+
+        val second = unstartedServer()
+        try {
+            assertThat(second.start(port = first.port, address = InetAddress.getLoopbackAddress()))
+                .isEqualTo(first.port)
+        } finally {
+            second.close()
         }
     }
 
