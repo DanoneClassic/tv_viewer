@@ -10,13 +10,12 @@ import org.junit.platform.suite.api.Suite
  * engine at all.
  *
  * All of specs/features is copied onto the test classpath under "features"
- * (see build.gradle.kts), but only :protocol's own local smoke feature is
- * selected here. The shared receiver feature files (reassembly, loss,
- * keyframe limit, jitter buffer) belong to T1.5/T1.6, which have no step
- * definitions in this module yet; selecting the whole "features" directory
- * plus a @smoke tag filter (as this class used to) makes every one of those
- * undefined scenarios show up as "skipped" instead, which violates the
- * project's "no skipped tests" gate.
+ * (see build.gradle.kts). This smoke runner selects only smoke.feature; the
+ * shared receiver features are selected by their own suites (for example
+ * RunReceiverVideoCucumberTest).
+ * Selecting the whole "features" directory with a tag filter instead would
+ * report every unselected scenario as skipped, which the "no skipped tests"
+ * gate forbids.
  */
 @Suite
 @IncludeEngines("cucumber")
