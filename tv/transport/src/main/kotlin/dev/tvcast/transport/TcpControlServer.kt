@@ -24,6 +24,7 @@ import kotlinx.coroutines.selects.select
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import kotlin.concurrent.thread
 
 /**
@@ -72,6 +73,10 @@ class TcpControlServer(
 
     @Volatile
     private var loop: Job? = null
+
+    /** How an accepted socket becomes a channel; replaceable so tests can make setup fail. */
+    @Volatile
+    internal var connectionFactory: (Socket) -> ControlChannel = { ControlConnection(it, io) }
 
     /** Starts listening on [port] (0 = ephemeral) and returns the bound port. */
     fun start(port: Int = 0, address: InetAddress? = null): Int {
@@ -126,8 +131,20 @@ class TcpControlServer(
             } catch (e: IOException) {
                 return
             }
-            if (!attach(ControlConnection(socket, io))) return
+            val channel = setUp(socket) ?: continue
+            if (!attach(channel)) return
         }
+    }
+
+    /**
+     * A socket that breaks before it is even set up (e.g. reset right after accept) is closed and
+     * forgotten; the accept thread must survive it and keep serving later senders.
+     */
+    private fun setUp(socket: Socket): ControlChannel? = try {
+        connectionFactory(socket)
+    } catch (e: IOException) {
+        socket.close()
+        null
     }
 
     /**
