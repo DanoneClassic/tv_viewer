@@ -1,5 +1,6 @@
 package dev.tvcast.transport
 
+import dev.tvcast.domain.ByeReason
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
@@ -117,8 +118,19 @@ class TcpControlServer(
         apply(SessionEvent.Disconnected)
     }
 
-    private suspend fun received(result: ControlDecodeResult) {
-        if (result is ControlDecodeResult.Ok) apply(result.message.toSessionEvent())
+    private suspend fun received(result: ControlDecodeResult) = when (result) {
+        is ControlDecodeResult.Ok -> apply(result.message.toSessionEvent())
+        is ControlDecodeResult.Error -> protocolError()
+    }
+
+    /**
+     * docs/protocol.md §2.1: a malformed frame closes the connection with BYE protocol_error.
+     * The session has no event for that, so after closing it hears what it is: the sender is gone.
+     */
+    private suspend fun protocolError() {
+        execute(Effect.SendBye(ByeReason.PROTOCOL_ERROR), newcomer = null)
+        execute(Effect.CloseConnection, newcomer = null)
+        apply(SessionEvent.Disconnected)
     }
 
     /** Observers see the new state only once its effects ran (e.g. media is open when it says streaming). */
