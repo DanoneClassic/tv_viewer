@@ -25,8 +25,12 @@ import java.net.ServerSocket
 /**
  * Accepts control connections (docs/protocol.md §2) and drives one [ReceiverSession] with them.
  * It only translates: socket events and frames become [SessionEvent]s, returned [Effect]s become
- * frames, closes and adapter calls. Every input goes through one channel and is handled by one
- * coroutine, so the session sees events strictly one at a time.
+ * frames, closes and adapter calls.
+ *
+ * Every input (accepted socket, decoded frame, end of stream, tick) goes through one channel and
+ * is handled by one coroutine, so the session sees events strictly one at a time. Handling is
+ * plain blocking code on [io]: control frames are small, and a slow write only delays the
+ * control loop, never the media path.
  */
 class TcpControlServer(
     private val session: ReceiverSession,
@@ -39,15 +43,15 @@ class TcpControlServer(
 ) {
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Advertising)
 
-    /** The session state after the latest event, for the UI (PIN screen, streaming, idle). */
+    /** The session state after the latest event and its effects, for the UI (PIN, streaming, idle). */
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + io)
-    /** Unlimited, so producers (socket readers, the ticker) never wait; it only fails once closed. */
+
+    /** Unlimited, so producers (socket readers, the ticker) never wait; it only refuses once closed. */
     private val inputs = Channel<Input>(Channel.UNLIMITED)
 
-    /** The sender whose session is active; only the input loop changes it. */
-    @Volatile
+    /** The sender whose session is active; only the input loop touches it. */
     private var current: ControlConnection? = null
 
     private var listener: ServerSocket? = null
@@ -63,15 +67,15 @@ class TcpControlServer(
     }
 
     /**
-     * Stops listening and drops the active sender. The input channel is closed first: a sender
-     * that slips through a closing listener (accept() is not atomic with close() everywhere) then
-     * finds no one to hand it to and is hung up on at once.
+     * Stops listening and drops the active sender (cancelling its reader closes its socket).
+     * The input channel is closed first: a sender that slips through a closing listener
+     * (accept() is not atomic with close() on every kernel) then finds no one to hand it to
+     * and is hung up on at once.
      */
     fun close() {
         inputs.close()
         listener?.close()
         scope.cancel()
-        current?.close()
     }
 
     private fun acceptLoop(listener: ServerSocket) {
@@ -86,14 +90,16 @@ class TcpControlServer(
         }
     }
 
-    private suspend fun handle(input: Input) = when (input) {
-        is Input.Accepted -> accept(input.connection)
-        is Input.Received -> if (input.connection === current) received(input.result) else Unit
-        is Input.Ended -> if (input.connection === current) ended() else Unit
-        Input.Tick -> apply(SessionEvent.Tick)
+    private fun handle(input: Input) {
+        when (input) {
+            is Input.Accepted -> accept(input.connection)
+            is Input.Received -> if (input.connection === current) received(input.result)
+            is Input.Ended -> if (input.connection === current) ended()
+            Input.Tick -> apply(SessionEvent.Tick)
+        }
     }
 
-    private suspend fun accept(connection: ControlConnection) {
+    private fun accept(connection: ControlConnection) {
         if (current != null) return refuse(connection)
         current = connection
         scope.launch {
@@ -107,47 +113,49 @@ class TcpControlServer(
      * One session at a time: the session decides what the extra sender is told (BYE busy);
      * its connection is closed either way and never read from.
      */
-    private suspend fun refuse(newcomer: ControlConnection) {
+    private fun refuse(newcomer: ControlConnection) {
         apply(SessionEvent.SecondClientConnected, newcomer)
         newcomer.close()
     }
 
     /** The sender went away without us closing it (after our own close, [current] is already cleared). */
-    private suspend fun ended() {
+    private fun ended() {
         current = null
         apply(SessionEvent.Disconnected)
     }
 
-    private suspend fun received(result: ControlDecodeResult) = when (result) {
-        is ControlDecodeResult.Ok -> apply(result.message.toSessionEvent())
-        is ControlDecodeResult.Error -> protocolError()
+    private fun received(result: ControlDecodeResult) {
+        when (result) {
+            is ControlDecodeResult.Ok -> apply(result.message.toSessionEvent())
+            is ControlDecodeResult.Error -> protocolError()
+        }
     }
 
     /**
      * docs/protocol.md §2.1: a malformed frame closes the connection with BYE protocol_error.
      * The session has no event for that, so after closing it hears what it is: the sender is gone.
      */
-    private suspend fun protocolError() {
+    private fun protocolError() {
         execute(Effect.SendBye(ByeReason.PROTOCOL_ERROR), newcomer = null)
         execute(Effect.CloseConnection, newcomer = null)
         apply(SessionEvent.Disconnected)
     }
 
     /** Observers see the new state only once its effects ran (e.g. media is open when it says streaming). */
-    private suspend fun apply(event: SessionEvent, newcomer: ControlConnection? = null) {
+    private fun apply(event: SessionEvent, newcomer: ControlConnection? = null) {
         val transition = session.transition(mutableState.value, event, clock.nowMs())
         transition.effects.forEach { execute(it, newcomer) }
         mutableState.value = transition.state
     }
 
-    private suspend fun execute(effect: Effect, newcomer: ControlConnection?) {
+    private fun execute(effect: Effect, newcomer: ControlConnection?) {
         val recipient = if (effect == Effect.RejectSecondClient) newcomer else current
         effect.toWireMessage(profile)?.let { message -> recipient?.let { sendQuietly(it, message) } }
         runLocally(effect)
     }
 
     /** The effects that are not (only) a frame to the sender. */
-    private suspend fun runLocally(effect: Effect) {
+    private fun runLocally(effect: Effect) {
         when (effect) {
             is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
             is Effect.StartMedia -> sendToCurrent(ControlMessage.StreamStarted(mediaPort = media.start(effect.config)))
@@ -157,7 +165,7 @@ class TcpControlServer(
         }
     }
 
-    private suspend fun sendToCurrent(message: ControlMessage) {
+    private fun sendToCurrent(message: ControlMessage) {
         current?.let { sendQuietly(it, message) }
     }
 
@@ -167,7 +175,7 @@ class TcpControlServer(
     }
 
     /** A failed write means the peer is gone; its reader reports that as the end of the stream. */
-    private suspend fun sendQuietly(connection: ControlConnection, message: ControlMessage) {
+    private fun sendQuietly(connection: ControlConnection, message: ControlMessage) {
         try {
             connection.send(message)
         } catch (e: IOException) {

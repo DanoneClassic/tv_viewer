@@ -6,11 +6,12 @@ import dev.tvcast.protocol.ControlFrameDecoder
 import dev.tvcast.protocol.ControlMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.Socket
 
@@ -32,37 +33,37 @@ class ControlConnection(
      * Every frame the peer sends, decoded, including decode errors. Completes when the peer
      * closes, the connection breaks, or [close] is called. Single use: collect it once.
      *
-     * A blocking socket read ignores coroutine cancellation, so when the collector stops
-     * early the connection is closed; that is what unblocks the read and ends the reader.
+     * The socket is read on [io] with plain blocking reads. Those ignore coroutine
+     * cancellation, so a collector that stops early closes the connection: that is what
+     * unblocks the read. The buffer is unbounded so the reader never drops a control frame;
+     * the peer's own TCP window is what bounds it.
      */
     fun incoming(): Flow<ControlDecodeResult> = channelFlow {
         launch(io) {
-            readFrames { send(it) }
+            readFrames { trySend(it) }
             channel.close()
         }
         awaitClose { this@ControlConnection.close() }
-    }
+    }.buffer(Channel.UNLIMITED)
 
-    private suspend fun readFrames(deliver: suspend (ControlDecodeResult) -> Unit) {
+    private fun readFrames(deliver: (ControlDecodeResult) -> Unit) {
         val decoder = ControlFrameDecoder()
         val buffer = ByteArray(readBufferSize)
         while (true) {
             val read = readInto(buffer)
             if (read == END_OF_STREAM) return
-            decoder.feed(buffer.copyOf(read)).forEach { deliver(it) }
+            decoder.feed(buffer.copyOf(read)).forEach(deliver)
         }
     }
 
-    /** Writes one encoded frame; throws [IOException] if the connection is gone. */
-    suspend fun send(message: ControlMessage) {
+    /**
+     * Writes one encoded frame, blocking until the kernel has it; throws [IOException] if the
+     * connection is gone. Safe to call from several threads: frames never interleave.
+     * (The socket stream is unbuffered, so there is nothing to flush.)
+     */
+    fun send(message: ControlMessage) {
         val frame = ControlFrameCodec.encode(message)
-        withContext(io) {
-            synchronized(socket) {
-                val output = socket.getOutputStream()
-                output.write(frame)
-                output.flush()
-            }
-        }
+        synchronized(socket) { socket.getOutputStream().write(frame) }
     }
 
     /** Closes the socket, which also unblocks and completes a running [incoming]. */
