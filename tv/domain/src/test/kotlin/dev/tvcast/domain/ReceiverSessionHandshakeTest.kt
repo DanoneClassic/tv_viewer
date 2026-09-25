@@ -75,6 +75,19 @@ class ReceiverSessionHandshakeTest {
         assertThat(tv.effects.filterIsInstance<Effect.SendHelloAck>().single().identity).isEqualTo(other)
     }
 
+    @Test
+    fun `the sender learns the TV's name, screen and codecs from HELLO_ACK`() {
+        tv.hello(KNOWN_SENDER, KNOWN_TOKEN, at = 10)
+
+        val announced = tv.effects.filterIsInstance<Effect.SendHelloAck>().single().identity
+        assertThat(announced.deviceId).isEqualTo("tv-living-room")
+        assertThat(announced.deviceName).isEqualTo("Living Room TV")
+        assertThat(listOf(announced.display.width, announced.display.height, announced.display.refreshHz))
+            .containsExactly(3840, 2160, 60)
+        assertThat(announced.videoCodecs).containsExactly("h264")
+        assertThat(announced.audioCodecs).containsExactly("pcm")
+    }
+
     @ParameterizedTest(name = "receiver v{0}, HELLO v{1} -> {2}")
     @CsvSource("1, 1, OK", "1, 2, VERSION_MISMATCH", "2, 2, OK", "2, 1, VERSION_MISMATCH")
     fun `a HELLO is compatible only when it speaks the version the receiver announces`(

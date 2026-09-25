@@ -22,6 +22,7 @@ class ReceiverSessionStreamTest {
         tv.startStream(at = 10)
 
         assertThat(tv.effects).containsExactly(Effect.StartMedia(CONFIG), Effect.SendStreamStarted(mediaPort = 51_234))
+        assertThat(tv.effects.filterIsInstance<Effect.SendStreamStarted>().single().mediaPort).isEqualTo(51_234)
         assertThat(tv.state).isEqualTo(SessionState.Streaming(KNOWN_SENDER, CONFIG, lastFrameAt = 10, lastPingSentAt = 0))
         assertThat(tv.mediaRunningWith).isEqualTo(CONFIG)
     }
