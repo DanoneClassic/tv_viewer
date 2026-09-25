@@ -4,6 +4,7 @@ import dev.tvcast.protocol.ControlDecodeError
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlFrameCodec
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.transport.support.StalledSocket
 import dev.tvcast.transport.support.eventually
 import dev.tvcast.transport.support.loopbackPair
 import dev.tvcast.transport.support.readUntilEof
@@ -153,6 +154,37 @@ class ControlConnectionTest {
         eventually { local.isClosed }
         assertThat(peer.getInputStream().readUntilEofOrReset().size)
             .isLessThan(STUCK_FRAMES * ControlFrameCodec.encode(BIG).size)
+    }
+
+    @Test
+    fun `queues exactly outboundCapacity frames behind the one being written, then hangs up`() {
+        val socket = StalledSocket()
+        val connection = ControlConnection(socket, outboundCapacity = 4, closeTimeout = 1.minutes)
+        assertThat(connection.send(ControlMessage.Ping(0))).isTrue()
+        eventually { socket.writing }
+
+        val queued = (1..4).map { connection.send(ControlMessage.Ping(it.toLong())) }
+
+        assertThat(queued).containsOnly(true)
+        assertThat(socket.isClosed).isFalse()
+        assertThat(connection.send(ControlMessage.Ping(5))).isFalse()
+        assertThat(socket.isClosed).isTrue()
+    }
+
+    @Test
+    fun `send after close is refused while the queued frames still go out and the socket then closes`() {
+        val socket = StalledSocket()
+        val connection = ControlConnection(socket, closeTimeout = 1.minutes)
+        connection.send(ControlMessage.Bye("user"))
+        eventually { socket.writing }
+        connection.close()
+
+        assertThat(connection.send(ControlMessage.Ping(1))).isFalse()
+        assertThat(socket.isClosed).describedAs("closing must not cut off the queued BYE").isFalse()
+
+        socket.release()
+        eventually { socket.isClosed }
+        assertThat(socket.written).isEqualTo(ControlFrameCodec.encode(ControlMessage.Bye("user")))
     }
 
     @Test
