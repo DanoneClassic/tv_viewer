@@ -35,6 +35,23 @@ class TcpControlServerLifecycleTest {
         }
     }
 
+    @Test
+    fun `closing the server while streaming stops the media receiver and returns to advertising`() {
+        val fixture = ServerFixture(trustStore = InMemoryTrustStore("mac-a" to "token-a"))
+        fixture.connect().use { sender ->
+            sender.send(ControlMessage.Hello(1, "mac-a", "MacBook A", "token-a"))
+            sender.receive()
+            sender.send(ControlMessage.StreamStart(ControlMessage.VideoConfig("h264", 1280, 720, 30, 4_000_000), null))
+            sender.receive()
+            fixture.awaitState<SessionState.Streaming>()
+
+            fixture.close()
+
+            assertThat(fixture.media.stops).isEqualTo(1)
+            assertThat(fixture.server.state.value).isEqualTo(SessionState.Advertising)
+        }
+    }
+
     /**
      * Closing a listener while another thread is blocked in accept() is not atomic on every
      * kernel: a connect in that window can still be accepted. Such a late sender must be hung up
