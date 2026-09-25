@@ -40,7 +40,11 @@ class AudioJitterBuffer<T>(
         if (depthMs > catchUpDepthMs) {
             dropOldestDownToTarget()
         }
-        if (!isPlaying && depthMs >= targetDepthMs) {
+        // No "not already playing" guard needed: setting isPlaying = true
+        // when it is already true is a no-op, so checking first would only
+        // be a no-observable-effect micro-optimisation (and an equivalent
+        // mutant magnet for mutation testing).
+        if (depthMs >= targetDepthMs) {
             isPlaying = true
         }
     }
