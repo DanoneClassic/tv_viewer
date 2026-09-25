@@ -27,8 +27,10 @@ import kotlin.concurrent.thread
 
 /**
  * Accepts control connections (docs/protocol.md §2) and drives one [ReceiverSession] with them.
- * It only translates: socket events and frames become [SessionEvent]s, returned [Effect]s become
- * frames, closes and adapter calls.
+ * It only translates: socket events, decoded frames (or decode errors) and what the adapters
+ * answer (a media port, an exception) become [SessionEvent]s; returned [Effect]s become frames,
+ * closes and adapter calls. Every decision, including how a failure ends the session, is the
+ * session's.
  *
  * Every input (accepted socket, decoded frame, end of stream, tick) is handled by one coroutine,
  * so the session sees events strictly one at a time. That loop never waits on a peer: sends only
@@ -224,30 +226,32 @@ class TcpControlServer(
 
     /** The effects that are not (only) a frame to the sender; returns the adapter's answer, if any. */
     private fun runLocally(effect: Effect): SessionEvent? = when (effect) {
-        is Effect.StoreTrust -> attempt(SessionEvent.TrustStoreFailed) { trustStore.put(effect.senderId, effect.pairingToken) }
+        is Effect.StoreTrust -> answer(SessionEvent.TrustStoreFailed) {
+            trustStore.put(effect.senderId, effect.pairingToken)
+            null
+        }
         is Effect.StartMedia -> answer(SessionEvent.MediaStartFailed) { SessionEvent.MediaStarted(media.start(effect.config)) }
-        Effect.StopMedia -> attempt(SessionEvent.MediaStopFailed) { media.stop() }
-        Effect.CloseConnection -> dropCurrent()
+        Effect.StopMedia -> answer(SessionEvent.MediaStopFailed) {
+            media.stop()
+            null
+        }
+        Effect.CloseConnection -> {
+            dropCurrent()
+            null
+        }
         else -> null
     }
 
-    /** An adapter call with nothing to answer; if it throws, the session hears [failure]. */
-    private inline fun attempt(failure: SessionEvent, call: () -> Unit): SessionEvent? = answer(failure) {
-        call()
-        null
-    }
-
-    /** A throwing adapter must end the session, never the input loop, so its exception becomes [failure]. */
-    private inline fun answer(failure: SessionEvent, call: () -> SessionEvent?): SessionEvent? = try {
+    /** A throwing adapter must end the session, never the input loop: its exception becomes [failure]. */
+    private fun answer(failure: SessionEvent, call: () -> SessionEvent?): SessionEvent? = try {
         call()
     } catch (e: Exception) {
         failure
     }
 
-    private fun dropCurrent(): SessionEvent? {
+    private fun dropCurrent() {
         current?.close()
         current = null
-        return null
     }
 
     private sealed interface Input {
