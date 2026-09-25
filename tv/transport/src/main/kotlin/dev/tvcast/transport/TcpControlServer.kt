@@ -11,6 +11,7 @@ import dev.tvcast.protocol.ControlMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -55,12 +57,13 @@ class TcpControlServer(
     private var current: ControlConnection? = null
 
     private var listener: ServerSocket? = null
+    private var acceptor: Job? = null
 
     /** Starts listening on [port] (0 = ephemeral) and returns the bound port. */
     fun start(port: Int = 0, address: InetAddress? = null): Int {
         val socket = ServerSocket(port, BACKLOG, address)
         listener = socket
-        scope.launch { acceptLoop(socket) }
+        acceptor = scope.launch { acceptLoop(socket) }
         scope.launch { for (input in inputs) handle(input) }
         scope.launch { ticker.ticks().collect { inputs.trySend(Input.Tick) } }
         return socket.localPort
@@ -68,14 +71,17 @@ class TcpControlServer(
 
     /**
      * Stops listening and drops the active sender (cancelling its reader closes its socket).
-     * The input channel is closed first: a sender that slips through a closing listener
-     * (accept() is not atomic with close() on every kernel) then finds no one to hand it to
-     * and is hung up on at once.
+     *
+     * A thread blocked in accept() keeps the listening socket alive until it wakes up, so
+     * close() waits for the accept loop to finish: when it returns, the port can be bound again.
+     * The input channel is closed first, so a sender that slips through in that window finds no
+     * one to hand it to and is hung up on at once.
      */
     fun close() {
         inputs.close()
         listener?.close()
         scope.cancel()
+        runBlocking { acceptor?.join() }
     }
 
     private fun acceptLoop(listener: ServerSocket) {
