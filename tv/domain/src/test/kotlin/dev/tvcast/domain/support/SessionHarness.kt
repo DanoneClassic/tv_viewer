@@ -31,7 +31,11 @@ class SessionHarness(
     identity: ReceiverIdentity = IDENTITY,
     /** The UDP port the (pretend) media receiver listens on once started. */
     private val mediaPort: Int = MEDIA_PORT,
+    /** Adapters that throw: the harness then answers with the matching failure event. */
+    private val failing: Set<Adapter> = emptySet(),
 ) {
+    enum class Adapter { MEDIA_START, MEDIA_STOP, TRUST_STORE }
+
     private val verifier = PairingVerifier(JcaHmacSha256())
     private val random = ScriptedRandomSource(pinDraw, firstByte = 0)
     val session = ReceiverSession(
@@ -97,23 +101,39 @@ class SessionHarness(
 
     /** Plays the adapter for [effect]; returns the event the adapter answers with, if any. */
     private fun perform(effect: Effect): SessionEvent? {
-        if (effect is Effect.StartMedia) return startMedia(effect)
+        when (effect) {
+            is Effect.StartMedia -> return startMedia(effect)
+            Effect.StopMedia -> return stopMedia()
+            is Effect.StoreTrust -> return storeTrust(effect)
+            else -> Unit
+        }
         when (effect) {
             is Effect.ShowPin -> showPin(effect)
             Effect.HidePin -> hidePin()
             is Effect.SendPing -> keepaliveSent += "PING ${effect.t}"
             is Effect.SendPong -> keepaliveSent += "PONG ${effect.t}"
             is Effect.SendHelloAck -> nonceOnWire = effect.nonce
-            is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
-            Effect.StopMedia -> mediaRunningWith = null
             else -> Unit
         }
         return null
     }
 
     private fun startMedia(effect: Effect.StartMedia): SessionEvent {
+        if (Adapter.MEDIA_START in failing) return SessionEvent.MediaStartFailed
         mediaRunningWith = effect.config
         return SessionEvent.MediaStarted(mediaPort)
+    }
+
+    private fun stopMedia(): SessionEvent? {
+        if (Adapter.MEDIA_STOP in failing) return SessionEvent.MediaStopFailed
+        mediaRunningWith = null
+        return null
+    }
+
+    private fun storeTrust(effect: Effect.StoreTrust): SessionEvent? {
+        if (Adapter.TRUST_STORE in failing) return SessionEvent.TrustStoreFailed
+        trustStore.put(effect.senderId, effect.pairingToken)
+        return null
     }
 
     private fun showPin(effect: Effect.ShowPin) {
