@@ -82,14 +82,17 @@ pitest {
     //
     // NOT excluded: `*$Companion`. A blanket companion-object exclusion
     // was tried and reverted — MediaPacket's companion holds `decode`,
-    // `encodedFlags` and `streamFor`, and ControlFrameDecoder's companion
-    // holds `decodeMessage`/`payloadDecoders`/`buildJson`, all hand-written
-    // decoding logic, not codegen. Excluding `$Companion` wholesale hid
-    // those from mutation entirely. The only generated per-DTO companion
-    // member is the thin `serializer()` accessor kotlinx adds to each
-    // ControlWireDto's existing companion (it already declares `from()`);
-    // that accessor is exercised (and killable) via every encode/decode
-    // path, so no separate exclusion is needed for it.
+    // `encodedFlags` and `streamFor`, hand-written decoding logic, not
+    // codegen. Excluding `$Companion` wholesale hid those from mutation
+    // entirely. `ControlFrameDecoder`'s own decoding logic (`decodeMessage`/
+    // `payloadDecoders`/`buildJson`) does not live in a companion at all any
+    // more — it moved to the top-level `internal object
+    // ControlPayloadDecoding` precisely so it could never again hide behind
+    // a companion exclusion. The only generated per-DTO companion member is
+    // the thin `serializer()` accessor kotlinx adds to each ControlWireDto's
+    // existing companion (it already declares `from()`); that accessor is
+    // exercised (and killable) via every encode/decode path, so no separate
+    // exclusion is needed for it.
     excludedClasses.set(setOf("dev.tvcast.protocol.*\$\$serializer"))
     outputFormats.set(setOf("XML", "HTML"))
     timestampedReports.set(false)
