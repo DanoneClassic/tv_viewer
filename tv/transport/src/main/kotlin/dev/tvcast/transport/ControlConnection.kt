@@ -34,7 +34,7 @@ class ControlConnection(
     private val readBufferSize: Int = DEFAULT_READ_BUFFER,
     outboundCapacity: Int = DEFAULT_OUTBOUND_CAPACITY,
     private val closeTimeout: Duration = DEFAULT_CLOSE_TIMEOUT,
-) {
+) : ControlChannel {
     private val scope = CoroutineScope(SupervisorJob() + io)
     private val outbound = Channel<ByteArray>(outboundCapacity)
 
@@ -53,7 +53,7 @@ class ControlConnection(
      * control holds the peer back. Blocking reads ignore coroutine cancellation, so a collector
      * that stops early closes the connection: that is what ends the read.
      */
-    fun incoming(): Flow<ControlDecodeResult> = channelFlow {
+    override fun incoming(): Flow<ControlDecodeResult> = channelFlow {
         launch(io) {
             readFrames { send(it) }
             channel.close()
@@ -65,7 +65,7 @@ class ControlConnection(
      * Queues one encoded frame without waiting. Returns false if the connection is closing or
      * the peer has fallen [outboundCapacity] frames behind; in that case it is hung up on.
      */
-    fun send(message: ControlMessage): Boolean {
+    override fun send(message: ControlMessage): Boolean {
         if (outbound.trySend(ControlFrameCodec.encode(message)).isSuccess) return true
         abort()
         return false
@@ -75,7 +75,7 @@ class ControlConnection(
      * Stops reading, writes the frames already queued (e.g. a final BYE), then closes. A peer that
      * does not take them within [closeTimeout] is cut off anyway.
      */
-    fun close() {
+    override fun close() {
         outbound.close()
         try {
             socket.shutdownInput()
@@ -89,7 +89,7 @@ class ControlConnection(
     }
 
     /** Closes at once, dropping anything still queued. */
-    fun abort() {
+    override fun abort() {
         outbound.close()
         socket.close()
     }

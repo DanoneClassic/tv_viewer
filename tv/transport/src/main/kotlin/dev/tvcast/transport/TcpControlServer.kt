@@ -62,7 +62,7 @@ class TcpControlServer(
     private val ticks = Channel<Unit>(Channel.CONFLATED)
 
     /** The sender whose session is active; only the input loop touches it. */
-    private var current: ControlConnection? = null
+    private var current: ControlChannel? = null
 
     @Volatile
     private var listener: ServerSocket? = null
@@ -126,18 +126,21 @@ class TcpControlServer(
             } catch (e: IOException) {
                 return
             }
-            val connection = ControlConnection(socket, io)
-            if (!handOver(connection)) return
+            if (!attach(ControlConnection(socket, io))) return
         }
     }
 
-    /** Blocks the accept thread (only) while the loop is busy; false once the server is closing. */
-    private fun handOver(connection: ControlConnection): Boolean = try {
-        runBlocking { inputs.send(Input.Accepted(connection)) }
+    /**
+     * Hands a newly connected sender to the input loop, blocking the caller (the accept thread)
+     * while the loop is busy. False, with the channel hung up on, once the server is closing.
+     * Internal so tests can attach scripted channels and control the order of their inputs.
+     */
+    internal fun attach(channel: ControlChannel): Boolean = try {
+        runBlocking { inputs.send(Input.Accepted(channel)) }
         true
     } catch (e: IllegalStateException) {
         // Closed or cancelled channel (CancellationException is an IllegalStateException too).
-        connection.abort()
+        channel.abort()
         false
     }
 
@@ -149,7 +152,7 @@ class TcpControlServer(
         }
     }
 
-    private fun accept(connection: ControlConnection) {
+    private fun accept(connection: ControlChannel) {
         if (current != null) return refuse(connection)
         current = connection
         scope.launch {
@@ -163,7 +166,7 @@ class TcpControlServer(
      * One session at a time: the session decides what the extra sender is told (BYE busy);
      * its connection is closed either way and never read from.
      */
-    private fun refuse(newcomer: ControlConnection) {
+    private fun refuse(newcomer: ControlChannel) {
         apply(SessionEvent.SecondClientConnected, newcomer)
         newcomer.close()
     }
@@ -197,7 +200,7 @@ class TcpControlServer(
      * Observers see the new state only once its effects ran (e.g. media is open when it says
      * streaming). If an adapter throws, the remaining effects are skipped and the session is ended.
      */
-    private fun apply(event: SessionEvent, newcomer: ControlConnection? = null) {
+    private fun apply(event: SessionEvent, newcomer: ControlChannel? = null) {
         val transition = session.transition(mutableState.value, event, clock.nowMs())
         val completed = transition.effects.all { execute(it, newcomer) }
         mutableState.value = transition.state
@@ -205,7 +208,7 @@ class TcpControlServer(
     }
 
     /** False if an adapter failed; that must end the session, never the input loop. */
-    private fun execute(effect: Effect, newcomer: ControlConnection?): Boolean {
+    private fun execute(effect: Effect, newcomer: ControlChannel?): Boolean {
         val recipient = if (effect == Effect.RejectSecondClient) newcomer else current
         effect.toWireMessage(profile)?.let { message -> recipient?.send(message) }
         return try {
@@ -237,11 +240,11 @@ class TcpControlServer(
     }
 
     private sealed interface Input {
-        class Accepted(val connection: ControlConnection) : Input
+        class Accepted(val connection: ControlChannel) : Input
 
-        class Received(val connection: ControlConnection, val result: ControlDecodeResult) : Input
+        class Received(val connection: ControlChannel, val result: ControlDecodeResult) : Input
 
-        class Ended(val connection: ControlConnection) : Input
+        class Ended(val connection: ControlChannel) : Input
     }
 
     private companion object {
