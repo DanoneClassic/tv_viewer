@@ -28,8 +28,9 @@ import dev.tvcast.domain.SessionState.Streaming
  * It holds no mutable state and reads no clock: the caller keeps the current state,
  * feeds every control-channel event plus a periodic [SessionEvent.Tick] with a
  * monotonic `now` in ms, and executes the returned [Effect]s through its adapters.
- * Each state has its own small handler; events shared by all live states
- * (BYE, disconnect, second client) are handled once in [anyActive].
+ * Each state has its own small handler; events shared by all live states (BYE, disconnect,
+ * second client, the sender's protocol errors, failures of the receiver's own adapters) are
+ * handled once in [anyActive]. The adapters only translate; every decision is made here.
  */
 class ReceiverSession(
     private val identity: ReceiverIdentity,
