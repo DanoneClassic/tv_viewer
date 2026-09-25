@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from typing import Dict, List, Set
 
 from tools.crap.allowlist import Allowlist
-from tools.crap.changed import span_intersects_changed
+from tools.crap.changed import lines_for_file, span_intersects_changed
 from tools.crap.formula import crap_score
 from tools.crap.model import FunctionMetric
 
@@ -36,7 +36,7 @@ def evaluate(
         score = crap_score(metric.comp, metric.cov)
         allowlisted = allowlist.matches(metric.file, metric.function)
         changed = span_intersects_changed(
-            changed_lines.get(metric.file, set()), metric.start_line, metric.end_line
+            lines_for_file(changed_lines, metric.file), metric.start_line, metric.end_line
         )
         threshold = max_changed if changed else max_score
         violates = (not allowlisted) and score > threshold
