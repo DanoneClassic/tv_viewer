@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     jacoco
     alias(libs.plugins.pitest)
+    alias(libs.plugins.animalsniffer)
 }
 
 group = "dev.tvcast"
@@ -102,4 +103,18 @@ pitest {
     // PIT launches its own JVM for coverage/mutation runs, so the vector
     // tests need the same tvcast.specs system property tasks.test sets up.
     jvmArgs.set(listOf("-Dtvcast.specs=${sharedSpecsDir.absolutePath}"))
+}
+
+// These JVM modules run on Android (minSdk 28, no core-library desugaring): fail the build if
+// main code calls a JDK API that Android 9 does not have (e.g. CompletableFuture.delayedExecutor).
+animalsniffer {
+    sourceSets = listOf(project.sourceSets["main"])
+}
+
+dependencies {
+    signature("${libs.android.signature.api28.get()}@signature")
+}
+
+tasks.test {
+    dependsOn(tasks.named("animalsnifferMain"))
 }

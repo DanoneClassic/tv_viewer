@@ -13,6 +13,7 @@ cucumber = "7.20.1"
 pitestPlugin = "1.19.0"
 pitest = "1.17.4"
 pitestJunit5 = "1.2.1"
+animalsniffer = "2.0.1"
 androidxCoreKtx = "1.15.0"
 androidxLifecycle = "2.8.7"
 
@@ -33,6 +34,9 @@ assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 
 cucumber-java = { module = "io.cucumber:cucumber-java", version.ref = "cucumber" }
 cucumber-junit-platform-engine = { module = "io.cucumber:cucumber-junit-platform-engine", version.ref = "cucumber" }
+
+# Android API 28 (our minSdk) signature for animal-sniffer. Maven Central has only 9_r6 for level 28.
+android-signature-api28 = { module = "net.sf.androidscents.signature:android-api-level-28", version = "9_r6" }
 
 pitest-junit5-plugin = { module = "org.pitest:pitest-junit5-plugin", version.ref = "pitestJunit5" }
 
@@ -57,3 +61,4 @@ kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 pitest = { id = "info.solidsoft.pitest", version.ref = "pitestPlugin" }
+animalsniffer = { id = "ru.vyarus.animalsniffer", version.ref = "animalsniffer" }
