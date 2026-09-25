@@ -16,14 +16,15 @@ private val DEFAULT_INTERVAL = 100.milliseconds
  * timeout or a due PING on a tick, so a slow tick would stretch the 3 s heartbeat and the
  * 1 s PING; [MAX_INTERVAL] bounds that error to 250 ms.
  */
-class SessionTicker(val interval: Duration = DEFAULT_INTERVAL) {
+/** Open so tests can drive the ticks by hand and order them against other inputs. */
+open class SessionTicker(val interval: Duration = DEFAULT_INTERVAL) {
     init {
         require(interval > Duration.ZERO && interval <= MAX_INTERVAL) {
             "tick interval must be in (0, $MAX_INTERVAL], was $interval"
         }
     }
 
-    fun ticks(): Flow<Unit> = flow {
+    open fun ticks(): Flow<Unit> = flow {
         while (true) {
             delay(interval)
             emit(Unit)

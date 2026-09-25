@@ -23,6 +23,7 @@ class ServerFixture(
     val trustStore: InMemoryTrustStore = InMemoryTrustStore(),
     val clock: FakeClock = FakeClock(),
     val media: RecordingMediaPipeline = RecordingMediaPipeline(),
+    ticker: SessionTicker = SessionTicker(interval = 10.milliseconds),
 ) : AutoCloseable {
     private val random = SecureRandomSource()
 
@@ -38,7 +39,7 @@ class ServerFixture(
         trustStore = trustStore,
         media = media,
         clock = clock,
-        ticker = SessionTicker(interval = 10.milliseconds),
+        ticker = ticker,
     )
 
     val port: Int = server.start(port = 0, address = InetAddress.getLoopbackAddress())
