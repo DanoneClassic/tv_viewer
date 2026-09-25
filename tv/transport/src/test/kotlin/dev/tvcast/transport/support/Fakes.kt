@@ -6,15 +6,45 @@ import dev.tvcast.transport.MediaPipeline
 import dev.tvcast.transport.MonotonicClock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 
-/** Time only moves when the test says so; the server's ticks then see the new `now`. */
+/**
+ * Time only moves when the test says so; the server's ticks then see the new `now`.
+ *
+ * [hold] also lets a test freeze the server's input loop: the loop reads the clock once per
+ * event, so the next read blocks (with [holding] true) until [release].
+ */
 class FakeClock(start: Long = 0) : MonotonicClock {
     private val now = AtomicLong(start)
 
-    override fun nowMs(): Long = now.get()
+    @Volatile
+    private var gate: CountDownLatch? = null
+
+    @Volatile
+    var holding = false
+        private set
+
+    override fun nowMs(): Long {
+        gate?.let {
+            holding = true
+            it.await()
+        }
+        return now.get()
+    }
 
     fun set(ms: Long) = now.set(ms)
+
+    fun hold() {
+        gate = CountDownLatch(1)
+    }
+
+    fun release() {
+        val latch = gate
+        gate = null
+        holding = false
+        latch?.countDown()
+    }
 }
 
 class InMemoryTrustStore(vararg paired: Pair<String, String>, private val failOnPut: Boolean = false) : TrustStore {
