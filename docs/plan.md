@@ -17,6 +17,7 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T0.6 | Swift test support: `ExamplesTable` (reads `Examples:` tables from `.feature`), `GoldenVectors` loader, Muter config + `make mutation-mac` | mac-engineer | M | T0.4 |
 | T0.8 | Reliable Swift mutation runs: Muter sometimes reuses a stale incremental build, so a mutant is reported as surviving although the tests kill it (found in the T2.1 gate). Make each mutant rebuild deterministically (e.g. touch or clean the mutated target), and add a regression check with a known-killed mutant | tools-engineer | M | T0.6 |
 | T0.7 | `make gate` wiring (test + arch + crap + mutation), `make emu-*` scripts, AVD creation | tools-engineer | S | T0.2–T0.6 |
+| T0.9 | `tools/crap` change detection: match git-diff paths to JaCoCo/llvm-cov paths, real method line ranges, diff against merge-base (found in the T1.5 gate) | tools-engineer | M | T0.2 |
 
 ## M1 — Wire protocol (both sides tested against the same vectors)
 
