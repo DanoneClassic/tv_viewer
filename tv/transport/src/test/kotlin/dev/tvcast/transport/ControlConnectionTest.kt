@@ -13,10 +13,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import java.io.IOException
 import java.net.Socket
 
 /** ControlConnection on a real loopback socket pair; timeouts are safety nets only. */
@@ -117,14 +115,14 @@ class ControlConnectionTest {
         assertThat(peer.getInputStream().read()).isEqualTo(-1)
     }
 
+    /** send only queues the frame (it must never block the caller), so it reports refusal instead of throwing. */
     @Test
-    fun `send after close fails with an IOException`() = blocking {
+    fun `send after close is refused`() = blocking {
         val (local, _) = pair()
         val connection = ControlConnection(local)
         connection.close()
 
-        assertThatThrownBy { runBlocking { connection.send(ControlMessage.Ping(1)) } }
-            .isInstanceOf(IOException::class.java)
+        assertThat(connection.send(ControlMessage.Ping(1))).isFalse()
     }
 
     private companion object {
