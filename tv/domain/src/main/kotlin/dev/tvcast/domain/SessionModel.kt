@@ -96,6 +96,9 @@ sealed class SessionEvent(
     /** Any other control frame (PONG, RECEIVER_REPORT echo, …); it only proves the peer is alive. */
     data object FrameReceived : SessionEvent()
 
+    /** The media adapter opened the UDP receiver asked for by [Effect.StartMedia] on [mediaPort]. */
+    data class MediaStarted(val mediaPort: Int) : SessionEvent(fromPeer = false)
+
     /** Periodic timer; the current time is the `now` passed to [ReceiverSession.transition]. */
     data object Tick : SessionEvent(fromPeer = false)
 
@@ -120,8 +123,11 @@ sealed interface Effect {
 
     data class StoreTrust(val senderId: String, val pairingToken: String) : Effect
 
-    /** Open the UDP media receiver for [config]; the adapter answers STREAM_STARTED{mediaPort}. */
+    /** Open the UDP media receiver for [config]; the adapter answers [SessionEvent.MediaStarted]. */
     data class StartMedia(val config: StreamConfig) : Effect
+
+    /** STREAM_STARTED{mediaPort}: tells the sender where to send UDP media. */
+    data class SendStreamStarted(val mediaPort: Int) : Effect
 
     data object StopMedia : Effect
 
