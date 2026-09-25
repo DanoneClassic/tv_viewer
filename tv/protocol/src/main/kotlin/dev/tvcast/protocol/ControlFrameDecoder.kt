@@ -72,7 +72,7 @@ class ControlFrameDecoder {
  * file's cyclomatic complexity low: one map lookup instead of a 13-branch
  * `when` per message type.
  */
-private object ControlPayloadDecoding {
+internal object ControlPayloadDecoding {
 
     fun buildJson(): Json = Json { ignoreUnknownKeys = true }
 
