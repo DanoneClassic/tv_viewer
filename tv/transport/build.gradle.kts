@@ -20,10 +20,16 @@ dependencies {
     testRuntimeOnly(libs.junit.jupiter.engine)
     testImplementation(libs.assertj.core)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Only to read the golden vectors in specs/vectors/ (pairing_proof.json).
+    testImplementation(libs.kotlinx.serialization.json)
 }
+
+// Golden vectors (specs/vectors/*.json) are read in place from the repo-root specs/ directory.
+val sharedSpecsDir = rootProject.projectDir.resolve("../specs").canonicalPath
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("tvcast.specs", sharedSpecsDir)
     finalizedBy(tasks.jacocoTestReport)
 }
 
@@ -48,6 +54,7 @@ pitest {
     timestampedReports.set(false)
     mutators.set(setOf("STRONGER"))
     mutationThreshold.set(70)
+    jvmArgs.set(listOf("-Dtvcast.specs=$sharedSpecsDir"))
     // The skeleton module has no branching logic yet (just a module-name
     // constant), so PIT finds zero mutations. Don't fail the build over that;
     // real adapters land in T1.x and will bring real mutants with them.
