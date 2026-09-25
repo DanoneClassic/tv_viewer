@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test
 import java.net.ConnectException
 import java.net.InetAddress
 import java.net.SocketException
+import java.util.concurrent.atomic.AtomicInteger
 
 class TcpControlServerLifecycleTest {
 
@@ -126,6 +127,27 @@ class TcpControlServerLifecycleTest {
         server.close()
 
         assertThat(waiting.closed).isTrue()
+    }
+
+    @Test
+    fun `a connection that fails to set up is hung up on and the next sender is still served`() {
+        val fixture = ServerFixture(trustStore = InMemoryTrustStore("mac-a" to "token-a"))
+        val failures = AtomicInteger(1)
+        fixture.server.connectionFactory = { socket ->
+            if (failures.getAndDecrement() > 0) throw SocketException("reset before setup")
+            ControlConnection(socket)
+        }
+        try {
+            TestSender(fixture.port).use { broken ->
+                assertThat(broken.receiveUntilClosedOrReset()).isEmpty()
+            }
+            fixture.connect().use { next ->
+                next.send(ControlMessage.Hello(1, "mac-a", "MacBook A", "token-a"))
+                assertThat((next.receive() as ControlMessage.HelloAck).status).isEqualTo("ok")
+            }
+        } finally {
+            fixture.close()
+        }
     }
 
     @Test
