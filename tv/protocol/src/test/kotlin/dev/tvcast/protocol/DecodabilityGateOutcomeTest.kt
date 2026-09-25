@@ -65,6 +65,22 @@ class DecodabilityGateOutcomeTest {
     }
 
     @Test
+    fun `a second loss within 250 ms does not ask again`() {
+        admit(packet(9, keyframe = true))
+        admit(packet(11), nowMs = 0)
+
+        assertThat(admit(packet(13), nowMs = 100).sendKeyframeRequest).isFalse()
+    }
+
+    @Test
+    fun `a P-frame before any keyframe asks for one without a loss`() {
+        val first = admit(packet(9))
+
+        assertThat(first.frame).isNull()
+        assertThat(first.sendKeyframeRequest).isTrue()
+    }
+
+    @Test
     fun `contiguous decodable frames are handed on without a request`() {
         assertThat(admit(packet(9, keyframe = true)).frame?.frameId).isEqualTo(9)
 
