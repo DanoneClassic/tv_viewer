@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.time.Duration
@@ -40,6 +40,9 @@ class ControlConnection(
 
     @Volatile
     private var closing = false
+
+    /** Counted down once the writer has finished and closed the socket. */
+    private val writerDone = CountDownLatch(1)
 
     init {
         // §2: control frames are tiny and latency-sensitive; Nagle would hold them back.
@@ -88,8 +91,9 @@ class ControlConnection(
         } catch (e: IOException) {
             // Already closed: nothing left to stop.
         }
-        CompletableFuture.delayedExecutor(closeTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
-            .execute { socket.close() }
+        // A short-lived watchdog: the writer may be stuck in a blocking write that only closing
+        // the socket can end. (Plain threads and latches: this runs on Android 9, minSdk 28.)
+        thread(name = "tvcast-control-close", isDaemon = true) { cutOffIfStuck() }
     }
 
     /** Closes at once, dropping anything still queued; the marker releases a waiting writer. */
@@ -117,6 +121,10 @@ class ControlConnection(
         END_OF_STREAM
     }
 
+    private fun cutOffIfStuck() {
+        if (!writerDone.await(closeTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)) socket.close()
+    }
+
     private fun writeQueued() {
         try {
             val output = socket.getOutputStream()
@@ -129,6 +137,7 @@ class ControlConnection(
             // The peer is gone; the reader reports that as the end of the stream.
         } finally {
             socket.close()
+            writerDone.countDown()
         }
     }
 
