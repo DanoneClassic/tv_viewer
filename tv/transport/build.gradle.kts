@@ -30,6 +30,9 @@ val sharedSpecsDir = rootProject.projectDir.resolve("../specs").canonicalPath
 tasks.test {
     useJUnitPlatform()
     systemProperty("tvcast.specs", sharedSpecsDir)
+    // Socket tests block real threads; a hung one must fail, not stall the build.
+    systemProperty("junit.jupiter.execution.timeout.default", "30 s")
+    systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
     finalizedBy(tasks.jacocoTestReport)
 }
 
