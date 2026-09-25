@@ -8,9 +8,8 @@ import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.TokenGenerator
-import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.protocol.PROTOCOL_VERSION
 import dev.tvcast.transport.JcaHmacSha256
-import dev.tvcast.transport.ReceiverProfile
 import dev.tvcast.transport.SecureRandomSource
 import dev.tvcast.transport.SessionTicker
 import dev.tvcast.transport.TcpControlServer
@@ -38,7 +37,6 @@ class ServerFixture(
             tokens = TokenGenerator(random),
             verifier = PairingVerifier(JcaHmacSha256()),
         ),
-        profile = PROFILE,
         trustStore = trustStore,
         media = media,
         clock = clock,
@@ -62,18 +60,10 @@ class ServerFixture(
         const val SAFETY_MS = 5_000L
 
         val IDENTITY = ReceiverIdentity(
-            protocolVersion = 1,
+            protocolVersion = PROTOCOL_VERSION,
             deviceId = "tv-1",
             deviceName = "Living Room",
             display = DisplayMode(1920, 1080, 60),
-            videoCodecs = listOf("h264"),
-            audioCodecs = listOf("pcm"),
-        )
-
-        val PROFILE = ReceiverProfile(
-            deviceId = "tv-1",
-            deviceName = "Living Room",
-            display = ControlMessage.Display(1920, 1080, 60),
             videoCodecs = listOf("h264"),
             audioCodecs = listOf("pcm"),
         )

@@ -68,6 +68,21 @@ class TcpControlServerStreamingTest {
     }
 
     @Test
+    fun `STREAM_RECONFIGURE while streaming switches the session to the new video settings`() {
+        fixture.connect().use { sender ->
+            sender.connectAndStream()
+            sender.awaitStreaming()
+
+            sender.send(ControlMessage.StreamReconfigure("h264", 1280, 720, 30, 4_000_000))
+
+            val reconfigured = fixture.awaitState { (it as? SessionState.Streaming)?.config?.video?.width == 1280 }
+            assertThat((reconfigured as SessionState.Streaming).config).isEqualTo(
+                StreamConfig(VideoConfig("h264", 1280, 720, 30, 4_000_000), AudioConfig("pcm", 48_000, 2)),
+            )
+        }
+    }
+
+    @Test
     fun `hanging up while streaming stops the media receiver`() {
         fixture.connect().use { sender ->
             sender.connectAndStream()

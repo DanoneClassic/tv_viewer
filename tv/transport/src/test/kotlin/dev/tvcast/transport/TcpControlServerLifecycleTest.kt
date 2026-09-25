@@ -177,7 +177,6 @@ class TcpControlServerLifecycleTest {
                 TokenGenerator(random),
                 PairingVerifier(JcaHmacSha256()),
             ),
-            profile = ServerFixture.PROFILE,
             trustStore = trust,
             media = RecordingMediaPipeline(),
         )

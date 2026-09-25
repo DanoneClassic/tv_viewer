@@ -2,13 +2,18 @@ package dev.tvcast.transport
 
 import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.ByeReason
+import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.HelloStatus
 import dev.tvcast.domain.Nonce
+import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
+import dev.tvcast.protocol.ControlDecodeError
+import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.protocol.PROTOCOL_VERSION
 import dev.tvcast.transport.support.ServerFixture
 import kotlinx.serialization.json.JsonObject
 import org.assertj.core.api.Assertions.assertThat
@@ -16,6 +21,7 @@ import org.junit.jupiter.api.Named
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 
 /** The transport only translates between wire messages (docs/protocol.md §2.2) and the session's events/effects. */
@@ -33,32 +39,52 @@ class ControlWireMappingTest {
         effect: Effect,
         message: ControlMessage?,
     ) {
-        assertThat(effect.toWireMessage(PROFILE)).isEqualTo(message)
+        assertThat(effect.toWireMessage()).isEqualTo(message)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(ControlDecodeError::class)
+    fun `a frame that failed to decode is the sender's protocol error`(error: ControlDecodeError) {
+        assertThat(ControlDecodeResult.Error(error).toSessionEvent()).isEqualTo(SessionEvent.ProtocolErrorReceived)
     }
 
     @Test
-    fun `HELLO_ACK carries protocol version 1 and the receiver profile`() {
-        val ack = Effect.SendHelloAck(HelloStatus.OK, ServerFixture.IDENTITY).toWireMessage(PROFILE) as ControlMessage.HelloAck
+    fun `a frame that decoded becomes the event for its message`() {
+        assertThat(ControlDecodeResult.Ok(ControlMessage.Ping(7)).toSessionEvent()).isEqualTo(SessionEvent.PingReceived(7))
+    }
 
-        assertThat(ack.protocolVersion).isEqualTo(1)
-        assertThat(ack.deviceId).isEqualTo("tv-1")
-        assertThat(ack.deviceName).isEqualTo("Living Room")
-        assertThat(ack.display).isEqualTo(ControlMessage.Display(1920, 1080, 60))
-        assertThat(ack.videoCodecs).containsExactly("h264")
-        assertThat(ack.audioCodecs).containsExactly("pcm")
+    @Test
+    fun `HELLO_ACK announces exactly the identity the session chose`() {
+        val identity = ReceiverIdentity(
+            protocolVersion = 7,
+            deviceId = "tv-2",
+            deviceName = "Кухня",
+            display = DisplayMode(3840, 2160, 120),
+            videoCodecs = listOf("h264", "hevc"),
+            audioCodecs = listOf("pcm", "opus"),
+        )
+
+        val ack = Effect.SendHelloAck(HelloStatus.OK, identity).toWireMessage() as ControlMessage.HelloAck
+
+        assertThat(ack).isEqualTo(
+            ControlMessage.HelloAck(
+                protocolVersion = 7,
+                deviceId = "tv-2",
+                deviceName = "Кухня",
+                status = "ok",
+                nonce = null,
+                display = ControlMessage.Display(3840, 2160, 120),
+                videoCodecs = listOf("h264", "hevc"),
+                audioCodecs = listOf("pcm", "opus"),
+            ),
+        )
     }
 
     companion object {
-        private val PROFILE = ReceiverProfile(
-            deviceId = "tv-1",
-            deviceName = "Living Room",
-            display = ControlMessage.Display(1920, 1080, 60),
-            videoCodecs = listOf("h264"),
-            audioCodecs = listOf("pcm"),
-        )
+        private val IDENTITY = ServerFixture.IDENTITY
 
         private fun ack(status: String, nonce: String? = null) = ControlMessage.HelloAck(
-            protocolVersion = 1,
+            protocolVersion = PROTOCOL_VERSION,
             deviceId = "tv-1",
             deviceName = "Living Room",
             status = status,
@@ -124,25 +150,29 @@ class ControlWireMappingTest {
             case(
                 "STREAM_RECONFIGURE",
                 ControlMessage.StreamReconfigure("h264", 1280, 720, 30, 4_000_000),
-                SessionEvent.FrameReceived,
+                SessionEvent.StreamReconfigureReceived(VideoConfig("h264", 1280, 720, 30, 4_000_000)),
             ),
             case("STREAM_STARTED", ControlMessage.StreamStarted(5_000), SessionEvent.FrameReceived),
             case("HELLO_ACK", ack("ok"), SessionEvent.FrameReceived),
             case("PAIR_RESULT", ControlMessage.PairResult(true, "t", 3), SessionEvent.FrameReceived),
-            case("unknown type", ControlMessage.Unknown(0x55, JsonObject(emptyMap())), SessionEvent.FrameReceived),
+            case(
+                "unknown type",
+                ControlMessage.Unknown(0x55, JsonObject(emptyMap())),
+                SessionEvent.UnknownMessageReceived(typeCode = 0x55),
+            ),
         )
 
         @JvmStatic
         fun effectsToMessages(): List<Arguments> = listOf(
-            case("HELLO_ACK ok", Effect.SendHelloAck(HelloStatus.OK, ServerFixture.IDENTITY), ack("ok")),
+            case("HELLO_ACK ok", Effect.SendHelloAck(HelloStatus.OK, IDENTITY), ack("ok")),
             case(
                 "HELLO_ACK pairing_required with nonce",
-                Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, ServerFixture.IDENTITY, Nonce("AAECAwQFBgcICQoLDA0ODw==")),
+                Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, IDENTITY, Nonce("AAECAwQFBgcICQoLDA0ODw==")),
                 ack("pairing_required", "AAECAwQFBgcICQoLDA0ODw=="),
             ),
             case(
                 "HELLO_ACK version_mismatch",
-                Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH, ServerFixture.IDENTITY),
+                Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH, IDENTITY),
                 ack("version_mismatch"),
             ),
             case(
@@ -166,6 +196,7 @@ class ControlWireMappingTest {
             case("BYE pairing_failed", Effect.SendBye(ByeReason.PAIRING_FAILED), ControlMessage.Bye("pairing_failed")),
             case("BYE busy", Effect.SendBye(ByeReason.BUSY), ControlMessage.Bye("busy")),
             case("second client gets BYE busy", Effect.RejectSecondClient, ControlMessage.Bye("busy")),
+            case("STREAM_STARTED", Effect.SendStreamStarted(mediaPort = 51_234), ControlMessage.StreamStarted(51_234)),
             case("PING", Effect.SendPing(t = 1_000), ControlMessage.Ping(1_000)),
             case("PONG", Effect.SendPong(t = 12_345), ControlMessage.Pong(12_345)),
             case("show PIN is local", Effect.ShowPin("0420", "MacBook"), null),
