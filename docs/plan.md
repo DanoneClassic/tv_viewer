@@ -39,6 +39,7 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T2.2 | mac `SenderSession` state machine + `PairingFlow` (ports faked, `FakeClock` for timeouts / heartbeat) | mac-engineer | **L** | T1.2 |
 | T2.3 | mac `StreamConfigNegotiator` (resolution / profile / codec) + `BitrateController` (AIMD) | mac-engineer | M | T1.2 |
 | T2.4 | tv `ReceiverSession` state machine, `PinGenerator`, `PairingVerifier` (constant-time, 3 attempts), `HeartbeatMonitor`, `TrustStore` port | tv-engineer | **L** | T1.4 |
+| T2.5 | tv domain follow-ups from the T3.2 gate, so `:transport` stays thin: `ReceiverIdentity` in `Effect.SendHelloAck`; `ProtocolErrorReceived` event; unknown message types during the handshake (§2.2); a `STREAM_RECONFIGURE` event; a `SendStreamStarted(mediaPort)` effect; adapter-failure events (media start, trust store); one `PROTOCOL_VERSION` constant. Then slim `TcpControlServer` / `ControlWireMapping` down to mapping only | tv-engineer | **L** | T3.2 |
 
 ## M3 — Networking adapters + interop
 
@@ -58,8 +59,8 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T4.1 | mac `SCKScreenSource` (display filter, 420v, 60 fps, cursor, queueDepth 3) behind the `ScreenSource` port | mac-engineer | **L** | CP-A |
 | T4.2 | mac `VTH264Encoder` (realtime, low-latency RC, no reordering, forced IDR, bitrate update without restart) | mac-engineer | **L** | CP-A |
 | T4.3 | mac `UDPMediaSender` + `MirroringPipeline` (capture → encode → AnnexB → packetize → send; back-pressure: drop the oldest frame, never queue) | mac-engineer | **L** | T4.1, T4.2 |
-| T4.4 | tv `UdpMediaReceiver` (`:transport`) → reassembler → gate; `MediaCodecVideoSink` (KEY_LOW_LATENCY, render immediately, csd from the first config frame) | tv-engineer | **L** | CP-A |
-| T4.5 | Receiver reports + keyframe requests wired end-to-end; `BitrateController` → `STREAM_RECONFIGURE` | mac-engineer | M | T4.3, T4.4 |
+| T4.4 | tv `UdpMediaReceiver` (`:transport`) → reassembler → gate (use `DecodabilityGate.admit`, loss-first order); `MediaCodecVideoSink` (KEY_LOW_LATENCY, render immediately, csd from the first config frame). `LossTracker`: duplicates do not count as received; reset per report | tv-engineer | **L** | CP-A |
+| T4.5 | Receiver reports + keyframe requests wired end-to-end; `BitrateController` → `STREAM_RECONFIGURE`. `RECEIVER_REPORT.lateFrames` = late + stale frames (update docs/protocol.md) | mac-engineer | M | T4.3, T4.4 |
 | **CP-B** | **Emulator:** the Mac screen appears on the TV; a moving window stays smooth; packet loss is simulated (`tc`-like drop in a debug toggle) and recovers via keyframe | emulator-tester | M | T4.5 |
 
 ## M5 — Audio
@@ -67,7 +68,7 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | id | task | agent | tier | deps |
 |---|---|---|---|---|
 | T5.1 | mac `PCMConverter` (Float32 planar → S16LE interleaved, clipping), SCK audio stream → 5 ms packets | mac-engineer | M | CP-B |
-| T5.2 | tv `AudioTrackSink` (PERFORMANCE_MODE_LOW_LATENCY) fed by `AudioJitterBuffer` | tv-engineer | **L** | CP-B |
+| T5.2 | tv `AudioTrackSink` (PERFORMANCE_MODE_LOW_LATENCY) fed by `AudioJitterBuffer` (document and enforce its thread ownership) | tv-engineer | **L** | CP-B |
 | **CP-C** | **Emulator:** music plays on the TV; audio lag is measured with a click-track test page, and the Mac and TV stay in sync ±80 ms | emulator-tester | S | T5.1, T5.2 |
 
 ## M6 — UX (Apple style)
