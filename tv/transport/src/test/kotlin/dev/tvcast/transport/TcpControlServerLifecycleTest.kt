@@ -9,6 +9,7 @@ import dev.tvcast.domain.TokenGenerator
 import dev.tvcast.protocol.ControlMessage
 import dev.tvcast.transport.support.InMemoryTrustStore
 import dev.tvcast.transport.support.RecordingMediaPipeline
+import dev.tvcast.transport.support.ScriptedChannel
 import dev.tvcast.transport.support.ServerFixture
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
@@ -90,6 +91,41 @@ class TcpControlServerLifecycleTest {
         } finally {
             second.close()
         }
+    }
+
+    @Test
+    fun `closing the server hangs up on the active sender before it returns`() {
+        val fixture = ServerFixture(trustStore = InMemoryTrustStore("mac-a" to "token-a"))
+        val sender = ScriptedChannel()
+        fixture.server.attach(sender)
+        sender.deliver(ControlMessage.Hello(1, "mac-a", "MacBook A", "token-a"))
+        fixture.awaitState<SessionState.Connected>()
+
+        fixture.close()
+
+        assertThat(sender.closed).isTrue()
+        assertThat(fixture.server.state.value).isEqualTo(SessionState.Advertising)
+    }
+
+    @Test
+    fun `a sender handed over after close is refused and hung up on`() {
+        val fixture = ServerFixture()
+        fixture.close()
+        val late = ScriptedChannel()
+
+        assertThat(fixture.server.attach(late)).isFalse()
+        assertThat(late.closed).isTrue()
+    }
+
+    @Test
+    fun `a sender still waiting in the queue when the server closes is hung up on`() {
+        val server = unstartedServer()
+        val waiting = ScriptedChannel()
+        assertThat(server.attach(waiting)).isTrue()
+
+        server.close()
+
+        assertThat(waiting.closed).isTrue()
     }
 
     @Test

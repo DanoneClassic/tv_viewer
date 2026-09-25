@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.net.Socket
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 
 /** ControlConnection on a real loopback socket pair; timeouts are safety nets only. */
 class ControlConnectionTest {
@@ -152,6 +153,32 @@ class ControlConnectionTest {
         eventually { local.isClosed }
         assertThat(peer.getInputStream().readUntilEofOrReset().size)
             .isLessThan(STUCK_FRAMES * ControlFrameCodec.encode(BIG).size)
+    }
+
+    @Test
+    fun `abort closes at once even with frames still queued`() {
+        val (local, _) = pair()
+        val connection = ControlConnection(local, outboundCapacity = STUCK_FRAMES, closeTimeout = 1.minutes)
+        repeat(STUCK_FRAMES) { connection.send(BIG) }
+
+        connection.abort()
+
+        assertThat(local.isClosed).isTrue()
+    }
+
+    @Test
+    fun `close stops reading at once while queued frames are still being written`() = blocking {
+        val (local, peer) = pair()
+        val connection = ControlConnection(local, outboundCapacity = STUCK_FRAMES, closeTimeout = 1.minutes)
+        val reader = async { connection.incoming().toList() }
+        repeat(STUCK_FRAMES) { connection.send(BIG) }
+        peer.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Ping(1)))
+
+        connection.close()
+
+        reader.await()
+        assertThat(local.isClosed).describedAs("still flushing to the peer").isFalse()
+        connection.abort()
     }
 
     private companion object {
