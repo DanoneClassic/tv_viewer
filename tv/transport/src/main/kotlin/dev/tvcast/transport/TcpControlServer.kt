@@ -119,10 +119,11 @@ class TcpControlServer(
         if (result is ControlDecodeResult.Ok) apply(result.message.toSessionEvent())
     }
 
+    /** Observers see the new state only once its effects ran (e.g. media is open when it says streaming). */
     private suspend fun apply(event: SessionEvent, newcomer: ControlConnection? = null) {
         val transition = session.transition(mutableState.value, event, clock.nowMs())
-        mutableState.value = transition.state
         transition.effects.forEach { execute(it, newcomer) }
+        mutableState.value = transition.state
     }
 
     private suspend fun execute(effect: Effect, newcomer: ControlConnection?) {
@@ -132,12 +133,18 @@ class TcpControlServer(
     }
 
     /** The effects that are not (only) a frame to the sender. */
-    private fun runLocally(effect: Effect) {
+    private suspend fun runLocally(effect: Effect) {
         when (effect) {
             is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
+            is Effect.StartMedia -> sendToCurrent(ControlMessage.StreamStarted(mediaPort = media.start(effect.config)))
+            Effect.StopMedia -> media.stop()
             Effect.CloseConnection -> dropCurrent()
             else -> Unit
         }
+    }
+
+    private suspend fun sendToCurrent(message: ControlMessage) {
+        current?.let { sendQuietly(it, message) }
     }
 
     private fun dropCurrent() {
