@@ -11,7 +11,6 @@ import dev.tvcast.protocol.ControlMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -19,10 +18,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import kotlin.concurrent.thread
 
 /**
  * Accepts control connections (docs/protocol.md §2) and drives one [ReceiverSession] with them.
@@ -57,13 +56,14 @@ class TcpControlServer(
     private var current: ControlConnection? = null
 
     private var listener: ServerSocket? = null
-    private var acceptor: Job? = null
+    private var acceptor: Thread? = null
 
     /** Starts listening on [port] (0 = ephemeral) and returns the bound port. */
     fun start(port: Int = 0, address: InetAddress? = null): Int {
         val socket = ServerSocket(port, BACKLOG, address)
         listener = socket
-        acceptor = scope.launch { acceptLoop(socket) }
+        // accept() blocks its thread for the server's whole life, so it gets its own thread.
+        acceptor = thread(name = "tvcast-control-accept", isDaemon = true) { acceptLoop(socket) }
         scope.launch { for (input in inputs) handle(input) }
         scope.launch { ticker.ticks().collect { inputs.trySend(Input.Tick) } }
         return socket.localPort
@@ -81,7 +81,7 @@ class TcpControlServer(
         inputs.close()
         listener?.close()
         scope.cancel()
-        runBlocking { acceptor?.join() }
+        acceptor?.join()
     }
 
     private fun acceptLoop(listener: ServerSocket) {
