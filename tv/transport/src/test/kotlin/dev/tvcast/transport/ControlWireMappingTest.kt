@@ -1,0 +1,182 @@
+package dev.tvcast.transport
+
+import dev.tvcast.domain.AudioConfig
+import dev.tvcast.domain.ByeReason
+import dev.tvcast.domain.Effect
+import dev.tvcast.domain.HelloStatus
+import dev.tvcast.domain.Nonce
+import dev.tvcast.domain.SessionEvent
+import dev.tvcast.domain.StreamConfig
+import dev.tvcast.domain.VideoConfig
+import dev.tvcast.protocol.ControlMessage
+import kotlinx.serialization.json.JsonObject
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Named
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+
+/** The transport only translates between wire messages (docs/protocol.md §2.2) and the session's events/effects. */
+class ControlWireMappingTest {
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("messagesToEvents")
+    fun `a received control message becomes the matching session event`(message: ControlMessage, event: SessionEvent) {
+        assertThat(message.toSessionEvent()).isEqualTo(event)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("effectsToMessages")
+    fun `a session effect that talks to the sender becomes the matching wire message`(
+        effect: Effect,
+        message: ControlMessage?,
+    ) {
+        assertThat(effect.toWireMessage(PROFILE)).isEqualTo(message)
+    }
+
+    @Test
+    fun `HELLO_ACK carries protocol version 1 and the receiver profile`() {
+        val ack = Effect.SendHelloAck(HelloStatus.OK).toWireMessage(PROFILE) as ControlMessage.HelloAck
+
+        assertThat(ack.protocolVersion).isEqualTo(1)
+        assertThat(ack.deviceId).isEqualTo("tv-1")
+        assertThat(ack.deviceName).isEqualTo("Living Room")
+        assertThat(ack.display).isEqualTo(ControlMessage.Display(1920, 1080, 60))
+        assertThat(ack.videoCodecs).containsExactly("h264")
+        assertThat(ack.audioCodecs).containsExactly("pcm")
+    }
+
+    companion object {
+        private val PROFILE = ReceiverProfile(
+            deviceId = "tv-1",
+            deviceName = "Living Room",
+            display = ControlMessage.Display(1920, 1080, 60),
+            videoCodecs = listOf("h264"),
+            audioCodecs = listOf("pcm"),
+        )
+
+        private fun ack(status: String, nonce: String? = null) = ControlMessage.HelloAck(
+            protocolVersion = 1,
+            deviceId = "tv-1",
+            deviceName = "Living Room",
+            status = status,
+            nonce = nonce,
+            display = ControlMessage.Display(1920, 1080, 60),
+            videoCodecs = listOf("h264"),
+            audioCodecs = listOf("pcm"),
+        )
+
+        private fun case(name: String, a: Any?, b: Any?): Arguments = Arguments.of(Named.of(name, a), b)
+
+        private val video = ControlMessage.VideoConfig("h264", 1920, 1080, 60, 12_000_000)
+
+        @JvmStatic
+        fun messagesToEvents(): List<Arguments> = listOf(
+            case(
+                "HELLO with token",
+                ControlMessage.Hello(1, "mac-1", "MacBook", "tok"),
+                SessionEvent.HelloReceived(1, "mac-1", "MacBook", "tok"),
+            ),
+            case(
+                "HELLO without token",
+                ControlMessage.Hello(2, "mac-2", "iMac", null),
+                SessionEvent.HelloReceived(2, "mac-2", "iMac", null),
+            ),
+            case("PAIR_CONFIRM", ControlMessage.PairConfirm("cHJvb2Y="), SessionEvent.PairConfirmReceived("cHJvb2Y=")),
+            case(
+                "STREAM_START with audio",
+                ControlMessage.StreamStart(video, ControlMessage.AudioConfig("pcm", 48_000, 2)),
+                SessionEvent.StreamStartReceived(
+                    StreamConfig(VideoConfig("h264", 1920, 1080, 60, 12_000_000), AudioConfig("pcm", 48_000, 2)),
+                ),
+            ),
+            case(
+                "STREAM_START without audio",
+                ControlMessage.StreamStart(ControlMessage.VideoConfig("h264", 1280, 720, 30, 4_000_000), null),
+                SessionEvent.StreamStartReceived(StreamConfig(VideoConfig("h264", 1280, 720, 30, 4_000_000), null)),
+            ),
+            case("STREAM_STOP", ControlMessage.StreamStop(), SessionEvent.StreamStopReceived),
+            case("PING", ControlMessage.Ping(4_000), SessionEvent.PingReceived(4_000)),
+            case("BYE user", ControlMessage.Bye("user"), SessionEvent.ByeReceived(ByeReason.USER)),
+            case("BYE protocol_error", ControlMessage.Bye("protocol_error"), SessionEvent.ByeReceived(ByeReason.PROTOCOL_ERROR)),
+            case("BYE timeout", ControlMessage.Bye("timeout"), SessionEvent.ByeReceived(ByeReason.TIMEOUT)),
+            case(
+                "BYE version_mismatch",
+                ControlMessage.Bye("version_mismatch"),
+                SessionEvent.ByeReceived(ByeReason.VERSION_MISMATCH),
+            ),
+            case(
+                "BYE pairing_failed",
+                ControlMessage.Bye("pairing_failed"),
+                SessionEvent.ByeReceived(ByeReason.PAIRING_FAILED),
+            ),
+            case("BYE busy", ControlMessage.Bye("busy"), SessionEvent.ByeReceived(ByeReason.BUSY)),
+            case(
+                "BYE with an unknown reason still ends the session",
+                ControlMessage.Bye("gone fishing"),
+                SessionEvent.ByeReceived(ByeReason.PROTOCOL_ERROR),
+            ),
+            case("PONG proves liveness", ControlMessage.Pong(1), SessionEvent.FrameReceived),
+            case("KEYFRAME_REQUEST", ControlMessage.KeyframeRequest(), SessionEvent.FrameReceived),
+            case("RECEIVER_REPORT", ControlMessage.ReceiverReport(1, 0, 0, 2, 3), SessionEvent.FrameReceived),
+            case(
+                "STREAM_RECONFIGURE",
+                ControlMessage.StreamReconfigure("h264", 1280, 720, 30, 4_000_000),
+                SessionEvent.FrameReceived,
+            ),
+            case("STREAM_STARTED", ControlMessage.StreamStarted(5_000), SessionEvent.FrameReceived),
+            case("HELLO_ACK", ack("ok"), SessionEvent.FrameReceived),
+            case("PAIR_RESULT", ControlMessage.PairResult(true, "t", 3), SessionEvent.FrameReceived),
+            case("unknown type", ControlMessage.Unknown(0x55, JsonObject(emptyMap())), SessionEvent.FrameReceived),
+        )
+
+        @JvmStatic
+        fun effectsToMessages(): List<Arguments> = listOf(
+            case("HELLO_ACK ok", Effect.SendHelloAck(HelloStatus.OK), ack("ok")),
+            case(
+                "HELLO_ACK pairing_required with nonce",
+                Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, Nonce("AAECAwQFBgcICQoLDA0ODw==")),
+                ack("pairing_required", "AAECAwQFBgcICQoLDA0ODw=="),
+            ),
+            case(
+                "HELLO_ACK version_mismatch",
+                Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH),
+                ack("version_mismatch"),
+            ),
+            case(
+                "PAIR_RESULT ok",
+                Effect.SendPairResult(ok = true, pairingToken = "dG9rZW4=", attemptsLeft = 3),
+                ControlMessage.PairResult(ok = true, pairingToken = "dG9rZW4=", attemptsLeft = 3),
+            ),
+            case(
+                "PAIR_RESULT wrong PIN",
+                Effect.SendPairResult(ok = false, pairingToken = null, attemptsLeft = 2),
+                ControlMessage.PairResult(ok = false, pairingToken = null, attemptsLeft = 2),
+            ),
+            case("BYE user", Effect.SendBye(ByeReason.USER), ControlMessage.Bye("user")),
+            case("BYE protocol_error", Effect.SendBye(ByeReason.PROTOCOL_ERROR), ControlMessage.Bye("protocol_error")),
+            case("BYE timeout", Effect.SendBye(ByeReason.TIMEOUT), ControlMessage.Bye("timeout")),
+            case(
+                "BYE version_mismatch",
+                Effect.SendBye(ByeReason.VERSION_MISMATCH),
+                ControlMessage.Bye("version_mismatch"),
+            ),
+            case("BYE pairing_failed", Effect.SendBye(ByeReason.PAIRING_FAILED), ControlMessage.Bye("pairing_failed")),
+            case("BYE busy", Effect.SendBye(ByeReason.BUSY), ControlMessage.Bye("busy")),
+            case("second client gets BYE busy", Effect.RejectSecondClient, ControlMessage.Bye("busy")),
+            case("PING", Effect.SendPing(t = 1_000), ControlMessage.Ping(1_000)),
+            case("PONG", Effect.SendPong(t = 12_345), ControlMessage.Pong(12_345)),
+            case("show PIN is local", Effect.ShowPin("0420", "MacBook"), null),
+            case("hide PIN is local", Effect.HidePin, null),
+            case("store trust is local", Effect.StoreTrust("mac-1", "tok"), null),
+            case(
+                "start media is answered by the media adapter",
+                Effect.StartMedia(StreamConfig(VideoConfig("h264", 1, 1, 1, 1), null)),
+                null,
+            ),
+            case("stop media is local", Effect.StopMedia, null),
+            case("close is not a message", Effect.CloseConnection, null),
+        )
+    }
+}
