@@ -31,10 +31,10 @@ import kotlin.concurrent.thread
  * It only translates: socket events and frames become [SessionEvent]s, returned [Effect]s become
  * frames, closes and adapter calls.
  *
- * Every input (accepted socket, decoded frame, end of stream, tick) goes through one channel and
- * is handled by one coroutine, so the session sees events strictly one at a time. Handling is
- * plain blocking code on [io]: control frames are small, and a slow write only delays the
- * control loop, never the media path.
+ * Every input (accepted socket, decoded frame, end of stream, tick) is handled by one coroutine,
+ * so the session sees events strictly one at a time. That loop never waits on a peer: sends only
+ * queue frames on the connection (a peer that stops reading is hung up on), and readers that get
+ * ahead are held back by the bounded input queue.
  */
 class TcpControlServer(
     private val session: ReceiverSession,
@@ -61,7 +61,7 @@ class TcpControlServer(
     /** Conflated and served before [inputs], so timeouts fire on time however busy the peers are. */
     private val ticks = Channel<Unit>(Channel.CONFLATED)
 
-    /** The sender whose session is active; only the input loop touches it. */
+    /** The sender whose session is active; only the input loop (or close(), after joining it) touches it. */
     private var current: ControlChannel? = null
 
     @Volatile
