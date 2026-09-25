@@ -37,6 +37,9 @@ class AudioJitterBuffer<T>(
     /** Queues a fresh packet from the network. */
     fun push(packet: T) {
         queue.addLast(packet)
+        if (!isPlaying && depthMs >= targetDepthMs) {
+            isPlaying = true
+        }
     }
 
     /** Pulls the next packet for playback, or `null` for silence. */
