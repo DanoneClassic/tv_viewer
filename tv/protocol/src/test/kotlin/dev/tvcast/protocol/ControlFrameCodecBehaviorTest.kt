@@ -95,6 +95,25 @@ class ControlFrameCodecBehaviorTest {
     }
 
     @Test
+    fun `PING with an unrecognised extra field still decodes because unknown JSON keys are ignored`() {
+        val payloadJson = "{\"t\":42,\"unexpectedField\":\"ignored\"}".toByteArray(Charsets.UTF_8)
+        val length = 1 + payloadJson.size
+        val frame = ByteArray(ControlFrameCodec.FRAME_HEADER_SIZE + payloadJson.size)
+        frame[0] = (length ushr 24).toByte()
+        frame[1] = (length ushr 16).toByte()
+        frame[2] = (length ushr 8).toByte()
+        frame[3] = length.toByte()
+        frame[4] = ControlMessage.TYPE_PING.toByte()
+        payloadJson.copyInto(frame, ControlFrameCodec.FRAME_HEADER_SIZE)
+
+        val results = ControlFrameDecoder().feed(frame)
+
+        assertThat(results).hasSize(1)
+        val message = (results[0] as ControlDecodeResult.Ok).message as ControlMessage.Ping
+        assertThat(message.t).isEqualTo(42L)
+    }
+
+    @Test
     fun `unknown message type round trips its raw fields through encode`() {
         val unknown = ControlMessage.Unknown(
             code = 0x99,
