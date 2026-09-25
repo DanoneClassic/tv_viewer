@@ -5,18 +5,18 @@ import dev.tvcast.protocol.ControlFrameCodec
 import dev.tvcast.protocol.ControlFrameDecoder
 import dev.tvcast.protocol.ControlMessage
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.Socket
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -24,7 +24,7 @@ import kotlin.time.Duration.Companion.seconds
  * One control-channel TCP connection (docs/protocol.md §2.1). It frames outgoing messages,
  * turns the incoming byte stream into decoded frames, and knows nothing about the session.
  *
- * Nothing here blocks its caller on the peer: frames are queued for a writer coroutine of their
+ * Nothing here blocks its caller on the peer: frames are queued for a writer thread of their
  * own, at most [outboundCapacity] of them. A peer that stops reading fills that queue and is then
  * hung up on, instead of stalling whoever sends to it.
  */
@@ -35,27 +35,30 @@ class ControlConnection(
     outboundCapacity: Int = DEFAULT_OUTBOUND_CAPACITY,
     private val closeTimeout: Duration = DEFAULT_CLOSE_TIMEOUT,
 ) : ControlChannel {
-    private val scope = CoroutineScope(SupervisorJob() + io)
-    private val outbound = Channel<ByteArray>(outboundCapacity)
+    /** One extra slot so the end-of-stream marker always fits behind a full queue. */
+    private val outbound = ArrayBlockingQueue<ByteArray>(outboundCapacity + 1)
+
+    @Volatile
+    private var closing = false
 
     init {
         // §2: control frames are tiny and latency-sensitive; Nagle would hold them back.
         socket.tcpNoDelay = true
-        scope.launch { writeQueued() }
+        thread(name = "tvcast-control-writer", isDaemon = true) { writeQueued() }
     }
 
     /**
      * Every frame the peer sends, decoded, including decode errors. Completes when the peer
      * closes, the connection breaks, or [close] is called. Single use: collect it once.
      *
-     * The socket is read with plain blocking reads on [io]. A slow collector suspends the
-     * reader once the flow's small buffer is full, so the socket is no longer read and TCP flow
-     * control holds the peer back. Blocking reads ignore coroutine cancellation, so a collector
-     * that stops early closes the connection: that is what ends the read.
+     * The socket is read with plain blocking reads on [io]. A slow collector blocks the reader
+     * once the flow's small buffer is full, so the socket is no longer read and TCP flow control
+     * holds the peer back. Blocking reads ignore coroutine cancellation, so a collector that stops
+     * early closes the connection: that is what ends the read.
      */
     override fun incoming(): Flow<ControlDecodeResult> = channelFlow {
         launch(io) {
-            readFrames { send(it) }
+            readFrames { trySendBlocking(it).isSuccess }
             channel.close()
         }
         awaitClose { this@ControlConnection.close() }
@@ -66,7 +69,9 @@ class ControlConnection(
      * the peer has fallen [outboundCapacity] frames behind; in that case it is hung up on.
      */
     override fun send(message: ControlMessage): Boolean {
-        if (outbound.trySend(ControlFrameCodec.encode(message)).isSuccess) return true
+        if (closing) return false
+        // The last slot is kept free for the end-of-queue marker.
+        if (outbound.remainingCapacity() > 1 && outbound.offer(ControlFrameCodec.encode(message))) return true
         abort()
         return false
     }
@@ -76,31 +81,32 @@ class ControlConnection(
      * does not take them within [closeTimeout] is cut off anyway.
      */
     override fun close() {
-        outbound.close()
+        closing = true
+        outbound.offer(END_OF_QUEUE)
         try {
             socket.shutdownInput()
         } catch (e: IOException) {
             // Already closed: nothing left to stop.
         }
-        scope.launch {
-            delay(closeTimeout)
-            socket.close()
-        }
+        CompletableFuture.delayedExecutor(closeTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+            .execute { socket.close() }
     }
 
-    /** Closes at once, dropping anything still queued. */
+    /** Closes at once, dropping anything still queued; the marker releases a waiting writer. */
     override fun abort() {
-        outbound.close()
+        closing = true
+        outbound.offer(END_OF_QUEUE)
         socket.close()
     }
 
-    private suspend fun readFrames(deliver: suspend (ControlDecodeResult) -> Unit) {
+    /** Hands each decoded frame to [deliver] until the stream ends or [deliver] refuses one. */
+    private fun readFrames(deliver: (ControlDecodeResult) -> Boolean) {
         val decoder = ControlFrameDecoder()
         val buffer = ByteArray(readBufferSize)
         while (true) {
             val read = readInto(buffer)
             if (read == END_OF_STREAM) return
-            decoder.feed(buffer.copyOf(read)).forEach { deliver(it) }
+            for (frame in decoder.feed(buffer.copyOf(read))) if (!deliver(frame)) return
         }
     }
 
@@ -111,15 +117,18 @@ class ControlConnection(
         END_OF_STREAM
     }
 
-    private suspend fun writeQueued() {
+    private fun writeQueued() {
         try {
             val output = socket.getOutputStream()
-            for (frame in outbound) output.write(frame)
+            while (true) {
+                val frame = outbound.take()
+                if (frame === END_OF_QUEUE) break
+                output.write(frame)
+            }
         } catch (e: IOException) {
             // The peer is gone; the reader reports that as the end of the stream.
         } finally {
             socket.close()
-            scope.cancel()
         }
     }
 
@@ -131,5 +140,7 @@ class ControlConnection(
         const val DEFAULT_OUTBOUND_CAPACITY = 64
 
         val DEFAULT_CLOSE_TIMEOUT = 1.seconds
+
+        val END_OF_QUEUE = ByteArray(0)
     }
 }

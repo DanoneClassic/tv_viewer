@@ -202,9 +202,15 @@ class TcpControlServer(
      */
     private fun apply(event: SessionEvent, newcomer: ControlChannel? = null) {
         val transition = session.transition(mutableState.value, event, clock.nowMs())
-        val completed = transition.effects.all { execute(it, newcomer) }
+        val completed = executeAll(transition.effects, newcomer)
         mutableState.value = transition.state
         if (!completed) protocolError()
+    }
+
+    /** Stops at the first effect whose adapter failed; the rest belong to a session that is ending. */
+    private fun executeAll(effects: List<Effect>, newcomer: ControlChannel?): Boolean {
+        for (effect in effects) if (!execute(effect, newcomer)) return false
+        return true
     }
 
     /** False if an adapter failed; that must end the session, never the input loop. */
