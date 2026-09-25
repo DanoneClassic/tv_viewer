@@ -52,8 +52,18 @@ class AudioJitterBuffer<T>(
         }
     }
 
-    /** Pulls the next packet for playback, or `null` for silence. */
-    fun pull(): T? = queue.removeFirstOrNull()
+    /**
+     * Pulls the next packet for playback, or `null` for silence. An empty
+     * pull while playing is an underrun: playback stops and [targetDepthMs]
+     * must be reached again (via [push]) before it resumes.
+     */
+    fun pull(): T? {
+        val packet = queue.removeFirstOrNull()
+        if (packet == null) {
+            isPlaying = false
+        }
+        return packet
+    }
 
     companion object {
         const val TARGET_DEPTH_MS = 40
