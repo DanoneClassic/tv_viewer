@@ -148,12 +148,20 @@ PIT (`STRONGER`) at the tip of `feature/T2.5-tv-domain-followups`:
 - `:domain` **177 / 183 = 96.7 %** (threshold 85 %). The 6 undetected mutants are the ones already
   listed in the `:domain` rows above (`dispatch`'s last `when` branch, the `Nonce`/`Base64`
   null checks, `Nonce.getBase64`); none is in code T2.5 added.
-- `:transport` **204 / 271 = 75.3 %** (124 KILLED + 80 TIMED_OUT; 60 SURVIVED, 7 NO_COVERAGE),
-  threshold 70 %. The coroutine, thread-body, accept-loop, `ControlConnection` and
-  `JcaHmacSha256` rows of the T3.2 table still apply unchanged (line numbers in
-  `TcpControlServer.kt` moved by one to three). T2.5 moved every decision (decode errors,
-  unknown types, adapter failures) into `ReceiverSession`, which removed `received`,
-  `protocolError`, `sendToCurrent` and their rows. What is new or moved:
+- `:transport` mutation score fluctuates **74.9–75.3 %** across otherwise-identical runs
+  (threshold 70 %): the TIMED_OUT mutants below are true detections (PIT waits out its timeout
+  on a hung socket test), and which of them time out versus simply survive shifts by a mutant or
+  two run to run under load; KILLED + SURVIVED + NO_COVERAGE stay fixed. A representative run:
+  **204 / 271 = 75.3 %** (124 KILLED + 80 TIMED_OUT; 60 SURVIVED, 7 NO_COVERAGE). The coroutine,
+  thread-body, accept-loop, `ControlConnection` and `JcaHmacSha256` rows of the T3.2 table still
+  apply, with `TcpControlServer.kt` line numbers updated for T2.5's refactor: coroutine bodies
+  `:86-88` (`start$2`/`start$3`/`start$3$1`), `:106` (`close$1`), `:120-125` (`runLoop`), `:159`
+  (`attach$1`), `:177-180` (`accept$1`/`accept$1$1`); `:85` (accept thread body); `:59` (the
+  `inputs` undelivered-element handler); `:132` (`ServerSocket.accept` null check); `:137`
+  (`acceptLoop`, `if (!attach(...)) return`); `:253` (`dropCurrent`, `current?.close()`).
+  T2.5 moved every decision (decode errors, unknown types, adapter failures) into
+  `ReceiverSession`, which removed `received`, `protocolError`, `sendToCurrent` and their rows.
+  What is new or moved:
 
 | file:line | mutator | why equivalent |
 |---|---|---|
