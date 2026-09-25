@@ -60,6 +60,28 @@ class TcpControlServerAdapterFailureTest {
     }
 
     @Test
+    fun `a media receiver that fails to stop after the sender hung up does not stop the server`() {
+        val fixture = serve(
+            ServerFixture(
+                trustStore = InMemoryTrustStore("mac-a" to "token-a"),
+                media = RecordingMediaPipeline(failOnStop = true),
+            ),
+        )
+        fixture.connect().use { sender ->
+            sender.hello("mac-a", "token-a")
+            sender.receive()
+            sender.send(ControlMessage.StreamStart(ControlMessage.VideoConfig("h264", 1280, 720, 30, 4_000_000), null))
+            sender.receive()
+            fixture.awaitState<SessionState.Streaming>()
+
+            sender.hangUp()
+
+            fixture.awaitState<SessionState.Advertising>()
+        }
+        fixture.assertStillServes()
+    }
+
+    @Test
     fun `a trust store that fails to save ends pairing with BYE protocol_error`() {
         val fixture = serve(
             ServerFixture(trustStore = InMemoryTrustStore("mac-a" to "token-a", failOnPut = true)),

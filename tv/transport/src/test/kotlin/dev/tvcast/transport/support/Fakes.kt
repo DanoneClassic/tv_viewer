@@ -32,6 +32,7 @@ class InMemoryTrustStore(vararg paired: Pair<String, String>, private val failOn
 class RecordingMediaPipeline(
     private val port: Int = 50_000,
     private val failOnStart: Boolean = false,
+    private val failOnStop: Boolean = false,
 ) : MediaPipeline {
     val started = CopyOnWriteArrayList<StreamConfig>()
 
@@ -46,6 +47,7 @@ class RecordingMediaPipeline(
     }
 
     override fun stop() {
+        if (failOnStop) throw IllegalStateException("decoder stuck")
         stops++
     }
 }
