@@ -58,12 +58,12 @@ class TcpControlServer(
     @Volatile
     private var current: ControlConnection? = null
 
-    private lateinit var listener: ServerSocket
+    private var listener: ServerSocket? = null
 
     /** Starts listening on [port] (0 = ephemeral) and returns the bound port. */
     fun start(port: Int = 0, address: InetAddress? = null): Int {
-        listener = ServerSocket(port, BACKLOG, address)
-        scope.launch { acceptLoop() }
+        val listener = ServerSocket(port, BACKLOG, address).also { listener = it }
+        scope.launch { acceptLoop(listener) }
         scope.launch { for (input in inputs) handle(input) }
         scope.launch { ticker.ticks().collect { inputs.send(Input.Tick) } }
         return listener.localPort
@@ -71,11 +71,11 @@ class TcpControlServer(
 
     fun close() {
         scope.cancel()
-        listener.close()
+        listener?.close()
         current?.close()
     }
 
-    private suspend fun acceptLoop() {
+    private suspend fun acceptLoop(listener: ServerSocket) {
         while (true) {
             val socket = try {
                 listener.accept()
