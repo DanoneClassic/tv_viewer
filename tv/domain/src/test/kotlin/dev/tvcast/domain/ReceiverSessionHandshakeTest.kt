@@ -75,6 +75,20 @@ class ReceiverSessionHandshakeTest {
         assertThat(tv.effects.filterIsInstance<Effect.SendHelloAck>().single().identity).isEqualTo(other)
     }
 
+    @ParameterizedTest(name = "receiver v{0}, HELLO v{1} -> {2}")
+    @CsvSource("1, 1, OK", "1, 2, VERSION_MISMATCH", "2, 2, OK", "2, 1, VERSION_MISMATCH")
+    fun `a HELLO is compatible only when it speaks the version the receiver announces`(
+        receiverVersion: Int,
+        helloVersion: Int,
+        status: HelloStatus,
+    ) {
+        val tv = SessionHarness(identity = IDENTITY.copy(protocolVersion = receiverVersion)).toHandshaking(at = 0)
+
+        tv.hello(KNOWN_SENDER, KNOWN_TOKEN, version = helloVersion, at = 10)
+
+        assertThat(tv.effects.filterIsInstance<Effect.SendHelloAck>().single().status).isEqualTo(status)
+    }
+
     @Test
     fun `the PIN screen names the Mac that asked to pair`() {
         tv.hello(NEW_SENDER, null, name = "Данила MacBook Pro", at = 10)
