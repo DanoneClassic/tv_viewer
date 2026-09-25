@@ -1,13 +1,11 @@
 package dev.tvcast.transport
 
-import dev.tvcast.domain.ByeReason
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.TrustStore
 import dev.tvcast.protocol.ControlDecodeResult
-import dev.tvcast.protocol.ControlMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +37,6 @@ import kotlin.concurrent.thread
  */
 class TcpControlServer(
     private val session: ReceiverSession,
-    private val profile: ReceiverProfile,
     private val trustStore: TrustStore,
     private val media: MediaPipeline,
     private val clock: MonotonicClock = SystemMonotonicClock(),
@@ -167,7 +164,7 @@ class TcpControlServer(
     private fun handle(input: Input) {
         when (input) {
             is Input.Accepted -> accept(input.connection)
-            is Input.Received -> if (input.connection === current) received(input.result)
+            is Input.Received -> if (input.connection === current) apply(input.result.toSessionEvent())
             is Input.Ended -> if (input.connection === current) ended()
         }
     }
@@ -197,72 +194,60 @@ class TcpControlServer(
         apply(SessionEvent.Disconnected)
     }
 
-    private fun received(result: ControlDecodeResult) {
-        when (result) {
-            is ControlDecodeResult.Ok -> apply(result.message.toSessionEvent())
-            is ControlDecodeResult.Error -> protocolError()
-        }
-    }
-
     /**
-     * Ends the session with BYE protocol_error: docs/protocol.md §2.1 for a malformed frame, and
-     * the closest existing reason when one of our own adapters failed (the protocol has no
-     * "internal error"). The session has no event for either, so after closing it hears what it
-     * is: the sender is gone.
-     */
-    private fun protocolError() {
-        execute(Effect.SendBye(ByeReason.PROTOCOL_ERROR), newcomer = null)
-        execute(Effect.CloseConnection, newcomer = null)
-        apply(SessionEvent.Disconnected)
-    }
-
-    /**
-     * Observers see the new state only once its effects ran (e.g. media is open when it says
-     * streaming). If an adapter throws, the remaining effects are skipped and the session is ended.
+     * Runs [event] through the session and executes the effects it returns. An adapter that
+     * answers with an event (the media port, or a failure when it threw) ends that batch, and the
+     * session hears the answer next, as the domain's Transition contract says. Observers see the
+     * state once that chain has settled (e.g. media is open and announced when it says streaming).
      */
     private fun apply(event: SessionEvent, newcomer: ControlChannel? = null) {
-        val transition = session.transition(mutableState.value, event, clock.nowMs())
-        val completed = executeAll(transition.effects, newcomer)
-        mutableState.value = transition.state
-        if (!completed) protocolError()
+        var state = mutableState.value
+        var next: SessionEvent? = event
+        while (next != null) {
+            val transition = session.transition(state, next, clock.nowMs())
+            state = transition.state
+            next = executeUntilAnswered(transition.effects, newcomer)
+        }
+        mutableState.value = state
     }
 
-    /** Stops at the first effect whose adapter failed; the rest belong to a session that is ending. */
-    private fun executeAll(effects: List<Effect>, newcomer: ControlChannel?): Boolean {
-        for (effect in effects) if (!execute(effect, newcomer)) return false
-        return true
+    private fun executeUntilAnswered(effects: List<Effect>, newcomer: ControlChannel?): SessionEvent? {
+        for (effect in effects) execute(effect, newcomer)?.let { return it }
+        return null
     }
 
-    /** False if an adapter failed; that must end the session, never the input loop. */
-    private fun execute(effect: Effect, newcomer: ControlChannel?): Boolean {
+    private fun execute(effect: Effect, newcomer: ControlChannel?): SessionEvent? {
         val recipient = if (effect == Effect.RejectSecondClient) newcomer else current
-        effect.toWireMessage(profile)?.let { message -> recipient?.send(message) }
-        return try {
-            runLocally(effect)
-            true
-        } catch (e: Exception) {
-            false
-        }
+        effect.toWireMessage()?.let { message -> recipient?.send(message) }
+        return runLocally(effect)
     }
 
-    /** The effects that are not (only) a frame to the sender. */
-    private fun runLocally(effect: Effect) {
-        when (effect) {
-            is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
-            is Effect.StartMedia -> sendToCurrent(ControlMessage.StreamStarted(mediaPort = media.start(effect.config)))
-            Effect.StopMedia -> media.stop()
-            Effect.CloseConnection -> dropCurrent()
-            else -> Unit
-        }
+    /** The effects that are not (only) a frame to the sender; returns the adapter's answer, if any. */
+    private fun runLocally(effect: Effect): SessionEvent? = when (effect) {
+        is Effect.StoreTrust -> attempt(SessionEvent.TrustStoreFailed) { trustStore.put(effect.senderId, effect.pairingToken) }
+        is Effect.StartMedia -> answer(SessionEvent.MediaStartFailed) { SessionEvent.MediaStarted(media.start(effect.config)) }
+        Effect.StopMedia -> attempt(SessionEvent.MediaStopFailed) { media.stop() }
+        Effect.CloseConnection -> dropCurrent()
+        else -> null
     }
 
-    private fun sendToCurrent(message: ControlMessage) {
-        current?.send(message)
+    /** An adapter call with nothing to answer; if it throws, the session hears [failure]. */
+    private inline fun attempt(failure: SessionEvent, call: () -> Unit): SessionEvent? = answer(failure) {
+        call()
+        null
     }
 
-    private fun dropCurrent() {
+    /** A throwing adapter must end the session, never the input loop, so its exception becomes [failure]. */
+    private inline fun answer(failure: SessionEvent, call: () -> SessionEvent?): SessionEvent? = try {
+        call()
+    } catch (e: Exception) {
+        failure
+    }
+
+    private fun dropCurrent(): SessionEvent? {
         current?.close()
         current = null
+        return null
     }
 
     private sealed interface Input {
