@@ -85,6 +85,16 @@ class ReceiverSessionSteps {
         tv.on(SessionEvent.PingReceived(t))
     }
 
+    @When("an unknown message type is received at time {long} ms")
+    fun unknownMessageAt(at: Long) {
+        tv.on(SessionEvent.UnknownMessageReceived, at = at)
+    }
+
+    @When("STREAM_RECONFIGURE with new video settings is received")
+    fun streamReconfigureReceived() {
+        tv.on(SessionEvent.StreamReconfigureReceived(SessionHarness.RECONFIGURED_VIDEO))
+    }
+
     @When("PING with t {long} is received at time {long} ms")
     fun pingReceivedAtTime(t: Long, at: Long) {
         tv.on(SessionEvent.PingReceived(t), at = at)
@@ -154,6 +164,23 @@ class ReceiverSessionSteps {
         assertThat(tv.pinOnScreen).isNull()
     }
 
+    @Then("no effect is produced")
+    fun noEffectProduced() {
+        assertThat(tv.effects).isEmpty()
+    }
+
+    @Then("the streamed video settings are updated")
+    fun streamedVideoUpdated() {
+        val streaming = tv.state as SessionState.Streaming
+        assertThat(streaming.config.video).isEqualTo(SessionHarness.RECONFIGURED_VIDEO)
+    }
+
+    @Then("the streamed audio settings are unchanged")
+    fun streamedAudioUnchanged() {
+        val streaming = tv.state as SessionState.Streaming
+        assertThat(streaming.config.audio).isEqualTo(SessionHarness.CONFIG.audio)
+    }
+
     private companion object {
         val events: Map<String, (SessionHarness) -> Unit> = mapOf(
             "a client connects" to { it.connect() },
@@ -165,6 +192,8 @@ class ReceiverSessionSteps {
             "STREAM_STOP is received" to { it.on(SessionEvent.StreamStopReceived) },
             "BYE with reason user is received" to { it.bye(ByeReason.USER) },
             "the sender disconnects" to { it.on(SessionEvent.Disconnected) },
+            "a malformed frame is received" to { it.on(SessionEvent.ProtocolErrorReceived) },
+            "an unknown message type is received" to { it.on(SessionEvent.UnknownMessageReceived) },
         )
 
         val effects: Map<String, (SessionHarness) -> Unit> = mapOf(
@@ -220,6 +249,26 @@ class ReceiverSessionSteps {
                 assertThat(tv.effects).contains(
                     Effect.SendBye(ByeReason.TIMEOUT),
                     Effect.CloseConnection,
+                )
+            },
+            "BYE with reason protocol_error is sent" to { tv ->
+                assertThat(tv.effects).contains(
+                    Effect.SendBye(ByeReason.PROTOCOL_ERROR),
+                    Effect.CloseConnection,
+                )
+            },
+            "BYE with reason protocol_error is sent, PIN is hidden" to { tv ->
+                assertThat(tv.effects).contains(
+                    Effect.SendBye(ByeReason.PROTOCOL_ERROR),
+                    Effect.CloseConnection,
+                    Effect.HidePin,
+                )
+            },
+            "BYE with reason protocol_error is sent, media stopped" to { tv ->
+                assertThat(tv.effects).contains(
+                    Effect.SendBye(ByeReason.PROTOCOL_ERROR),
+                    Effect.CloseConnection,
+                    Effect.StopMedia,
                 )
             },
         )

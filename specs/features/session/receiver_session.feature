@@ -31,6 +31,22 @@ Feature: Receiver session state machine
       | state       | event                                                  | nextState   | effect                                        |
       | handshaking | HELLO with a mismatched protocol version is received   | advertising | HELLO_ACK version_mismatch and BYE are sent   |
 
+  Rule: a malformed frame (docs/protocol.md §2.1: oversize length, invalid JSON, missing required fields) is a protocol error in any active state
+
+  @protocol-2.1
+  Scenario Outline: a malformed frame ends the session with BYE protocol_error, undoing whatever that state started
+    Given the receiver session is in state <state>
+    When a malformed frame is received occurs
+    Then the session moves to state advertising
+    And the effect is <effect>
+
+    Examples: framing errors close the session from the handshake through streaming
+      | state       | effect                                                |
+      | handshaking | BYE with reason protocol_error is sent                |
+      | showingPin  | BYE with reason protocol_error is sent, PIN is hidden |
+      | connected   | BYE with reason protocol_error is sent                |
+      | streaming   | BYE with reason protocol_error is sent, media stopped |
+
   Rule: pairing allows exactly 3 attempts per nonce; the 3rd wrong proof fails pairing and returns to advertising
 
   @protocol-2.4
@@ -118,6 +134,39 @@ Feature: Receiver session state machine
     When STREAM_STOP is received
     Then the session moves to state connected
     And the effect is media is stopped
+
+  Rule: an unknown message type (docs/protocol.md §2.2) is a protocol error during the handshake but otherwise ignored
+
+  @protocol-2.2
+  Scenario Outline: an unknown message type before pairing completes ends the session with BYE protocol_error
+    Given the receiver session is in state <state>
+    When an unknown message type is received occurs
+    Then the session moves to state advertising
+    And the effect is <effect>
+
+    Examples: unknown types are not forward-compatible before HELLO/PAIR_CONFIRM finish
+      | state       | effect                                                |
+      | handshaking | BYE with reason protocol_error is sent                |
+      | showingPin  | BYE with reason protocol_error is sent, PIN is hidden |
+
+  @protocol-2.2
+  Scenario: an unknown message type once connected counts as heartbeat activity but has no other effect
+    Given the receiver session is in state streaming with the last received frame at time 0 ms
+    When an unknown message type is received at time 2500 ms
+    Then the session state is streaming
+    And no effect is produced
+    When the current time reaches 5500 ms with no frame received
+    Then the session state is streaming
+
+  Rule: STREAM_RECONFIGURE while streaming changes the video settings in place, without leaving streaming
+
+  @protocol-2.2
+  Scenario: STREAM_RECONFIGURE while streaming updates the video settings and keeps the same audio
+    Given the receiver session is in state streaming
+    When STREAM_RECONFIGURE with new video settings is received
+    Then the session state is streaming
+    And the streamed video settings are updated
+    And the streamed audio settings are unchanged
 
   Rule: no frame of any type for 3 s while connected is treated as the peer being gone (docs/protocol.md §2.3 "Keepalive")
 

@@ -218,6 +218,9 @@ class SessionHarness(
             audio = AudioConfig(codec = "pcm", sampleRate = 48_000, channels = 2),
         )
 
+        /** A STREAM_RECONFIGURE payload distinct from [CONFIG]'s video, to prove it is applied. */
+        val RECONFIGURED_VIDEO = VideoConfig(codec = "h264", width = 1280, height = 720, fps = 30, bitrate = 6_000_000)
+
         fun nameOf(state: SessionState): String = when (state) {
             SessionState.Advertising -> "advertising"
             is SessionState.Handshaking -> "handshaking"
