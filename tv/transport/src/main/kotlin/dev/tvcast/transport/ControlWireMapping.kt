@@ -9,15 +9,6 @@ import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.ControlMessage
 
-/** What this receiver announces about itself in every HELLO_ACK (docs/protocol.md §2.2). */
-data class ReceiverProfile(
-    val deviceId: String,
-    val deviceName: String,
-    val display: ControlMessage.Display,
-    val videoCodecs: List<String>,
-    val audioCodecs: List<String>,
-)
-
 /** docs/protocol.md §2.2: this receiver speaks wire protocol v1. */
 private const val PROTOCOL_VERSION = 1
 

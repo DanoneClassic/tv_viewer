@@ -5,7 +5,6 @@ import dev.tvcast.domain.Effect
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
-import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.TrustStore
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlMessage
@@ -22,14 +21,6 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
-
-/** The UDP media side as the control server sees it; the real receiver lands with M4. */
-interface MediaPipeline {
-    /** Opens the media receiver for [config] and returns the UDP port announced in STREAM_STARTED. */
-    fun start(config: StreamConfig): Int
-
-    fun stop()
-}
 
 /**
  * Accepts control connections (docs/protocol.md §2) and drives one [ReceiverSession] with them.
@@ -62,11 +53,12 @@ class TcpControlServer(
 
     /** Starts listening on [port] (0 = ephemeral) and returns the bound port. */
     fun start(port: Int = 0, address: InetAddress? = null): Int {
-        val listener = ServerSocket(port, BACKLOG, address).also { listener = it }
-        scope.launch { acceptLoop(listener) }
+        val socket = ServerSocket(port, BACKLOG, address)
+        listener = socket
+        scope.launch { acceptLoop(socket) }
         scope.launch { for (input in inputs) handle(input) }
         scope.launch { ticker.ticks().collect { inputs.send(Input.Tick) } }
-        return listener.localPort
+        return socket.localPort
     }
 
     fun close() {
