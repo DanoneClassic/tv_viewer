@@ -77,6 +77,9 @@ sealed class SessionEvent(
     /** PING{t} from the sender; answered with PONG echoing [t]. */
     data class PingReceived(val t: Long) : SessionEvent()
 
+    /** The sender sent a frame the protocol forbids (docs/protocol.md §2.1: oversize, not JSON, missing fields). */
+    data object ProtocolErrorReceived : SessionEvent()
+
     /** Any other control frame (PONG, RECEIVER_REPORT echo, …); it only proves the peer is alive. */
     data object FrameReceived : SessionEvent()
 

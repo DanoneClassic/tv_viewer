@@ -6,6 +6,7 @@ import dev.tvcast.domain.SessionEvent.Disconnected
 import dev.tvcast.domain.SessionEvent.HelloReceived
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
 import dev.tvcast.domain.SessionEvent.PingReceived
+import dev.tvcast.domain.SessionEvent.ProtocolErrorReceived
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
 import dev.tvcast.domain.SessionEvent.StreamStopReceived
@@ -172,8 +173,15 @@ class ReceiverSession(
         Disconnected -> Transition(Advertising, state.teardown)
         SecondClientConnected -> Transition(state, listOf(Effect.RejectSecondClient))
         is PingReceived -> Transition(state, listOf(Effect.SendPong(t = event.t)))
+        ProtocolErrorReceived -> protocolError(state)
         else -> Transition(state)
     }
+
+    /** docs/protocol.md §2.1: undo what the state started, tell the sender BYE protocol_error, close. */
+    private fun protocolError(state: SessionState) = Transition(
+        Advertising,
+        state.teardown + Effect.SendBye(ByeReason.PROTOCOL_ERROR) + Effect.CloseConnection,
+    )
 
     private companion object {
         /** docs/protocol.md §2.4: 3 attempts per nonce. */
