@@ -15,3 +15,19 @@ fun loopbackPair(): Pair<Socket, Socket> =
 
 /** Every byte until the peer closes (the socket's SO_TIMEOUT is the safety net). */
 fun InputStream.readUntilEof(): ByteArray = readAllBytes()
+
+/** Every byte until the peer closes or resets the connection. */
+fun InputStream.readUntilEofOrReset(): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val chunk = ByteArray(64 * 1024)
+    try {
+        while (true) {
+            val read = read(chunk)
+            if (read < 0) break
+            out.write(chunk, 0, read)
+        }
+    } catch (e: java.net.SocketException) {
+        return out.toByteArray()
+    }
+    return out.toByteArray()
+}

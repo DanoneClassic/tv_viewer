@@ -4,18 +4,23 @@ import dev.tvcast.protocol.ControlDecodeError
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlFrameCodec
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.transport.support.eventually
 import dev.tvcast.transport.support.loopbackPair
 import dev.tvcast.transport.support.readUntilEof
+import dev.tvcast.transport.support.readUntilEofOrReset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.net.Socket
+import kotlin.time.Duration.Companion.milliseconds
 
 /** ControlConnection on a real loopback socket pair; timeouts are safety nets only. */
 class ControlConnectionTest {
@@ -125,7 +130,37 @@ class ControlConnectionTest {
         assertThat(connection.send(ControlMessage.Ping(1))).isFalse()
     }
 
+    @Test
+    fun `a peer that never reads is hung up on once the outbound queue overflows`() {
+        val (local, _) = pair()
+        val connection = ControlConnection(local, outboundCapacity = 4)
+
+        val accepted = generateSequence { connection.send(BIG) }.takeWhile { it }.take(MAX_SENDS).count()
+
+        assertThat(accepted).isLessThan(MAX_SENDS)
+        eventually { local.isClosed }
+    }
+
+    @Test
+    fun `close gives up on a peer that never reads once the close timeout passes`() {
+        val (local, peer) = pair()
+        val connection = ControlConnection(local, outboundCapacity = STUCK_FRAMES, closeTimeout = 50.milliseconds)
+        repeat(STUCK_FRAMES) { assertThat(connection.send(BIG)).isTrue() }
+
+        connection.close()
+
+        eventually { local.isClosed }
+        assertThat(peer.getInputStream().readUntilEofOrReset().size)
+            .isLessThan(STUCK_FRAMES * ControlFrameCodec.encode(BIG).size)
+    }
+
     private companion object {
         const val SAFETY_MS = 5_000L
+        const val MAX_SENDS = 10_000
+
+        /** 400 × 60 KB is far more than loopback socket buffers hold, so the writer gets stuck. */
+        const val STUCK_FRAMES = 400
+
+        val BIG = ControlMessage.Unknown(0x55, JsonObject(mapOf("pad" to JsonPrimitive("x".repeat(60_000)))))
     }
 }
