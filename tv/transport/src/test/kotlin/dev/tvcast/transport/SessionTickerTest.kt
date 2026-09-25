@@ -1,5 +1,6 @@
 package dev.tvcast.transport
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.currentTime
@@ -26,6 +27,13 @@ class SessionTickerTest {
         SessionTicker(interval = 40.milliseconds).ticks().take(1).toList()
 
         assertThat(currentTime).isEqualTo(40L)
+    }
+
+    @Test
+    fun `ticks do not pile up while the collector is busy`() = runTest {
+        SessionTicker(interval = 250.milliseconds).ticks().take(3).collect { delay(1_000) }
+
+        assertThat(currentTime).isEqualTo(3 * (250L + 1_000L))
     }
 
     @Test
