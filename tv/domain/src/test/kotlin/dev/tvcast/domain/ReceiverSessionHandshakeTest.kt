@@ -1,6 +1,7 @@
 package dev.tvcast.domain
 
 import dev.tvcast.domain.support.SessionHarness
+import dev.tvcast.domain.support.SessionHarness.Companion.IDENTITY
 import dev.tvcast.domain.support.SessionHarness.Companion.KNOWN_SENDER
 import dev.tvcast.domain.support.SessionHarness.Companion.KNOWN_TOKEN
 import dev.tvcast.domain.support.SessionHarness.Companion.NEW_SENDER
@@ -38,7 +39,7 @@ class ReceiverSessionHandshakeTest {
             ),
         )
         assertThat(tv.effects).containsExactly(
-            Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, Nonce("AAECAwQFBgcICQoLDA0ODw==")),
+            Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, IDENTITY, Nonce("AAECAwQFBgcICQoLDA0ODw==")),
             Effect.ShowPin("0420", senderName = "Test Mac"),
         )
     }
@@ -50,10 +51,28 @@ class ReceiverSessionHandshakeTest {
 
         assertThat(tv.state).isEqualTo(SessionState.Advertising)
         assertThat(tv.effects).containsExactly(
-            Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH),
+            Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH, IDENTITY),
             Effect.SendBye(ByeReason.VERSION_MISMATCH),
             Effect.CloseConnection,
         )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "$KNOWN_SENDER, $KNOWN_TOKEN, 1",
+            "$NEW_SENDER,   null,         1",
+            "$KNOWN_SENDER, $KNOWN_TOKEN, 2",
+        ],
+    )
+    fun `every HELLO_ACK announces who this receiver is`(senderId: String, token: String?, version: Int) {
+        val other = IDENTITY.copy(deviceId = "tv-bedroom", deviceName = "Bedroom", videoCodecs = listOf("h264", "hevc"))
+        val tv = SessionHarness(identity = other).toHandshaking(at = 0)
+
+        tv.hello(senderId, token, version = version, at = 10)
+
+        assertThat(tv.effects.filterIsInstance<Effect.SendHelloAck>().single().identity).isEqualTo(other)
     }
 
     @Test
@@ -76,7 +95,7 @@ class ReceiverSessionHandshakeTest {
         tv.hello(KNOWN_SENDER, KNOWN_TOKEN, at = 10)
 
         assertThat(tv.state).isEqualTo(SessionState.Connected(KNOWN_SENDER, lastFrameAt = 10, lastPingSentAt = 10))
-        assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK))
+        assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK, IDENTITY))
     }
 
     @Test

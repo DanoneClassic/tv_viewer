@@ -173,7 +173,7 @@ class ReceiverSessionSteps {
                 assertThat(tv.effects).isEmpty()
             },
             "HELLO_ACK status ok is sent" to { tv ->
-                assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK))
+                assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK, SessionHarness.IDENTITY))
             },
             "STREAM_STARTED is sent" to { tv ->
                 // The media adapter opens the UDP port and answers STREAM_STARTED{mediaPort}.
@@ -205,7 +205,7 @@ class ReceiverSessionSteps {
             },
             "HELLO_ACK version_mismatch and BYE are sent" to { tv ->
                 assertThat(tv.effects).contains(
-                    Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH),
+                    Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH, SessionHarness.IDENTITY),
                     Effect.SendBye(ByeReason.VERSION_MISMATCH),
                     Effect.CloseConnection,
                 )

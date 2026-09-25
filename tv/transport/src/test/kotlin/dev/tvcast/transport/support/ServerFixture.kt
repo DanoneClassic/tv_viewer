@@ -1,8 +1,10 @@
 package dev.tvcast.transport.support
 
+import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.NonceGenerator
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
+import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.TokenGenerator
@@ -29,6 +31,7 @@ class ServerFixture(
 
     val server = TcpControlServer(
         session = ReceiverSession(
+            identity = IDENTITY,
             trustStore = trustStore,
             pins = PinGenerator(random),
             nonces = NonceGenerator(random),
@@ -57,6 +60,15 @@ class ServerFixture(
 
     companion object {
         const val SAFETY_MS = 5_000L
+
+        val IDENTITY = ReceiverIdentity(
+            protocolVersion = 1,
+            deviceId = "tv-1",
+            deviceName = "Living Room",
+            display = DisplayMode(1920, 1080, 60),
+            videoCodecs = listOf("h264"),
+            audioCodecs = listOf("pcm"),
+        )
 
         val PROFILE = ReceiverProfile(
             deviceId = "tv-1",

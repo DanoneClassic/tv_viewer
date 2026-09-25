@@ -170,6 +170,7 @@ class TcpControlServerLifecycleTest {
         val random = SecureRandomSource()
         return TcpControlServer(
             session = ReceiverSession(
+                ServerFixture.IDENTITY,
                 trust,
                 PinGenerator(random),
                 NonceGenerator(random),

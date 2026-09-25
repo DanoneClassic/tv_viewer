@@ -9,6 +9,7 @@ import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.transport.support.ServerFixture
 import kotlinx.serialization.json.JsonObject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Named
@@ -37,7 +38,7 @@ class ControlWireMappingTest {
 
     @Test
     fun `HELLO_ACK carries protocol version 1 and the receiver profile`() {
-        val ack = Effect.SendHelloAck(HelloStatus.OK).toWireMessage(PROFILE) as ControlMessage.HelloAck
+        val ack = Effect.SendHelloAck(HelloStatus.OK, ServerFixture.IDENTITY).toWireMessage(PROFILE) as ControlMessage.HelloAck
 
         assertThat(ack.protocolVersion).isEqualTo(1)
         assertThat(ack.deviceId).isEqualTo("tv-1")
@@ -133,15 +134,15 @@ class ControlWireMappingTest {
 
         @JvmStatic
         fun effectsToMessages(): List<Arguments> = listOf(
-            case("HELLO_ACK ok", Effect.SendHelloAck(HelloStatus.OK), ack("ok")),
+            case("HELLO_ACK ok", Effect.SendHelloAck(HelloStatus.OK, ServerFixture.IDENTITY), ack("ok")),
             case(
                 "HELLO_ACK pairing_required with nonce",
-                Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, Nonce("AAECAwQFBgcICQoLDA0ODw==")),
+                Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, ServerFixture.IDENTITY, Nonce("AAECAwQFBgcICQoLDA0ODw==")),
                 ack("pairing_required", "AAECAwQFBgcICQoLDA0ODw=="),
             ),
             case(
                 "HELLO_ACK version_mismatch",
-                Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH),
+                Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH, ServerFixture.IDENTITY),
                 ack("version_mismatch"),
             ),
             case(

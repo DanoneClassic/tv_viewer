@@ -2,11 +2,13 @@ package dev.tvcast.domain.support
 
 import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.ByeReason
+import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.Nonce
 import dev.tvcast.domain.NonceGenerator
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
+import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
@@ -26,10 +28,12 @@ import dev.tvcast.domain.VideoConfig
 class SessionHarness(
     pinDraw: Int = 4242,
     val trustStore: InMemoryTrustStore = InMemoryTrustStore(mapOf(KNOWN_SENDER to KNOWN_TOKEN)),
+    identity: ReceiverIdentity = IDENTITY,
 ) {
     private val verifier = PairingVerifier(JcaHmacSha256())
     private val random = ScriptedRandomSource(pinDraw, firstByte = 0)
     val session = ReceiverSession(
+        identity = identity,
         trustStore = trustStore,
         pins = PinGenerator(random),
         nonces = NonceGenerator(random),
@@ -152,6 +156,16 @@ class SessionHarness(
         const val KNOWN_SENDER = "mac-device-A"
         const val KNOWN_TOKEN = "known-token-of-A"
         const val NEW_SENDER = "mac-device-new"
+
+        /** What this test TV announces in every HELLO_ACK. */
+        val IDENTITY = ReceiverIdentity(
+            protocolVersion = 1,
+            deviceId = "tv-living-room",
+            deviceName = "Living Room TV",
+            display = DisplayMode(width = 3840, height = 2160, refreshHz = 60),
+            videoCodecs = listOf("h264"),
+            audioCodecs = listOf("pcm"),
+        )
         val CONFIG = StreamConfig(
             video = VideoConfig(codec = "h264", width = 1920, height = 1080, fps = 60, bitrate = 12_000_000),
             audio = AudioConfig(codec = "pcm", sampleRate = 48_000, channels = 2),
