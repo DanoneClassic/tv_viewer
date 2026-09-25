@@ -35,7 +35,8 @@ data class ReassemblyOutcome(
  * Time is passed in as monotonic milliseconds; nothing here reads a clock.
  */
 class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) {
-    private val pending = LinkedHashMap<Long, PendingFrame>()
+    // Declared as the Kotlin interface so reads carry no platform-type null checks.
+    private val pending: MutableMap<Long, PendingFrame> = LinkedHashMap()
 
     /** Newest frame already completed or discarded; its fragments and older ones are ignored. */
     private var floor: Long? = null
@@ -85,7 +86,7 @@ class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) 
     private fun nothingCompleted(stale: List<Long>) = ReassemblyOutcome(null, stale, framesMissingBefore = false)
 
     private class PendingFrame(val first: MediaPacketHeader, val firstArrivalMs: Long) {
-        private val fragments = HashMap<Int, ByteArray>()
+        private val fragments: MutableMap<Int, ByteArray> = HashMap()
 
         /** Adds a fragment; returns true once the frame has every fragment. */
         fun add(header: MediaPacketHeader, payload: ByteArray): Boolean {
