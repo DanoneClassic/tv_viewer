@@ -15,6 +15,7 @@ import dev.tvcast.transport.TcpControlServer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.net.InetAddress
 import kotlin.time.Duration.Companion.milliseconds
 
 /** A real server on 127.0.0.1 (ephemeral port) with production adapters, fake time and fake media. */
@@ -40,7 +41,7 @@ class ServerFixture(
         ticker = SessionTicker(interval = 10.milliseconds),
     )
 
-    val port: Int = server.start(port = 0)
+    val port: Int = server.start(port = 0, address = InetAddress.getLoopbackAddress())
 
     fun connect(): TestSender = TestSender(port)
 
