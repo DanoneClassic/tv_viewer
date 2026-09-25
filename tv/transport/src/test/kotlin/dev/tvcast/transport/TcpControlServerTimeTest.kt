@@ -1,12 +1,19 @@
 package dev.tvcast.transport
 
 import dev.tvcast.domain.SessionState
+import dev.tvcast.protocol.ControlFrameCodec
 import dev.tvcast.protocol.ControlMessage
 import dev.tvcast.transport.support.InMemoryTrustStore
 import dev.tvcast.transport.support.ServerFixture
+import dev.tvcast.transport.support.readUntilEofOrReset
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlin.concurrent.thread
 
 /**
  * docs/protocol.md §2.3 timeouts and keepalive, driven by the server's own ticks. The clock is
@@ -34,6 +41,38 @@ class TcpControlServerTimeTest {
 
             assertThat(sender.receiveUntilClosed()).isEmpty()
             fixture.awaitState<SessionState.Advertising>()
+        }
+    }
+
+    /**
+     * 4 M PINGs, sent in batches, from a peer with a tiny receive window that never reads a PONG.
+     * The receiver must neither stall on its replies nor buffer the flood: the flood ends (the
+     * receiver hangs up on it or has taken it all), the handshake timeout still fires, and the
+     * peer's connection is closed.
+     */
+    @Test
+    fun `a sender that floods PINGs without reading is still dropped by the handshake timeout`() {
+        Socket().use { flooder ->
+            flooder.receiveBufferSize = 4 * 1024
+            flooder.soTimeout = ServerFixture.SAFETY_MS.toInt()
+            flooder.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), fixture.port))
+            fixture.awaitState<SessionState.Handshaking>()
+            val ping = ControlFrameCodec.encode(ControlMessage.Ping(1))
+            val batch = ByteArray(ping.size * PINGS_PER_BATCH) { ping[it % ping.size] }
+            val flood = thread(isDaemon = true) {
+                try {
+                    repeat(BATCHES) { flooder.getOutputStream().write(batch) }
+                } catch (e: IOException) {
+                    return@thread // the receiver hung up on the flood
+                }
+            }
+            flood.join(FLOOD_SAFETY_MS)
+            assertThat(flood.isAlive).describedAs("flood still being written").isFalse()
+
+            fixture.clock.set(5_001)
+
+            fixture.awaitState<SessionState.Advertising>()
+            flooder.getInputStream().readUntilEofOrReset()
         }
     }
 
@@ -68,5 +107,11 @@ class TcpControlServerTimeTest {
             assertThat(sender.receiveUntilClosed()).containsExactly(ControlMessage.Bye("timeout"))
             fixture.awaitState<SessionState.Advertising>()
         }
+    }
+
+    private companion object {
+        const val PINGS_PER_BATCH = 1_000
+        const val BATCHES = 4_000
+        const val FLOOD_SAFETY_MS = 10_000L
     }
 }
