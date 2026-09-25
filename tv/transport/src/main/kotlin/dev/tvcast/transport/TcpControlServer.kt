@@ -64,6 +64,7 @@ class TcpControlServer(
         listener = ServerSocket(port, BACKLOG, address)
         scope.launch { acceptLoop() }
         scope.launch { for (input in inputs) handle(input) }
+        scope.launch { ticker.ticks().collect { inputs.send(Input.Tick) } }
         return listener.localPort
     }
 
@@ -88,6 +89,7 @@ class TcpControlServer(
         is Input.Accepted -> accept(input.connection)
         is Input.Received -> if (input.connection === current) received(input.result) else Unit
         is Input.Ended -> if (input.connection === current) ended() else Unit
+        Input.Tick -> apply(SessionEvent.Tick)
     }
 
     private suspend fun accept(connection: ControlConnection) {
@@ -167,6 +169,8 @@ class TcpControlServer(
         class Received(val connection: ControlConnection, val result: ControlDecodeResult) : Input
 
         class Ended(val connection: ControlConnection) : Input
+
+        data object Tick : Input
     }
 
     private companion object {
