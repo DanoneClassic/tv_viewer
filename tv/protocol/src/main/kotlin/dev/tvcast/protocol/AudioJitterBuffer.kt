@@ -37,8 +37,18 @@ class AudioJitterBuffer<T>(
     /** Queues a fresh packet from the network. */
     fun push(packet: T) {
         queue.addLast(packet)
+        if (depthMs > catchUpDepthMs) {
+            dropOldestDownToTarget()
+        }
         if (!isPlaying && depthMs >= targetDepthMs) {
             isPlaying = true
+        }
+    }
+
+    /** docs/protocol.md §4 rule 6 "catch-up": drop the oldest packets until back at the target. */
+    private fun dropOldestDownToTarget() {
+        while (depthMs > targetDepthMs) {
+            queue.removeFirst()
         }
     }
 
