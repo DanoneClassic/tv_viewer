@@ -95,9 +95,15 @@ class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) 
         }
 
         fun toFrame(): ReassembledFrame {
-            val data = (0 until first.fragmentCount)
-                .map(fragments::getValue)
-                .fold(ByteArray(0), ByteArray::plus)
+            // One allocation for the whole access unit: a 1080p keyframe can be
+            // ~100 fragments, and this runs on the receive path.
+            val data = ByteArray(fragments.values.sumOf { it.size })
+            var offset = 0
+            for (index in 0 until first.fragmentCount) {
+                val payload = fragments.getValue(index)
+                payload.copyInto(data, offset)
+                offset += payload.size
+            }
             return ReassembledFrame(first.frameId, first.keyframe, first.codecConfig, first.timestamp, data)
         }
     }
