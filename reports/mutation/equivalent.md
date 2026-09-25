@@ -8,6 +8,73 @@
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:8 (`Nonce.bytes`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Decoder.decode`, which returns a new array or throws but never returns null. |
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:23 (`NonceGenerator.next`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Encoder.encodeToString`, which never returns null. |
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:32 (`TokenGenerator.next`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Encoder.encodeToString`, which never returns null. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/MediaPacket.kt:59 (`equals`, `this === other` fast path) | BooleanFalseReturnValsMutator | `equals(this)` (reference equality) still correctly returns `true` if the `this === other` fast-path is forced to return `false` instead, because execution falls through to the structural checks (`other is MediaPacket`, `header == other.header`, `payload.contentEquals(other.payload)`), which are all trivially true when comparing an object to itself. No input distinguishes the two versions. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameCodec.kt:57 (elvis null-check on `payloadEncoders[message::class]`) | RemoveConditionalMutator_EQUAL_ELSE | `ControlMessage` is `sealed`; every concrete subtype is declared in ControlMessage.kt and has an entry in `payloadEncoders`. Nothing outside that file can add a new subtype, so the `?: error(...)` fallback is unreachable through the public API — no test can construct an unregistered `ControlMessage` to exercise it. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameDecoder.kt:77 (`ControlPayloadDecoding.buildJson`, the `{ ignoreUnknownKeys = true }` lambda) | NullReturnValsMutator | The lambda's static type is `JsonBuilder.() -> Unit`; `Json { ... }` builds the return value by calling `apply(builderAction)` on a fresh `JsonBuilder`, which returns the receiver regardless of what the lambda itself returns. Forcing the lambda to return `null` instead of `Unit` changes a value nothing ever reads — `ignoreUnknownKeys = true` has already run by the time the lambda returns. Verified by hand: there is no way to observe `Json`'s resulting configuration change based on the block's return value. |
+
+These are the only three survivors left in `:protocol` after ADR-005's move back to
+kotlinx-serialization (`git show 9101520` / `docs/adr/005-json-library-in-protocol.md`)
+and after 613e8fd moved `ControlFrameDecoder`'s decoding out of a companion object:
+PIT score 252/255 = **99 %** (1 further mutant on `MediaPacket.equals` shows NO_COVERAGE
+rather than SURVIVED — see the equivalence reasoning in the table above, which applies
+regardless of PIT's exact bucket for it). Everything else PIT initially reported as a
+survivor was chased down and either killed with a behaviour test, or (the three rows
+above) confirmed genuinely equivalent by trying for an input that would tell the mutant
+apart from the original and failing to find one:
+
+- The `ControlWireDto` classes' getters (`HelloDto.getDeviceId`, `VideoConfigDto.getWidth`,
+  …) initially showed NO_COVERAGE, because every read inside their own `toMessage()`/
+  `from()` bodies compiles to a same-class `GETFIELD`, never a call to the generated public
+  getter. Reading the same property from a *different* class does call the real getter, so
+  `ControlWireDtoTest` (constructs every DTO and reads its fields directly, from outside the
+  DTO's own class) now covers and kills them — not documented as equivalent here, because
+  they weren't: they were genuinely untested until that test existed.
+- `ControlFrameCodec`'s `Json { encodeDefaults = true }` builder call initially showed
+  SURVIVED for the `setEncodeDefaults` removal mutant. Verified NOT equivalent by
+  temporarily removing the setting from the source and watching `ControlFrameCodecBehaviorTest`
+  fail (change reverted right after) — a real gap, not a coverage quirk. Moving the builder
+  call into its own private, non-inline `buildJson()` function (rather than leaving the call
+  inline in the property initializer) gave PIT a normal call boundary to instrument, and the
+  mutant now shows KILLED.
+- `ControlFrameDecoder`'s `ControlPayloadDecoding.json` had the same `setIgnoreUnknownKeys`
+  removal mutant SURVIVE even after that identical `buildJson()` extraction, because
+  `ControlPayloadDecoding.json` was a `val` computed once, at the object's first access.
+  PIT's coverage tool attributes a line hit to whichever single test happens to run first
+  and trigger that one-time initialization; every later test that decodes a message reuses
+  the already-built (or, under the mutation, already-misconfigured) `Json` instance without
+  ever re-executing line 77's `buildJson()` call, so only that one first-attributed test was
+  ever re-run against the mutant, and it happened not to exercise unknown-JSON-key
+  tolerance. Verified NOT equivalent the same way (temporarily removing the setting made
+  the new `ControlFrameCodecBehaviorTest` case
+  "PING with an unrecognised extra field still decodes because unknown JSON keys are
+  ignored" fail with a `ClassCastException`, change reverted right after). Fixed by calling
+  `buildJson()` fresh inside `decodeMessage()` on every invocation instead of memoizing it
+  in an object-level `val`: every test that calls `decodeMessage()` now gets its own
+  attributed hit on that line, and the mutant is KILLED.
+- `ControlPayloadDecoding.payloadDecoders`'s public getter (mutated by
+  `EmptyObjectReturnValsMutator`) showed NO_COVERAGE for the same reason as the
+  `ControlWireDto` getters above: `decodeMessage()`, in the same class, reads
+  `payloadDecoders[typeCode]` as a direct field access, never calling the generated getter.
+  Unlike the DTOs, `ControlPayloadDecoding` was `private` (file-scoped), so no test in a
+  different file could call the getter to force it — a case that could only be documented
+  as an unreachable-getter equivalent, not actually fixed, as written. Fixed instead by
+  widening `ControlPayloadDecoding` from `private` to `internal`: it stays invisible outside
+  `:protocol`, but `ControlPayloadDecodingTest` (a different file, same module) can now read
+  `ControlPayloadDecoding.payloadDecoders` directly, which does call the real getter. The
+  mutant is KILLED, and the test also pins down the message-type-code-to-decoder mapping as
+  a behaviour in its own right (every `ControlMessage.TYPE_*` constant has exactly one
+  registered decoder).
+- kotlinx-serialization's generated `$$serializer` classes (one per `@Serializable` DTO)
+  are excluded from PIT's `targetClasses` in build.gradle.kts: they are compiler codegen
+  (the encode/decode loop over kotlinx's own `Encoder`/`Decoder` API), not logic this
+  branch wrote. `*$Companion` is **not** excluded: `MediaPacket`'s companion holds
+  `decode`/`encodedFlags`/`streamFor`, and `ControlFrameDecoder`'s decoding logic lives in
+  the top-level `internal object ControlPayloadDecoding` (moved out of a companion object
+  entirely, not merely left unexcluded), both hand-written and both mutated and killed like
+  any other class. The only generated per-DTO companion member is the thin `serializer()`
+  accessor kotlinx adds to each `ControlWireDto`'s existing companion (it already declares
+  `from()`); that accessor is exercised (and killable) via every encode/decode path, so no
+  separate exclusion is needed for it.
 
 ## Verified-killed survivors misreported by Muter (T2.1, `mac/Sources/CastDomain/TVDevice.swift`)
 
