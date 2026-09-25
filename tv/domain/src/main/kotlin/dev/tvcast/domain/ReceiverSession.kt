@@ -1,5 +1,6 @@
 package dev.tvcast.domain
 
+import dev.tvcast.domain.SessionEvent.AdapterFailure
 import dev.tvcast.domain.SessionEvent.ByeReceived
 import dev.tvcast.domain.SessionEvent.ClientConnected
 import dev.tvcast.domain.SessionEvent.Disconnected
@@ -51,6 +52,8 @@ class ReceiverSession(
 
     private fun advertising(event: SessionEvent, now: Long): Transition = when (event) {
         ClientConnected -> Transition(Handshaking(since = now))
+        // The session already ended, but the failure cut its batch short: make sure it is closed.
+        is AdapterFailure -> Transition(Advertising, listOf(Effect.CloseConnection))
         else -> Transition(Advertising)
     }
 
@@ -181,6 +184,8 @@ class ReceiverSession(
         SecondClientConnected -> Transition(state, listOf(Effect.RejectSecondClient))
         is PingReceived -> Transition(state, listOf(Effect.SendPong(t = event.t)))
         ProtocolErrorReceived -> protocolError(state)
+        // The protocol has no "internal error" reason; protocol_error is the closest one.
+        is AdapterFailure -> protocolError(state)
         else -> Transition(state)
     }
 

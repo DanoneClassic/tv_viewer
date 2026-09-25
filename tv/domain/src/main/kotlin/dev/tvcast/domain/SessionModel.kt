@@ -99,6 +99,18 @@ sealed class SessionEvent(
     /** The media adapter opened the UDP receiver asked for by [Effect.StartMedia] on [mediaPort]. */
     data class MediaStarted(val mediaPort: Int) : SessionEvent(fromPeer = false)
 
+    /** One of the receiver's own adapters threw while running an [Effect]; see [Transition]. */
+    sealed interface AdapterFailure
+
+    /** [Effect.StartMedia] failed: no media receiver is listening. */
+    data object MediaStartFailed : SessionEvent(fromPeer = false), AdapterFailure
+
+    /** [Effect.StopMedia] failed. */
+    data object MediaStopFailed : SessionEvent(fromPeer = false), AdapterFailure
+
+    /** [Effect.StoreTrust] failed: the pairing could not be saved. */
+    data object TrustStoreFailed : SessionEvent(fromPeer = false), AdapterFailure
+
     /** Periodic timer; the current time is the `now` passed to [ReceiverSession.transition]. */
     data object Tick : SessionEvent(fromPeer = false)
 
@@ -145,4 +157,11 @@ sealed interface Effect {
     data class SendPong(val t: Long) : Effect
 }
 
+/**
+ * The next [state] and the [effects] that get there. Adapters run the effects in order. An
+ * adapter that answers with an event of its own ([SessionEvent.MediaStarted], or an
+ * [SessionEvent.AdapterFailure] when it threw) ends the batch: the effects after it are not
+ * run, and that event is fed to the session before any other input. That is how e.g. a
+ * PAIR_RESULT is never sent for a pairing the trust store failed to save.
+ */
 data class Transition(val state: SessionState, val effects: List<Effect> = emptyList())
