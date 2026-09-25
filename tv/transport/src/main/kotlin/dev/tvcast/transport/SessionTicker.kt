@@ -6,6 +6,11 @@ import kotlinx.coroutines.flow.flow
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
+/** docs/protocol.md §2.3 timing is checked on ticks, so a tick may lag an event by at most this. */
+private val MAX_INTERVAL = 250.milliseconds
+
+private val DEFAULT_INTERVAL = 100.milliseconds
+
 /**
  * The periodic [dev.tvcast.domain.SessionEvent.Tick] source. The session only notices a
  * timeout or a due PING on a tick, so a slow tick would stretch the 3 s heartbeat and the
@@ -23,10 +28,5 @@ class SessionTicker(val interval: Duration = DEFAULT_INTERVAL) {
             delay(interval)
             emit(Unit)
         }
-    }
-
-    private companion object {
-        val MAX_INTERVAL = 250.milliseconds
-        val DEFAULT_INTERVAL = 100.milliseconds
     }
 }
