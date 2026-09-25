@@ -83,7 +83,7 @@ class TcpControlServerPairingTest {
                 ControlMessage.PairResult(ok = false, pairingToken = null, attemptsLeft = 0),
                 ControlMessage.Bye("pairing_failed"),
             )
-            assertThat(fixture.server.state.value).isEqualTo(SessionState.Advertising)
+            fixture.awaitState<SessionState.Advertising>()
         }
     }
 

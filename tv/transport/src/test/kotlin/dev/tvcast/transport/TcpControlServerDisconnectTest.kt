@@ -57,7 +57,7 @@ class TcpControlServerDisconnectTest {
             sender.send(ControlMessage.Bye("user"))
 
             assertThat(sender.receiveUntilClosed()).isEmpty()
-            assertThat(fixture.server.state.value).isEqualTo(SessionState.Advertising)
+            fixture.awaitState<SessionState.Advertising>()
         }
     }
 }

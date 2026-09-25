@@ -40,7 +40,7 @@ class TcpControlServerHandshakeTest {
 
             assertThat(messages.map { (it as? ControlMessage.HelloAck)?.status ?: it })
                 .containsExactly("version_mismatch", ControlMessage.Bye("version_mismatch"))
-            assertThat(fixture.server.state.value).isEqualTo(SessionState.Advertising)
+            fixture.awaitState<SessionState.Advertising>()
         }
     }
 
