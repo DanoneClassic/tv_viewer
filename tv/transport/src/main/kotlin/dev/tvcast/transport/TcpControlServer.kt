@@ -56,7 +56,7 @@ class TcpControlServer(
      * Bounded: a reader that gets ahead of the loop suspends, stops reading its socket, and TCP
      * flow control holds its peer back. Connections still queued when the server closes are hung up on.
      */
-    private val inputs = Channel<Input>(INPUT_CAPACITY) { (it as? Input.Accepted)?.connection?.abort() }
+    private val inputs = Channel<Input>(INPUT_CAPACITY) { if (it is Input.Accepted) it.connection.abort() }
 
     /** Conflated and served before [inputs], so timeouts fire on time however busy the peers are. */
     private val ticks = Channel<Unit>(Channel.CONFLATED)
@@ -132,15 +132,15 @@ class TcpControlServer(
 
     /**
      * Hands a newly connected sender to the input loop, blocking the caller (the accept thread)
-     * while the loop is busy. False, with the channel hung up on, once the server is closing.
+     * while the loop is busy. False once the server is closing; the channel's undelivered-element
+     * handler has then hung up on the sender already.
      * Internal so tests can attach scripted channels and control the order of their inputs.
      */
     internal fun attach(channel: ControlChannel): Boolean = try {
         runBlocking { inputs.send(Input.Accepted(channel)) }
         true
     } catch (e: IllegalStateException) {
-        // Closed or cancelled channel (CancellationException is an IllegalStateException too).
-        channel.abort()
+        // Cancelled channel (CancellationException is an IllegalStateException too).
         false
     }
 
