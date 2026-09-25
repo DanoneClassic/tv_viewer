@@ -87,6 +87,7 @@ class TcpControlServer(
     private suspend fun handle(input: Input) = when (input) {
         is Input.Accepted -> accept(input.connection)
         is Input.Received -> if (input.connection === current) received(input.result) else Unit
+        is Input.Ended -> if (input.connection === current) ended() else Unit
     }
 
     private suspend fun accept(connection: ControlConnection) {
@@ -94,6 +95,7 @@ class TcpControlServer(
         current = connection
         scope.launch {
             connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
+            inputs.send(Input.Ended(connection))
         }
         apply(SessionEvent.ClientConnected)
     }
@@ -105,6 +107,12 @@ class TcpControlServer(
     private suspend fun refuse(newcomer: ControlConnection) {
         apply(SessionEvent.SecondClientConnected, newcomer)
         newcomer.close()
+    }
+
+    /** The sender went away without us closing it (after our own close, [current] is already cleared). */
+    private suspend fun ended() {
+        current = null
+        apply(SessionEvent.Disconnected)
     }
 
     private suspend fun received(result: ControlDecodeResult) {
@@ -150,6 +158,8 @@ class TcpControlServer(
         class Accepted(val connection: ControlConnection) : Input
 
         class Received(val connection: ControlConnection, val result: ControlDecodeResult) : Input
+
+        class Ended(val connection: ControlConnection) : Input
     }
 
     private companion object {
