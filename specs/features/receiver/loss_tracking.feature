@@ -36,7 +36,7 @@ Feature: Loss tracking
     Examples: late arrival of the skipped sequence number
       | sequence | lost | received |
       | 1        | 1    | 3        |
-      | 5        | 4    | 3        |
+      | 5        | 3    | 3        |
 
   Rule: a packet more than 32768 behind the highest sequence seen is a wrap-around, not a reorder
 
