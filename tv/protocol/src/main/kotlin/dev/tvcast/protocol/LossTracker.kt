@@ -5,6 +5,9 @@ package dev.tvcast.protocol
  * (docs/protocol.md §4 rule 4). `lost` counts sequence numbers skipped as the
  * highest sequence seen advances; a reordered packet that later fills part of
  * a gap is counted as received but does not undo the loss already counted.
+ *
+ * Not thread-safe: owned by the single receive-loop thread or coroutine,
+ * with no external synchronisation.
  */
 class LossTracker {
     var received: Long = 0

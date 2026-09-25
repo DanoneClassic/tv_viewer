@@ -5,6 +5,9 @@ package dev.tvcast.protocol
  * request per [minIntervalMs], measured from the last request actually sent.
  * The interval is inclusive (`now - lastRequest >= minIntervalMs` allows).
  * Time is passed in by the caller (monotonic milliseconds), never read here.
+ *
+ * Not thread-safe: owned by the single receive-loop thread or coroutine,
+ * with no external synchronisation.
  */
 class KeyframeRequestLimiter(private val minIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS) {
     private var lastRequestMs: Long? = null

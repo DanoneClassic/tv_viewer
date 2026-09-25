@@ -15,6 +15,12 @@ class ReassembledFrame(
  * [framesMissingBefore] is true when [completed] does not directly follow
  * the previous completed-or-discarded frame, i.e. some frame in between was
  * lost or discarded, so it may not be decodable (docs/protocol.md §4 rule 3).
+ *
+ * Ordering contract: every id in [discardedFrameIds] is older than
+ * [completed]. Report the discards (and [framesMissingBefore]) to
+ * [DecodabilityGate.onFrameLost] before passing [completed] to
+ * [DecodabilityGate.onFrame], or a keyframe that made an older frame late
+ * re-closes the gate behind itself; [DecodabilityGate.admit] does this.
  */
 data class ReassemblyOutcome(
     val completed: ReassembledFrame?,
@@ -33,6 +39,9 @@ data class ReassemblyOutcome(
  * ago is discarded as stale ([expireStale], also run on every [accept]).
  *
  * Time is passed in as monotonic milliseconds; nothing here reads a clock.
+ *
+ * Not thread-safe: owned by the single receive-loop thread or coroutine,
+ * with no external synchronisation.
  */
 class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) {
     // Declared as the Kotlin interface so reads carry no platform-type null checks.
