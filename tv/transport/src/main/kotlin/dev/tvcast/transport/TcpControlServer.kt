@@ -182,8 +182,10 @@ class TcpControlServer(
     }
 
     /**
-     * docs/protocol.md §2.1: a malformed frame closes the connection with BYE protocol_error.
-     * The session has no event for that, so after closing it hears what it is: the sender is gone.
+     * Ends the session with BYE protocol_error: docs/protocol.md §2.1 for a malformed frame, and
+     * the closest existing reason when one of our own adapters failed (the protocol has no
+     * "internal error"). The session has no event for either, so after closing it hears what it
+     * is: the sender is gone.
      */
     private fun protocolError() {
         execute(Effect.SendBye(ByeReason.PROTOCOL_ERROR), newcomer = null)
@@ -191,17 +193,27 @@ class TcpControlServer(
         apply(SessionEvent.Disconnected)
     }
 
-    /** Observers see the new state only once its effects ran (e.g. media is open when it says streaming). */
+    /**
+     * Observers see the new state only once its effects ran (e.g. media is open when it says
+     * streaming). If an adapter throws, the remaining effects are skipped and the session is ended.
+     */
     private fun apply(event: SessionEvent, newcomer: ControlConnection? = null) {
         val transition = session.transition(mutableState.value, event, clock.nowMs())
-        transition.effects.forEach { execute(it, newcomer) }
+        val completed = transition.effects.all { execute(it, newcomer) }
         mutableState.value = transition.state
+        if (!completed) protocolError()
     }
 
-    private fun execute(effect: Effect, newcomer: ControlConnection?) {
+    /** False if an adapter failed; that must end the session, never the input loop. */
+    private fun execute(effect: Effect, newcomer: ControlConnection?): Boolean {
         val recipient = if (effect == Effect.RejectSecondClient) newcomer else current
         effect.toWireMessage(profile)?.let { message -> recipient?.send(message) }
-        runLocally(effect)
+        return try {
+            runLocally(effect)
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** The effects that are not (only) a frame to the sender. */
