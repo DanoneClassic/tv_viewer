@@ -176,8 +176,11 @@ class ReceiverSessionSteps {
                 assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK, SessionHarness.IDENTITY))
             },
             "STREAM_STARTED is sent" to { tv ->
-                // The media adapter opens the UDP port and answers STREAM_STARTED{mediaPort}.
-                assertThat(tv.effects).containsExactly(Effect.StartMedia(SessionHarness.CONFIG))
+                // The media adapter opens the UDP port; its port is then announced in STREAM_STARTED.
+                assertThat(tv.effects).containsExactly(
+                    Effect.StartMedia(SessionHarness.CONFIG),
+                    Effect.SendStreamStarted(SessionHarness.MEDIA_PORT),
+                )
             },
             "a 4-digit PIN is shown on screen" to { tv ->
                 val shown = tv.effects.filterIsInstance<Effect.ShowPin>().single()

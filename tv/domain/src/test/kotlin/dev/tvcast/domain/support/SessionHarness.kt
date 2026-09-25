@@ -29,6 +29,8 @@ class SessionHarness(
     pinDraw: Int = 4242,
     val trustStore: InMemoryTrustStore = InMemoryTrustStore(mapOf(KNOWN_SENDER to KNOWN_TOKEN)),
     identity: ReceiverIdentity = IDENTITY,
+    /** The UDP port the (pretend) media receiver listens on once started. */
+    private val mediaPort: Int = MEDIA_PORT,
 ) {
     private val verifier = PairingVerifier(JcaHmacSha256())
     private val random = ScriptedRandomSource(pinDraw, firstByte = 0)
@@ -67,16 +69,35 @@ class SessionHarness(
     var mediaRunningWith: StreamConfig? = null
         private set
 
+    /**
+     * Feeds [event] and plays the adapters for its effects, in order. An adapter that answers
+     * with an event of its own (the media port, say) ends the batch and that event is fed next,
+     * as the Transition contract asks; [effects] then holds the effects of the whole chain.
+     */
     fun on(event: SessionEvent, at: Long = now): SessionHarness {
         now = at
-        val transition = session.transition(state, event, at)
-        state = transition.state
-        effects = transition.effects
-        effects.forEach(::perform)
+        val chain = mutableListOf<Effect>()
+        var next: SessionEvent? = event
+        while (next != null) {
+            val transition = session.transition(state, next, at)
+            state = transition.state
+            next = performUntilAnswered(transition.effects, chain)
+        }
+        effects = chain
         return this
     }
 
-    private fun perform(effect: Effect) {
+    private fun performUntilAnswered(batch: List<Effect>, chain: MutableList<Effect>): SessionEvent? {
+        for (effect in batch) {
+            chain += effect
+            perform(effect)?.let { return it }
+        }
+        return null
+    }
+
+    /** Plays the adapter for [effect]; returns the event the adapter answers with, if any. */
+    private fun perform(effect: Effect): SessionEvent? {
+        if (effect is Effect.StartMedia) return startMedia(effect)
         when (effect) {
             is Effect.ShowPin -> showPin(effect)
             Effect.HidePin -> hidePin()
@@ -84,10 +105,15 @@ class SessionHarness(
             is Effect.SendPong -> keepaliveSent += "PONG ${effect.t}"
             is Effect.SendHelloAck -> nonceOnWire = effect.nonce
             is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
-            is Effect.StartMedia -> mediaRunningWith = effect.config
             Effect.StopMedia -> mediaRunningWith = null
             else -> Unit
         }
+        return null
+    }
+
+    private fun startMedia(effect: Effect.StartMedia): SessionEvent {
+        mediaRunningWith = effect.config
+        return SessionEvent.MediaStarted(mediaPort)
     }
 
     private fun showPin(effect: Effect.ShowPin) {
@@ -156,6 +182,7 @@ class SessionHarness(
         const val KNOWN_SENDER = "mac-device-A"
         const val KNOWN_TOKEN = "known-token-of-A"
         const val NEW_SENDER = "mac-device-new"
+        const val MEDIA_PORT = 50_000
 
         /** What this test TV announces in every HELLO_ACK. */
         val IDENTITY = ReceiverIdentity(
