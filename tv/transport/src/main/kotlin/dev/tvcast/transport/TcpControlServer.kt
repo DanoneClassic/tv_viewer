@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -51,8 +52,14 @@ class TcpControlServer(
 
     private val scope = CoroutineScope(SupervisorJob() + io)
 
-    /** Unlimited, so producers (socket readers, the ticker) never wait; it only refuses once closed. */
-    private val inputs = Channel<Input>(Channel.UNLIMITED)
+    /**
+     * Bounded: a reader that gets ahead of the loop suspends, stops reading its socket, and TCP
+     * flow control holds its peer back. Connections still queued when the server closes are hung up on.
+     */
+    private val inputs = Channel<Input>(INPUT_CAPACITY) { (it as? Input.Accepted)?.connection?.abort() }
+
+    /** Conflated and served before [inputs], so timeouts fire on time however busy the peers are. */
+    private val ticks = Channel<Unit>(Channel.CONFLATED)
 
     /** The sender whose session is active; only the input loop touches it. */
     private var current: ControlConnection? = null
@@ -72,8 +79,8 @@ class TcpControlServer(
         listener = socket
         // accept() blocks its thread for the server's whole life, so it gets its own thread.
         acceptor = thread(name = "tvcast-control-accept", isDaemon = true) { acceptLoop(socket) }
-        loop = scope.launch { for (input in inputs) handle(input) }
-        scope.launch { ticker.ticks().collect { inputs.trySend(Input.Tick) } }
+        loop = scope.launch { runLoop() }
+        scope.launch { ticker.ticks().collect { ticks.trySend(Unit) } }
         return socket.localPort
     }
 
@@ -84,31 +91,32 @@ class TcpControlServer(
      * The input loop is stopped and joined first, which makes this thread the only one touching
      * the session. A thread blocked in accept() keeps the listening socket alive until it wakes
      * up, so close() also waits for the accept loop: when it returns, the port can be bound again.
-     * The input channel is closed before that, so a sender that slips through in that window finds
-     * no one to hand it to and is hung up on at once; senders still queued are hung up on as well.
+     * The input channel is cancelled before that, so a sender that slips through in that window
+     * finds no one to hand it to and is hung up on at once; senders still queued are hung up on too.
      */
     fun close() {
         scope.cancel()
         runBlocking { loop?.join() }
-        inputs.close()
+        inputs.cancel()
         listener?.close()
         acceptor?.join()
-        hangUpQueued()
         endSession()
-    }
-
-    private fun hangUpQueued() {
-        while (true) {
-            val input = inputs.tryReceive().getOrNull() ?: return
-            if (input is Input.Accepted) input.connection.close()
-        }
     }
 
     private fun endSession() {
         val connection = current ?: return
         current = null
-        connection.close()
+        connection.abort()
         apply(SessionEvent.Disconnected)
+    }
+
+    private suspend fun runLoop() {
+        while (true) {
+            select {
+                ticks.onReceive { apply(SessionEvent.Tick) }
+                inputs.onReceive { handle(it) }
+            }
+        }
     }
 
     private fun acceptLoop(listener: ServerSocket) {
@@ -119,8 +127,18 @@ class TcpControlServer(
                 return
             }
             val connection = ControlConnection(socket, io)
-            if (inputs.trySend(Input.Accepted(connection)).isFailure) return connection.close()
+            if (!handOver(connection)) return
         }
+    }
+
+    /** Blocks the accept thread (only) while the loop is busy; false once the server is closing. */
+    private fun handOver(connection: ControlConnection): Boolean = try {
+        runBlocking { inputs.send(Input.Accepted(connection)) }
+        true
+    } catch (e: IllegalStateException) {
+        // Closed or cancelled channel (CancellationException is an IllegalStateException too).
+        connection.abort()
+        false
     }
 
     private fun handle(input: Input) {
@@ -128,7 +146,6 @@ class TcpControlServer(
             is Input.Accepted -> accept(input.connection)
             is Input.Received -> if (input.connection === current) received(input.result)
             is Input.Ended -> if (input.connection === current) ended()
-            Input.Tick -> apply(SessionEvent.Tick)
         }
     }
 
@@ -136,8 +153,8 @@ class TcpControlServer(
         if (current != null) return refuse(connection)
         current = connection
         scope.launch {
-            connection.incoming().collect { inputs.trySend(Input.Received(connection, it)) }
-            inputs.trySend(Input.Ended(connection))
+            connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
+            inputs.send(Input.Ended(connection))
         }
         apply(SessionEvent.ClientConnected)
     }
@@ -183,7 +200,7 @@ class TcpControlServer(
 
     private fun execute(effect: Effect, newcomer: ControlConnection?) {
         val recipient = if (effect == Effect.RejectSecondClient) newcomer else current
-        effect.toWireMessage(profile)?.let { message -> recipient?.let { sendQuietly(it, message) } }
+        effect.toWireMessage(profile)?.let { message -> recipient?.send(message) }
         runLocally(effect)
     }
 
@@ -199,21 +216,12 @@ class TcpControlServer(
     }
 
     private fun sendToCurrent(message: ControlMessage) {
-        current?.let { sendQuietly(it, message) }
+        current?.send(message)
     }
 
     private fun dropCurrent() {
         current?.close()
         current = null
-    }
-
-    /** A failed write means the peer is gone; its reader reports that as the end of the stream. */
-    private fun sendQuietly(connection: ControlConnection, message: ControlMessage) {
-        try {
-            connection.send(message)
-        } catch (e: IOException) {
-            return
-        }
     }
 
     private sealed interface Input {
@@ -222,11 +230,12 @@ class TcpControlServer(
         class Received(val connection: ControlConnection, val result: ControlDecodeResult) : Input
 
         class Ended(val connection: ControlConnection) : Input
-
-        data object Tick : Input
     }
 
     private companion object {
         const val BACKLOG = 4
+
+        /** A few reads' worth of decoded frames; more only means a peer is flooding. */
+        const val INPUT_CAPACITY = 64
     }
 }
