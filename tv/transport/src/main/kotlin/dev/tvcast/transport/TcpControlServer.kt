@@ -90,6 +90,7 @@ class TcpControlServer(
     }
 
     private suspend fun accept(connection: ControlConnection) {
+        if (current != null) return refuse(connection)
         current = connection
         scope.launch {
             connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
@@ -97,18 +98,28 @@ class TcpControlServer(
         apply(SessionEvent.ClientConnected)
     }
 
+    /**
+     * One session at a time: the session decides what the extra sender is told (BYE busy);
+     * its connection is closed either way and never read from.
+     */
+    private suspend fun refuse(newcomer: ControlConnection) {
+        apply(SessionEvent.SecondClientConnected, newcomer)
+        newcomer.close()
+    }
+
     private suspend fun received(result: ControlDecodeResult) {
         if (result is ControlDecodeResult.Ok) apply(result.message.toSessionEvent())
     }
 
-    private suspend fun apply(event: SessionEvent) {
+    private suspend fun apply(event: SessionEvent, newcomer: ControlConnection? = null) {
         val transition = session.transition(mutableState.value, event, clock.nowMs())
         mutableState.value = transition.state
-        transition.effects.forEach { execute(it) }
+        transition.effects.forEach { execute(it, newcomer) }
     }
 
-    private suspend fun execute(effect: Effect) {
-        effect.toWireMessage(profile)?.let { message -> current?.let { sendQuietly(it, message) } }
+    private suspend fun execute(effect: Effect, newcomer: ControlConnection?) {
+        val recipient = if (effect == Effect.RejectSecondClient) newcomer else current
+        effect.toWireMessage(profile)?.let { message -> recipient?.let { sendQuietly(it, message) } }
         runLocally(effect)
     }
 
