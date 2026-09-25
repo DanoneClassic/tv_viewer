@@ -43,6 +43,7 @@ class TcpControlServer(
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + io)
+    /** Unlimited, so producers (socket readers, the ticker) never wait; it only fails once closed. */
     private val inputs = Channel<Input>(Channel.UNLIMITED)
 
     /** The sender whose session is active; only the input loop changes it. */
@@ -57,24 +58,31 @@ class TcpControlServer(
         listener = socket
         scope.launch { acceptLoop(socket) }
         scope.launch { for (input in inputs) handle(input) }
-        scope.launch { ticker.ticks().collect { inputs.send(Input.Tick) } }
+        scope.launch { ticker.ticks().collect { inputs.trySend(Input.Tick) } }
         return socket.localPort
     }
 
+    /**
+     * Stops listening and drops the active sender. The input channel is closed first: a sender
+     * that slips through a closing listener (accept() is not atomic with close() everywhere) then
+     * finds no one to hand it to and is hung up on at once.
+     */
     fun close() {
-        scope.cancel()
+        inputs.close()
         listener?.close()
+        scope.cancel()
         current?.close()
     }
 
-    private suspend fun acceptLoop(listener: ServerSocket) {
+    private fun acceptLoop(listener: ServerSocket) {
         while (true) {
             val socket = try {
                 listener.accept()
             } catch (e: IOException) {
                 return
             }
-            inputs.send(Input.Accepted(ControlConnection(socket, io)))
+            val connection = ControlConnection(socket, io)
+            if (inputs.trySend(Input.Accepted(connection)).isFailure) return connection.close()
         }
     }
 
@@ -89,8 +97,8 @@ class TcpControlServer(
         if (current != null) return refuse(connection)
         current = connection
         scope.launch {
-            connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
-            inputs.send(Input.Ended(connection))
+            connection.incoming().collect { inputs.trySend(Input.Received(connection, it)) }
+            inputs.trySend(Input.Ended(connection))
         }
         apply(SessionEvent.ClientConnected)
     }
