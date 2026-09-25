@@ -12,16 +12,16 @@ import dev.tvcast.transport.support.RecordingMediaPipeline
 import dev.tvcast.transport.support.ServerFixture
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
-import org.assertj.core.api.Assertions.assertThatThrownBy
+import dev.tvcast.transport.support.TestSender
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import java.net.ConnectException
-import java.net.InetAddress
-import java.net.Socket
+import java.net.SocketException
 
 class TcpControlServerLifecycleTest {
 
     @Test
-    fun `closing the server disconnects the active sender and stops accepting`() {
+    fun `closing the server disconnects the active sender`() {
         val fixture = ServerFixture(trustStore = InMemoryTrustStore("mac-a" to "token-a"))
         fixture.connect().use { sender ->
             sender.send(ControlMessage.Hello(1, "mac-a", "MacBook A", "token-a"))
@@ -31,8 +31,31 @@ class TcpControlServerLifecycleTest {
             fixture.close()
 
             assertThat(sender.receiveUntilClosed()).isEmpty()
-            assertThatThrownBy { Socket(InetAddress.getLoopbackAddress(), fixture.port).close() }
-                .isInstanceOf(ConnectException::class.java)
+        }
+    }
+
+    /**
+     * Closing a listener while another thread is blocked in accept() is not atomic on every
+     * kernel: a connect in that window can still be accepted. Such a late sender must be hung up
+     * on, never left waiting, so the test accepts either outcome but not an open, silent socket.
+     */
+    @RepeatedTest(20)
+    fun `a sender connecting after close is refused or hung up on`() {
+        val fixture = ServerFixture()
+        fixture.close()
+
+        val late = try {
+            TestSender(fixture.port)
+        } catch (e: ConnectException) {
+            return
+        }
+        late.use {
+            try {
+                it.send(ControlMessage.Hello(1, "mac-a", "MacBook A", null))
+            } catch (e: SocketException) {
+                return // already reset by the receiver
+            }
+            assertThat(it.receiveUntilClosedOrReset()).isEmpty()
         }
     }
 

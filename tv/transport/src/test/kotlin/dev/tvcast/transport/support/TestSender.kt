@@ -6,6 +6,7 @@ import dev.tvcast.protocol.ControlFrameDecoder
 import dev.tvcast.protocol.ControlMessage
 import java.net.InetAddress
 import java.net.Socket
+import java.net.SocketException
 
 /**
  * A scripted Mac sender speaking the real wire format to the server on 127.0.0.1.
@@ -37,6 +38,17 @@ class TestSender(port: Int) : AutoCloseable {
 
     /** Every message the receiver still sends, until it closes the connection. */
     fun receiveUntilClosed(): List<ControlMessage> = generateSequence { next() }.toList()
+
+    /** Like [receiveUntilClosed], but a reset (RST) also counts as the receiver hanging up. */
+    fun receiveUntilClosedOrReset(): List<ControlMessage> {
+        val messages = mutableListOf<ControlMessage>()
+        try {
+            generateSequence { next() }.forEach { messages += it }
+        } catch (e: SocketException) {
+            return messages
+        }
+        return messages
+    }
 
     fun hangUp() = socket.close()
 
