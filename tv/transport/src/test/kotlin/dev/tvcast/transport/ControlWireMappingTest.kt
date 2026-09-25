@@ -158,7 +158,7 @@ class ControlWireMappingTest {
             case(
                 "unknown type",
                 ControlMessage.Unknown(0x55, JsonObject(emptyMap())),
-                SessionEvent.UnknownMessageReceived(typeCode = 0x55),
+                SessionEvent.UnknownMessageReceived,
             ),
         )
 

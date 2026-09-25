@@ -41,7 +41,7 @@ class ReceiverSessionProtocolErrorTest {
     @ParameterizedTest(name = "unknown type in {0} -> {1}")
     @CsvSource("handshaking, ''", "showingPin, HidePin")
     fun `an unknown message type inside the handshake is a protocol error`(state: String, teardown: String) {
-        tv.toState(state).on(SessionEvent.UnknownMessageReceived(typeCode = 0x55))
+        tv.toState(state).on(SessionEvent.UnknownMessageReceived)
 
         assertThat(tv.state).isEqualTo(SessionState.Advertising)
         assertThat(tv.effects).containsExactlyElementsOf(
@@ -52,7 +52,7 @@ class ReceiverSessionProtocolErrorTest {
     @ParameterizedTest(name = "unknown type in {0} is ignored")
     @CsvSource("connected", "streaming")
     fun `an unknown message type after the handshake is ignored but proves the sender is alive`(state: String) {
-        tv.toState(state, at = 0).on(SessionEvent.UnknownMessageReceived(typeCode = 0x55), at = 2_500)
+        tv.toState(state, at = 0).on(SessionEvent.UnknownMessageReceived, at = 2_500)
 
         assertThat(tv.effects).isEmpty()
         tv.tick(at = 5_500)
