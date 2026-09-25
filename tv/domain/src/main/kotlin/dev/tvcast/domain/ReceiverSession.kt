@@ -27,6 +27,7 @@ import dev.tvcast.domain.SessionState.Streaming
  * (BYE, disconnect, second client) are handled once in [anyActive].
  */
 class ReceiverSession(
+    private val identity: ReceiverIdentity,
     private val trustStore: TrustStore,
     private val pins: PinGenerator,
     private val nonces: NonceGenerator,
@@ -58,14 +59,14 @@ class ReceiverSession(
     private fun hello(hello: HelloReceived, now: Long): Transition = when {
         hello.protocolVersion != PROTOCOL_VERSION -> versionMismatch()
         isTrusted(hello.senderId, hello.pairingToken) ->
-            Transition(connectedAt(hello.senderId, now), listOf(Effect.SendHelloAck(HelloStatus.OK)))
+            Transition(connectedAt(hello.senderId, now), listOf(Effect.SendHelloAck(HelloStatus.OK, identity)))
         else -> startPairing(hello, now)
     }
 
     private fun versionMismatch(): Transition = Transition(
         Advertising,
         listOf(
-            Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH),
+            Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH, identity),
             Effect.SendBye(ByeReason.VERSION_MISMATCH),
             Effect.CloseConnection,
         ),
@@ -81,7 +82,7 @@ class ReceiverSession(
         val nonce = nonces.next()
         return Transition(
             ShowingPin(hello.senderId, hello.senderName, pin, nonce, attemptsLeft = PAIRING_ATTEMPTS, since = now),
-            listOf(Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, nonce), Effect.ShowPin(pin, hello.senderName)),
+            listOf(Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, identity, nonce), Effect.ShowPin(pin, hello.senderName)),
         )
     }
 

@@ -92,7 +92,8 @@ sealed class SessionEvent(
 
 /** What the session asks its adapters (wire, screen, media, trust store) to do. */
 sealed interface Effect {
-    data class SendHelloAck(val status: HelloStatus, val nonce: Nonce? = null) : Effect
+    /** HELLO_ACK: [identity] is who this receiver is; [nonce] is set only for pairing_required. */
+    data class SendHelloAck(val status: HelloStatus, val identity: ReceiverIdentity, val nonce: Nonce? = null) : Effect
 
     /** Show [pin] on the TV, e.g. "Pair with [senderName]". */
     data class ShowPin(val pin: String, val senderName: String) : Effect
