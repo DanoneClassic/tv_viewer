@@ -1,14 +1,15 @@
 package dev.tvcast.transport.support
 
+import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.NonceGenerator
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
+import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.TokenGenerator
-import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.protocol.PROTOCOL_VERSION
 import dev.tvcast.transport.JcaHmacSha256
-import dev.tvcast.transport.ReceiverProfile
 import dev.tvcast.transport.SecureRandomSource
 import dev.tvcast.transport.SessionTicker
 import dev.tvcast.transport.TcpControlServer
@@ -29,13 +30,13 @@ class ServerFixture(
 
     val server = TcpControlServer(
         session = ReceiverSession(
+            identity = IDENTITY,
             trustStore = trustStore,
             pins = PinGenerator(random),
             nonces = NonceGenerator(random),
             tokens = TokenGenerator(random),
             verifier = PairingVerifier(JcaHmacSha256()),
         ),
-        profile = PROFILE,
         trustStore = trustStore,
         media = media,
         clock = clock,
@@ -58,10 +59,11 @@ class ServerFixture(
     companion object {
         const val SAFETY_MS = 5_000L
 
-        val PROFILE = ReceiverProfile(
+        val IDENTITY = ReceiverIdentity(
+            protocolVersion = PROTOCOL_VERSION,
             deviceId = "tv-1",
             deviceName = "Living Room",
-            display = ControlMessage.Display(1920, 1080, 60),
+            display = DisplayMode(1920, 1080, 60),
             videoCodecs = listOf("h264"),
             audioCodecs = listOf("pcm"),
         )

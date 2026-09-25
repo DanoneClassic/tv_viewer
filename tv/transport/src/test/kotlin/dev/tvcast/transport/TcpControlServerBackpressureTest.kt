@@ -3,6 +3,7 @@ package dev.tvcast.transport
 import dev.tvcast.domain.SessionState
 import dev.tvcast.protocol.ControlFrameCodec
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.transport.support.InMemoryTrustStore
 import dev.tvcast.transport.support.ManualTicker
 import dev.tvcast.transport.support.ScriptedChannel
 import dev.tvcast.transport.support.ServerFixture
@@ -25,7 +26,7 @@ import kotlin.concurrent.thread
 class TcpControlServerBackpressureTest {
 
     private val ticker = ManualTicker()
-    private val fixture = ServerFixture(ticker = ticker)
+    private val fixture = ServerFixture(trustStore = InMemoryTrustStore("mac-a" to "token-a"), ticker = ticker)
 
     @AfterEach
     fun stop() {
@@ -44,7 +45,9 @@ class TcpControlServerBackpressureTest {
     fun `a peer flooding while the loop is busy is held back by TCP instead of being buffered`() {
         Socket().use { flooder ->
             flooder.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), fixture.port))
-            fixture.awaitState<SessionState.Handshaking>()
+            // Connected first: inside the handshake an unknown type would end the session (§2.2).
+            flooder.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Hello(1, "mac-a", "MacBook", "token-a")))
+            fixture.awaitState<SessionState.Connected>()
             fixture.clock.hold()
             flooder.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Ping(1)))
             eventually { fixture.clock.holding }
@@ -63,7 +66,7 @@ class TcpControlServerBackpressureTest {
             fixture.clock.release()
             flood.join(ServerFixture.SAFETY_MS)
             assertThat(flood.isAlive).describedAs("the flood still not taken after the loop resumed").isFalse()
-            assertThat(fixture.server.state.value).isInstanceOf(SessionState.Handshaking::class.java)
+            assertThat(fixture.server.state.value).isInstanceOf(SessionState.Connected::class.java)
         }
     }
 
@@ -90,7 +93,7 @@ class TcpControlServerBackpressureTest {
         const val FLOOD_FRAMES = 1_100
         const val FLOOD_WINDOW_MS = 2_000L
 
-        /** Unknown type: needs no reply, so only input handling is exercised. */
+        /** Unknown type: once connected it needs no reply, so only input handling is exercised. */
         val BIG = ControlMessage.Unknown(0x55, JsonObject(mapOf("pad" to JsonPrimitive("x".repeat(60_000)))))
     }
 }

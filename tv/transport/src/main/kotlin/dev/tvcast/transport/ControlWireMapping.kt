@@ -2,15 +2,22 @@ package dev.tvcast.transport
 
 import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.ByeReason
+import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.HelloStatus
+import dev.tvcast.domain.Nonce
+import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
+import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlMessage
 
-/** docs/protocol.md §2.2: this receiver speaks wire protocol v1. */
-private const val PROTOCOL_VERSION = 1
+/** A frame as the decoder delivered it: a message, or the sender's protocol error (docs/protocol.md §2.1). */
+fun ControlDecodeResult.toSessionEvent(): SessionEvent = when (this) {
+    is ControlDecodeResult.Ok -> message.toSessionEvent()
+    is ControlDecodeResult.Error -> SessionEvent.ProtocolErrorReceived
+}
 
 /**
  * Translates a decoded frame into what the session understands. Frames the session has no
@@ -21,15 +28,19 @@ fun ControlMessage.toSessionEvent(): SessionEvent = when (this) {
     is ControlMessage.PairConfirm -> SessionEvent.PairConfirmReceived(proof)
     is ControlMessage.StreamStart -> SessionEvent.StreamStartReceived(StreamConfig(video.toDomain(), audio?.toDomain()))
     is ControlMessage.StreamStop -> SessionEvent.StreamStopReceived
+    is ControlMessage.StreamReconfigure ->
+        SessionEvent.StreamReconfigureReceived(VideoConfig(codec, width, height, fps, bitrate))
     is ControlMessage.Ping -> SessionEvent.PingReceived(t)
     is ControlMessage.Bye -> SessionEvent.ByeReceived(byeReasonOf(reason))
+    is ControlMessage.Unknown -> SessionEvent.UnknownMessageReceived
     else -> SessionEvent.FrameReceived
 }
 
 /** The wire message a session effect sends to the sender, or null when the effect is handled locally. */
-fun Effect.toWireMessage(profile: ReceiverProfile): ControlMessage? = when (this) {
-    is Effect.SendHelloAck -> profile.helloAck(status, nonce?.base64)
+fun Effect.toWireMessage(): ControlMessage? = when (this) {
+    is Effect.SendHelloAck -> identity.helloAck(status, nonce)
     is Effect.SendPairResult -> ControlMessage.PairResult(ok, pairingToken, attemptsLeft)
+    is Effect.SendStreamStarted -> ControlMessage.StreamStarted(mediaPort)
     is Effect.SendBye -> ControlMessage.Bye(reason.wire())
     Effect.RejectSecondClient -> ControlMessage.Bye(ByeReason.BUSY.wire())
     is Effect.SendPing -> ControlMessage.Ping(t)
@@ -37,16 +48,18 @@ fun Effect.toWireMessage(profile: ReceiverProfile): ControlMessage? = when (this
     else -> null
 }
 
-private fun ReceiverProfile.helloAck(status: HelloStatus, nonce: String?) = ControlMessage.HelloAck(
-    protocolVersion = PROTOCOL_VERSION,
+private fun ReceiverIdentity.helloAck(status: HelloStatus, nonce: Nonce?) = ControlMessage.HelloAck(
+    protocolVersion = protocolVersion,
     deviceId = deviceId,
     deviceName = deviceName,
     status = status.name.lowercase(),
-    nonce = nonce,
-    display = display,
+    nonce = nonce?.base64,
+    display = display.toWire(),
     videoCodecs = videoCodecs,
     audioCodecs = audioCodecs,
 )
+
+private fun DisplayMode.toWire() = ControlMessage.Display(width, height, refreshHz)
 
 /** The enum names are the wire strings upper-cased (docs/protocol.md §2.2 BYE reasons). */
 private fun ByeReason.wire(): String = name.lowercase()

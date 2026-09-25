@@ -24,7 +24,7 @@ class ReceiverSessionJourneyTest {
 
         assertThat(issued).isNotBlank()
         assertThat(tv.state).isEqualTo(SessionState.Connected(NEW_SENDER, lastFrameAt = 10_001, lastPingSentAt = 10_001))
-        assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK))
+        assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK, SessionHarness.IDENTITY))
         assertThat(tv.pinOnScreen).isNull()
     }
 

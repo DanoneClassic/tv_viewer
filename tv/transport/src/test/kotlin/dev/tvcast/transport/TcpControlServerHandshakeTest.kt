@@ -55,6 +55,33 @@ class TcpControlServerHandshakeTest {
     }
 
     @Test
+    fun `a message type the receiver does not know, sent before HELLO, ends the session with BYE protocol_error`() {
+        fixture.connect().use { sender ->
+            sender.sendRaw(unknownFrame())
+
+            assertThat(sender.receiveUntilClosed()).containsExactly(ControlMessage.Bye("protocol_error"))
+            fixture.awaitState<SessionState.Advertising>()
+        }
+    }
+
+    @Test
+    fun `a message type the receiver does not know is ignored once connected`() {
+        fixture.connect().use { sender ->
+            sender.send(ControlMessage.Hello(1, "mac-1", "MacBook", "known-token"))
+            sender.receive()
+
+            sender.sendRaw(unknownFrame())
+            sender.send(ControlMessage.Ping(7))
+
+            assertThat(sender.receive()).isEqualTo(ControlMessage.Pong(7))
+            assertThat(fixture.server.state.value).isInstanceOf(SessionState.Connected::class.java)
+        }
+    }
+
+    /** Type 0x55 is not in docs/protocol.md §2.2; its payload is still a well-formed JSON object. */
+    private fun unknownFrame(): ByteArray = byteArrayOf(0, 0, 0, 3, 0x55, '{'.code.toByte(), '}'.code.toByte())
+
+    @Test
     fun `the session starts out advertising`() {
         assertThat(fixture.server.state.value).isEqualTo(SessionState.Advertising)
     }
