@@ -11,6 +11,7 @@ import dev.tvcast.protocol.ControlMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -55,8 +57,14 @@ class TcpControlServer(
     /** The sender whose session is active; only the input loop touches it. */
     private var current: ControlConnection? = null
 
+    @Volatile
     private var listener: ServerSocket? = null
+
+    @Volatile
     private var acceptor: Thread? = null
+
+    @Volatile
+    private var loop: Job? = null
 
     /** Starts listening on [port] (0 = ephemeral) and returns the bound port. */
     fun start(port: Int = 0, address: InetAddress? = null): Int {
@@ -64,24 +72,43 @@ class TcpControlServer(
         listener = socket
         // accept() blocks its thread for the server's whole life, so it gets its own thread.
         acceptor = thread(name = "tvcast-control-accept", isDaemon = true) { acceptLoop(socket) }
-        scope.launch { for (input in inputs) handle(input) }
+        loop = scope.launch { for (input in inputs) handle(input) }
         scope.launch { ticker.ticks().collect { inputs.trySend(Input.Tick) } }
         return socket.localPort
     }
 
     /**
-     * Stops listening and drops the active sender (cancelling its reader closes its socket).
+     * Stops listening and ends the active session through [ReceiverSession] (so e.g. a running
+     * stream is stopped and the state is back to advertising when this returns).
      *
-     * A thread blocked in accept() keeps the listening socket alive until it wakes up, so
-     * close() waits for the accept loop to finish: when it returns, the port can be bound again.
-     * The input channel is closed first, so a sender that slips through in that window finds no
-     * one to hand it to and is hung up on at once.
+     * The input loop is stopped and joined first, which makes this thread the only one touching
+     * the session. A thread blocked in accept() keeps the listening socket alive until it wakes
+     * up, so close() also waits for the accept loop: when it returns, the port can be bound again.
+     * The input channel is closed before that, so a sender that slips through in that window finds
+     * no one to hand it to and is hung up on at once; senders still queued are hung up on as well.
      */
     fun close() {
+        scope.cancel()
+        runBlocking { loop?.join() }
         inputs.close()
         listener?.close()
-        scope.cancel()
         acceptor?.join()
+        hangUpQueued()
+        endSession()
+    }
+
+    private fun hangUpQueued() {
+        while (true) {
+            val input = inputs.tryReceive().getOrNull() ?: return
+            if (input is Input.Accepted) input.connection.close()
+        }
+    }
+
+    private fun endSession() {
+        val connection = current ?: return
+        current = null
+        connection.close()
+        apply(SessionEvent.Disconnected)
     }
 
     private fun acceptLoop(listener: ServerSocket) {
