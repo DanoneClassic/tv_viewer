@@ -14,6 +14,7 @@ import org.junit.platform.suite.api.Suite
  */
 @Suite
 @IncludeEngines("cucumber")
+@SelectClasspathResource("features/receiver/frame_reassembly.feature")
 @SelectClasspathResource("features/receiver/loss_tracking.feature")
 @SelectClasspathResource("features/receiver/keyframe_requests.feature")
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "dev.tvcast.protocol.steps.video")
