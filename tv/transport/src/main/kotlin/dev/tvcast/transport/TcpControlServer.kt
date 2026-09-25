@@ -98,6 +98,9 @@ class TcpControlServer(
      * up, so close() also waits for the accept loop: when it returns, the port can be bound again.
      * The input channel is cancelled before that, so a sender that slips through in that window
      * finds no one to hand it to and is hung up on at once; senders still queued are hung up on too.
+     *
+     * Blocks the calling thread until all of that is done (usually milliseconds, at most one
+     * effect's worth of adapter work), so the app must not call it on the Android main thread.
      */
     fun close() {
         scope.cancel()
