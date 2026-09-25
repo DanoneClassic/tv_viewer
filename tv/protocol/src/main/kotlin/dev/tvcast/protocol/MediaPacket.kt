@@ -67,7 +67,6 @@ class MediaPacket(val header: MediaPacketHeader, val payload: ByteArray) {
 
     companion object {
         const val HEADER_SIZE = 16
-        private const val PROTOCOL_VERSION = 1
         private const val FLAG_KEYFRAME = 0x01
         private const val FLAG_CODEC_CONFIG = 0x02
 
