@@ -141,3 +141,24 @@ never happens) until PIT's timeout. The 69 undetected mutants fall into the grou
 | `ControlConnection.kt:125` (`cutOffIfStuck`, `if (!writerDone.await(...))`) | RemoveConditionalMutator_EQUAL_IF | The mutant always closes the socket after the wait. `await` returns true only once the writer has counted down, and the writer counts down in its `finally` right after closing the socket itself, so the extra `close()` hits an already-closed socket (a no-op). |
 | `ControlConnection.kt:140` (`writeQueued`, `writerDone.countDown()`) | VoidMethodCallMutator | Without the count-down the watchdog always waits the full `closeTimeout` and then closes a socket the writer already closed. Only a daemon thread lives a little longer; nothing a peer or the server sees changes. |
 | `ControlConnection.kt:151` (`DEFAULT_CLOSE_TIMEOUT`) | PrimitiveReturnsMutator (NO_COVERAGE) | A companion getter for a default parameter value. Tests pass an explicit `closeTimeout` wherever it matters, and a 0 default only makes a stuck peer's close immediate, which no default-configured test can see without waiting a real second. |
+
+## :domain and :transport — T2.5
+
+PIT (`STRONGER`) at the tip of `feature/T2.5-tv-domain-followups`:
+- `:domain` **177 / 183 = 96.7 %** (threshold 85 %). The 6 undetected mutants are the ones already
+  listed in the `:domain` rows above (`dispatch`'s last `when` branch, the `Nonce`/`Base64`
+  null checks, `Nonce.getBase64`); none is in code T2.5 added.
+- `:transport` **204 / 271 = 75.3 %** (124 KILLED + 80 TIMED_OUT; 60 SURVIVED, 7 NO_COVERAGE),
+  threshold 70 %. The coroutine, thread-body, accept-loop, `ControlConnection` and
+  `JcaHmacSha256` rows of the T3.2 table still apply unchanged (line numbers in
+  `TcpControlServer.kt` moved by one to three). T2.5 moved every decision (decode errors,
+  unknown types, adapter failures) into `ReceiverSession`, which removed `received`,
+  `protocolError`, `sendToCurrent` and their rows. What is new or moved:
+
+| file:line | mutator | why equivalent |
+|---|---|---|
+| `ControlWireMapping.kt:19` (`ControlDecodeResult.toSessionEvent`, `is ControlDecodeResult.Error ->`) | RemoveConditionalMutator_EQUAL_IF | Last branch of an exhaustive `when` over the sealed `ControlDecodeResult`: once `Ok` is ruled out the check can only be true. |
+| `ControlWireMapping.kt:55` (`helloAck`, `status.name.lowercase()`), `:65` (`ByeReason.wire`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNull*`) | Same as the T3.2 rows (were `:44`, `:52`): null checks on JDK results that are never null. |
+| `ControlWireMapping.kt:56` (`helloAck`, `nonce?.base64`) | RemoveConditionalMutator_EQUAL_ELSE | Same as the T3.2 row (was `:31`): `Nonce` is a value class over a non-null `String`, so both branches give the same reference. |
+| `TcpControlServer.kt:223` (`execute`, `recipient?.send`) | RemoveConditionalMutator_EQUAL_IF | The null branch is unreachable now. `current` is cleared only together with `Disconnected` (hang-up, `close()`) or by `CloseConnection`, and the session answers both with `Advertising`, which emits no frame to the sender (an `AdapterFailure` there emits only `CloseConnection`); `RejectSecondClient` always has its newcomer. Before T2.5 the transport's own `protocolError()` sent BYE after a hang-up, which made this branch reachable. |
+| `TcpControlServer.kt:170` (`handle`, `is Input.Ended ->` and `input.connection === current` for `Ended`) | RemoveConditionalMutator_EQUAL_IF | Same two T3.2 rows (were `:171`): last branch of an exhaustive `when`, and the `Ended` race guard. The `Received` guard on `:169` stays KILLED by `TcpControlServerStaleInputTest`. |
