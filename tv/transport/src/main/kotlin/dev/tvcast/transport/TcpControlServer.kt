@@ -109,7 +109,16 @@ class TcpControlServer(
 
     private suspend fun execute(effect: Effect) {
         effect.toWireMessage(profile)?.let { message -> current?.let { sendQuietly(it, message) } }
-        if (effect == Effect.CloseConnection) dropCurrent()
+        runLocally(effect)
+    }
+
+    /** The effects that are not (only) a frame to the sender. */
+    private fun runLocally(effect: Effect) {
+        when (effect) {
+            is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
+            Effect.CloseConnection -> dropCurrent()
+            else -> Unit
+        }
     }
 
     private fun dropCurrent() {
