@@ -73,8 +73,15 @@ class AudioJitterBufferSteps {
         assertThat(buffer.isPlaying).isEqualTo(output.trim() == "resumed")
     }
 
+    // A while-loop on depthMs would spin forever once depthMs exceeds the
+    // catch-up threshold: every push that crosses it is immediately pulled
+    // back down to the target, so the loop condition never settles. Instead
+    // push exactly the packet count that takes depth from where it is now to
+    // the requested depth, one push at a time, so catch-up (if any) is free
+    // to act on the way there without the loop trying to out-race it.
     private fun pushUntilDepthReaches(depthMs: Int) {
-        while (buffer.depthMs < depthMs) {
+        val packetsToPush = (depthMs - buffer.depthMs) / PACKET_DURATION_MS
+        repeat(packetsToPush) {
             buffer.push(Unit)
         }
     }
