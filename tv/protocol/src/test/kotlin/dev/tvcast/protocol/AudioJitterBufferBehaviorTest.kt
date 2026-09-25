@@ -24,4 +24,24 @@ class AudioJitterBufferBehaviorTest {
         assertThat(buffer.depthMs).isZero()
         assertThat(buffer.isPlaying).isFalse()
     }
+
+    @Test
+    fun pullReturnsTheOldestQueuedPacketRatherThanAlwaysSilence() {
+        val buffer = AudioJitterBuffer<String>(packetDurationMs = 5)
+        buffer.push("first")
+        buffer.push("second")
+
+        assertThat(buffer.pull()).isEqualTo("first")
+    }
+
+    @Test
+    fun pullingOneOfSeveralPacketsDoesNotStopPlaybackWhileMoreRemain() {
+        val buffer = AudioJitterBuffer<Unit>(packetDurationMs = 5)
+        repeat(9) { buffer.push(Unit) } // 45 ms: past the 40 ms start threshold
+        check(buffer.isPlaying)
+
+        buffer.pull()
+
+        assertThat(buffer.isPlaying).isTrue()
+    }
 }
