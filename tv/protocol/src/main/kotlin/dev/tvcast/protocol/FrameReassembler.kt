@@ -29,9 +29,12 @@ data class ReassemblyOutcome(
  * a frame is never held back for an older one. frameIds are compared with
  * u32 serial-number arithmetic, so the frame after 2^32 - 1 is 0.
  *
+ * An incomplete frame whose first fragment arrived more than [staleLimitMs]
+ * ago is discarded as stale ([expireStale], also run on every [accept]).
+ *
  * Time is passed in as monotonic milliseconds; nothing here reads a clock.
  */
-class FrameReassembler {
+class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) {
     private val pending = LinkedHashMap<Long, PendingFrame>()
 
     /** Newest frame already completed or discarded; its fragments and older ones are ignored. */
@@ -45,31 +48,43 @@ class FrameReassembler {
     fun isPending(frameId: Long): Boolean = frameId in pending
 
     fun accept(packet: MediaPacket, nowMs: Long): ReassemblyOutcome {
+        val stale = expireStale(nowMs)
         val header = packet.header
-        if (!isAfterFloor(header.frameId)) return nothingCompleted()
-        val frame = pending.getOrPut(header.frameId) { PendingFrame(header) }
-        if (!frame.add(header, packet.payload)) return nothingCompleted()
-        return complete(frame)
+        if (!isAfterFloor(header.frameId)) return nothingCompleted(stale)
+        val frame = pending.getOrPut(header.frameId) { PendingFrame(header, nowMs) }
+        if (!frame.add(header, packet.payload)) return nothingCompleted(stale)
+        return complete(frame, stale)
     }
 
-    fun expireStale(@Suppress("UNUSED_PARAMETER") nowMs: Long): List<Long> = emptyList()
+    /** Discards incomplete frames older than the stale limit at [nowMs]; returns their frameIds. */
+    fun expireStale(nowMs: Long): List<Long> {
+        val stale = pending.values.filter { nowMs - it.firstArrivalMs > staleLimitMs }.map { it.first.frameId }
+        stale.forEach { discard(it) }
+        staleFrames += stale.size
+        return stale
+    }
 
-    private fun complete(frame: PendingFrame): ReassemblyOutcome {
+    private fun complete(frame: PendingFrame, stale: List<Long>): ReassemblyOutcome {
         val frameId = frame.first.frameId
-        pending.remove(frameId)
         val late = pending.keys.filter { isNewer(frameId, than = it) }
         late.forEach(pending::remove)
         lateFrames += late.size
         val missingBefore = floor?.let { frameId != (it + 1) and U32_MASK } ?: false
-        floor = frameId
-        return ReassemblyOutcome(frame.toFrame(), late, missingBefore)
+        discard(frameId)
+        return ReassemblyOutcome(frame.toFrame(), stale + late, missingBefore)
+    }
+
+    /** Forgets [frameId] and ignores its fragments, and those of older frames, from now on. */
+    private fun discard(frameId: Long) {
+        pending.remove(frameId)
+        if (isAfterFloor(frameId)) floor = frameId
     }
 
     private fun isAfterFloor(frameId: Long): Boolean = floor?.let { isNewer(frameId, than = it) } ?: true
 
-    private fun nothingCompleted() = ReassemblyOutcome(null, emptyList(), framesMissingBefore = false)
+    private fun nothingCompleted(stale: List<Long>) = ReassemblyOutcome(null, stale, framesMissingBefore = false)
 
-    private class PendingFrame(val first: MediaPacketHeader) {
+    private class PendingFrame(val first: MediaPacketHeader, val firstArrivalMs: Long) {
         private val fragments = HashMap<Int, ByteArray>()
 
         /** Adds a fragment; returns true once the frame has every fragment. */
@@ -87,12 +102,14 @@ class FrameReassembler {
         }
     }
 
-    private companion object {
-        const val U32_MASK = 0xFFFF_FFFFL
-        const val HALF_U32 = 0x8000_0000L
+    companion object {
+        /** docs/protocol.md §4 rule 5. */
+        const val DEFAULT_STALE_LIMIT_MS = 100L
+        private const val U32_MASK = 0xFFFF_FFFFL
+        private const val HALF_U32 = 0x8000_0000L
 
         /** u32 serial-number order: [a] is newer when it is less than half the ring ahead of [than]. */
-        fun isNewer(a: Long, than: Long): Boolean {
+        private fun isNewer(a: Long, than: Long): Boolean {
             val ahead = (a - than) and U32_MASK
             return ahead in 1 until HALF_U32
         }
