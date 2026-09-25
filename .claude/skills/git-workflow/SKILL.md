@@ -11,22 +11,22 @@ description: Branching, commit and merge rules for this repo — one branch per 
 - Branch off an up-to-date `main`. Rebase your own unpublished branch onto `main` when it moves, and never rewrite `main`.
 
 ## Commits (Conventional Commits)
+Commit messages are **one short line**: `type(scope): Name`. No body and no trailers (no `Co-Authored-By`).
 ```
-test(mac-protocol): decode rejects datagrams shorter than 16 bytes
-feat(mac-protocol): decode media packet header
-refactor(mac-protocol): extract flag parsing (CRAP 18 → 6)
+test(mac-protocol): Short datagram rejected
+feat(mac-protocol): Media header decode
+refactor(mac-protocol): Extract flag parsing
 ```
 Scopes: `mac-domain`, `mac-protocol`, `mac-infra`, `mac-ui`, `mac-app`, `tv-domain`, `tv-protocol`, `tv-transport`, `tv-platform`, `tv-ui`, `tv-app`, `specs`, `tools`, `build`, `docs`.
 - A `test:` commit comes before the `feat:` or `fix:` commit for the same behaviour, and the quality-gate verifies this.
 - Each commit compiles. A red test commit is allowed and expected to fail at test time, but it must not break the build of *other* targets.
-- Keep the subject line ≤ 72 chars, in the imperative mood. The body explains *why* when that is not obvious.
-- End commits with the co-author trailer from the session instructions.
+- Keep the subject a few words (well under 72 chars). Put any *why* in the PR, the report or the code comments, not in the commit.
 
 ## Merge (orchestrator only)
 ```bash
 git checkout feature/T1.2-media-header-codec && make gate
 # quality-gate agent → VERDICT: APPROVE
-git checkout main && git merge --no-ff feature/T1.2-media-header-codec -m "Merge T1.2: media header codec"
+git checkout main && git merge --no-ff feature/T1.2-media-header-codec -m "merge: T1.2 media header codec"
 make test && git branch -d feature/T1.2-media-header-codec
 ```
 
