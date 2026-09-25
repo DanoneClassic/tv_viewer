@@ -1,0 +1,138 @@
+package dev.tvcast.transport
+
+import dev.tvcast.domain.Effect
+import dev.tvcast.domain.ReceiverSession
+import dev.tvcast.domain.SessionEvent
+import dev.tvcast.domain.SessionState
+import dev.tvcast.domain.StreamConfig
+import dev.tvcast.domain.TrustStore
+import dev.tvcast.protocol.ControlDecodeResult
+import dev.tvcast.protocol.ControlMessage
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+
+/** The UDP media side as the control server sees it; the real receiver lands with M4. */
+interface MediaPipeline {
+    /** Opens the media receiver for [config] and returns the UDP port announced in STREAM_STARTED. */
+    fun start(config: StreamConfig): Int
+
+    fun stop()
+}
+
+/**
+ * Accepts control connections (docs/protocol.md §2) and drives one [ReceiverSession] with them.
+ * It only translates: socket events and frames become [SessionEvent]s, returned [Effect]s become
+ * frames, closes and adapter calls. Every input goes through one channel and is handled by one
+ * coroutine, so the session sees events strictly one at a time.
+ */
+class TcpControlServer(
+    private val session: ReceiverSession,
+    private val profile: ReceiverProfile,
+    private val trustStore: TrustStore,
+    private val media: MediaPipeline,
+    private val clock: MonotonicClock = SystemMonotonicClock(),
+    private val ticker: SessionTicker = SessionTicker(),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val mutableState = MutableStateFlow<SessionState>(SessionState.Advertising)
+
+    /** The session state after the latest event, for the UI (PIN screen, streaming, idle). */
+    val state: StateFlow<SessionState> = mutableState.asStateFlow()
+
+    private val scope = CoroutineScope(SupervisorJob() + io)
+    private val inputs = Channel<Input>(Channel.UNLIMITED)
+
+    /** The sender whose session is active; only the input loop changes it. */
+    @Volatile
+    private var current: ControlConnection? = null
+
+    private lateinit var listener: ServerSocket
+
+    /** Starts listening on [port] (0 = ephemeral) and returns the bound port. */
+    fun start(port: Int = 0, address: InetAddress? = null): Int {
+        listener = ServerSocket(port, BACKLOG, address)
+        scope.launch { acceptLoop() }
+        scope.launch { for (input in inputs) handle(input) }
+        return listener.localPort
+    }
+
+    fun close() {
+        scope.cancel()
+        listener.close()
+        current?.close()
+    }
+
+    private suspend fun acceptLoop() {
+        while (true) {
+            val socket = try {
+                listener.accept()
+            } catch (e: IOException) {
+                return
+            }
+            inputs.send(Input.Accepted(ControlConnection(socket, io)))
+        }
+    }
+
+    private suspend fun handle(input: Input) = when (input) {
+        is Input.Accepted -> accept(input.connection)
+        is Input.Received -> if (input.connection === current) received(input.result) else Unit
+    }
+
+    private suspend fun accept(connection: ControlConnection) {
+        current = connection
+        scope.launch {
+            connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
+        }
+        apply(SessionEvent.ClientConnected)
+    }
+
+    private suspend fun received(result: ControlDecodeResult) {
+        if (result is ControlDecodeResult.Ok) apply(result.message.toSessionEvent())
+    }
+
+    private suspend fun apply(event: SessionEvent) {
+        val transition = session.transition(mutableState.value, event, clock.nowMs())
+        mutableState.value = transition.state
+        transition.effects.forEach { execute(it) }
+    }
+
+    private suspend fun execute(effect: Effect) {
+        effect.toWireMessage(profile)?.let { message -> current?.let { sendQuietly(it, message) } }
+        if (effect == Effect.CloseConnection) dropCurrent()
+    }
+
+    private fun dropCurrent() {
+        current?.close()
+        current = null
+    }
+
+    /** A failed write means the peer is gone; its reader reports that as the end of the stream. */
+    private suspend fun sendQuietly(connection: ControlConnection, message: ControlMessage) {
+        try {
+            connection.send(message)
+        } catch (e: IOException) {
+            return
+        }
+    }
+
+    private sealed interface Input {
+        class Accepted(val connection: ControlConnection) : Input
+
+        class Received(val connection: ControlConnection, val result: ControlDecodeResult) : Input
+    }
+
+    private companion object {
+        const val BACKLOG = 4
+    }
+}
