@@ -32,7 +32,7 @@ fun ControlMessage.toSessionEvent(): SessionEvent = when (this) {
         SessionEvent.StreamReconfigureReceived(VideoConfig(codec, width, height, fps, bitrate))
     is ControlMessage.Ping -> SessionEvent.PingReceived(t)
     is ControlMessage.Bye -> SessionEvent.ByeReceived(byeReasonOf(reason))
-    is ControlMessage.Unknown -> SessionEvent.UnknownMessageReceived(code)
+    is ControlMessage.Unknown -> SessionEvent.UnknownMessageReceived
     else -> SessionEvent.FrameReceived
 }
 

@@ -60,7 +60,7 @@ class ReceiverSession(
 
     private fun handshaking(state: Handshaking, event: SessionEvent, now: Long): Transition = when (event) {
         is HelloReceived -> hello(event, now)
-        is UnknownMessageReceived -> protocolError(state)
+        UnknownMessageReceived -> protocolError(state)
         Tick -> closeAfter(state, state.since, HANDSHAKE_TIMEOUT_MS, now)
         else -> anyActive(state, event)
     }
@@ -91,13 +91,16 @@ class ReceiverSession(
         val nonce = nonces.next()
         return Transition(
             ShowingPin(hello.senderId, hello.senderName, pin, nonce, attemptsLeft = PAIRING_ATTEMPTS, since = now),
-            listOf(Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, identity, nonce), Effect.ShowPin(pin, hello.senderName)),
+            listOf(
+                Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, identity, nonce),
+                Effect.ShowPin(pin, hello.senderName),
+            ),
         )
     }
 
     private fun showingPin(state: ShowingPin, event: SessionEvent, now: Long): Transition = when (event) {
         is PairConfirmReceived -> pairConfirm(state, event.proof, now)
-        is UnknownMessageReceived -> protocolError(state)
+        UnknownMessageReceived -> protocolError(state)
         Tick -> pinWaitTick(state, now)
         else -> anyActive(state, event)
     }
