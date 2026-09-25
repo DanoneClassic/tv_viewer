@@ -80,6 +80,12 @@ sealed class SessionEvent(
     /** The sender sent a frame the protocol forbids (docs/protocol.md §2.1: oversize, not JSON, missing fields). */
     data object ProtocolErrorReceived : SessionEvent()
 
+    /**
+     * A frame of a type this receiver does not know (docs/protocol.md §2.2): ignored for forward
+     * compatibility, except inside the handshake.
+     */
+    data class UnknownMessageReceived(val typeCode: Int) : SessionEvent()
+
     /** Any other control frame (PONG, RECEIVER_REPORT echo, …); it only proves the peer is alive. */
     data object FrameReceived : SessionEvent()
 

@@ -11,6 +11,7 @@ import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
 import dev.tvcast.domain.SessionEvent.StreamStopReceived
 import dev.tvcast.domain.SessionEvent.Tick
+import dev.tvcast.domain.SessionEvent.UnknownMessageReceived
 import dev.tvcast.domain.SessionState.Advertising
 import dev.tvcast.domain.SessionState.Connected
 import dev.tvcast.domain.SessionState.Handshaking
@@ -53,6 +54,7 @@ class ReceiverSession(
 
     private fun handshaking(state: Handshaking, event: SessionEvent, now: Long): Transition = when (event) {
         is HelloReceived -> hello(event, now)
+        is UnknownMessageReceived -> protocolError(state)
         Tick -> closeAfter(state, state.since, HANDSHAKE_TIMEOUT_MS, now)
         else -> anyActive(state, event)
     }
@@ -89,6 +91,7 @@ class ReceiverSession(
 
     private fun showingPin(state: ShowingPin, event: SessionEvent, now: Long): Transition = when (event) {
         is PairConfirmReceived -> pairConfirm(state, event.proof, now)
+        is UnknownMessageReceived -> protocolError(state)
         Tick -> pinWaitTick(state, now)
         else -> anyActive(state, event)
     }
