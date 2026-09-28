@@ -22,6 +22,17 @@ struct StreamConfigNegotiationTests {
         #expect(config.codec == "h264")
     }
 
+    @Test(arguments: [
+        (Resolution(width: 1000, height: 2000), Resolution(width: 540, height: 1080)),
+        (Resolution(width: 4000, height: 800), Resolution(width: 1920, height: 384)),
+        (Resolution(width: 1920, height: 1080), Resolution(width: 1920, height: 1080)),
+    ])
+    func exceedingOnlyOneLimitStillScalesDown(mac: Resolution, expected: Resolution) {
+        let result = StreamConfigNegotiator.resolution(
+            tv: Resolution(width: 1920, height: 1080), mac: mac, profile: .lowLatency)
+        #expect(result == expected)
+    }
+
     @Test func picksH264AmongSeveralReceiverCodecs() throws {
         let config = try StreamConfigNegotiator.negotiate(
             tvDisplay: tv, tvVideoCodecs: ["hevc", "h264"], macDisplay: mac, profile: .lowLatency)
