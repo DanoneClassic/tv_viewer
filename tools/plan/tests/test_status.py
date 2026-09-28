@@ -63,3 +63,44 @@ def test_model_for_tier_follows_routing_table():
 def test_next_ready_skips_orchestrator_tasks_which_are_not_dispatchable():
     tasks = [task("A", agent="orchestrator"), task("B")]
     assert next_ready(tasks)["id"] == "B"
+
+
+REAL_SUBJECTS = [
+    "merge: T1.2 mac protocol codecs",
+    "merge: T3.2 tv TcpControlServer/ControlConnection",
+    "Merge T1.7: receiver session spec follow-ups + step glue",
+    "Merge T2.4: receiver session, pairing, keepalive (tv domain)",
+    "Merge T0.6: Swift test support (ExamplesTable, GoldenVectors) and Muter config",
+    "Merge ADR-005",
+    "Merge docs/plan-followups",
+    "merge: docs token-efficiency tasks T0.10-T0.15",
+    "Merge branch 'main' into feature/T0.13-tasks-yaml-briefs",
+    "Merge remote-tracking branch 'origin/main' into feature/T3.2-tv-tcp-control-server",
+]
+
+
+def test_merged_ids_understands_real_history_subject_shapes():
+    assert merged_ids(REAL_SUBJECTS) == {"T1.2", "T3.2", "T1.7", "T2.4", "T0.6"}
+
+
+def test_backfill_marks_tasks_done_without_merge_subjects():
+    out = apply_status([task("T0.1"), task("T0.7")], set(), set(), backfill={"T0.1"})
+    assert [t["status"] for t in out] == ["done", "todo"]
+
+
+def test_backfill_unlocks_dependents():
+    tasks = apply_status([task("T0.1"), task("T0.2", ["T0.1"])],
+                         set(), set(), backfill={"T0.1"})
+    assert next_ready(tasks)["id"] == "T0.2"
+
+
+def test_next_ready_never_returns_task_with_undone_dependency():
+    import itertools
+    graph = [task("A"), task("B", ["A"]), task("C", ["B"]), task("D", ["A", "C"])]
+    ids = [t["id"] for t in graph]
+    for size in range(len(ids) + 1):
+        for done in itertools.combinations(ids, size):  # includes out-of-order merges
+            picked = next_ready(apply_status(graph, set(done), set()))
+            if picked:
+                assert picked["id"] not in done
+                assert set(picked["deps"]) <= set(done)

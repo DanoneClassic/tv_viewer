@@ -61,6 +61,21 @@ def test_check_fails_when_tasks_yaml_is_missing(tmp_path):
     assert run(make_repo(tmp_path), "check") == 1
 
 
+def test_check_fails_when_plan_gained_a_row_missing_from_tasks_yaml(tmp_path):
+    root = make_repo(tmp_path)
+    run(root, "sync")
+    plan = tmp_path / "docs" / "plan.md"
+    plan.write_text(PLAN + "| T0.3 | third | tv-engineer | M | T0.2 |\n", encoding="utf-8")
+    assert run(root, "check") == 1
+
+
+def test_sync_reads_backfill_from_docs_done_txt(tmp_path):
+    root = make_repo(tmp_path)
+    (tmp_path / "docs" / "done.txt").write_text("# no merge subject\nT0.1\n\n", encoding="utf-8")
+    run(root, "sync")
+    assert [t["status"] for t in load(root)] == ["done", "todo"]
+
+
 def test_missing_plan_is_a_usage_error(tmp_path):
     assert run(str(tmp_path), "sync") == 2
 
