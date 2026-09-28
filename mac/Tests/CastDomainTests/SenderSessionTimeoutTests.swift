@@ -71,6 +71,8 @@ private let feature = "session/sender_session"
         .pingReceived(t: 42),
         .keyframeRequestReceived,
         .receiverReportReceived(ReceiverReport(received: 60, lost: 0, lateFrames: 0, jitterMs: 2, decodeMs: 5)),
+        .streamStartedReceived(mediaPort: 47_801),
+        .pairResultReceived(PairResult(ok: true, pairingToken: Fixture.token, attemptsLeft: 3)),
     ])
     func anyFrameFromTheReceiverRestartsTheHeartbeat(frame: SenderEvent) throws {
         var harness = SessionHarness()
@@ -122,5 +124,53 @@ private let feature = "session/sender_session"
 
         #expect(harness.label == stateName)
         #expect(effects.isEmpty)
+    }
+
+    /// The 5 s HELLO_ACK window starts when HELLO is sent, not when the session was created.
+    @Test func theHandshakeWindowStartsWhenHelloIsSent() throws {
+        var harness = SessionHarness()
+        try harness.drive(to: "connecting")
+        harness.clock.set(ms: 10_000)
+        harness.send(.connectionEstablished)
+
+        harness.clock.set(ms: 15_000)
+        harness.send(.tick)
+        #expect(harness.label == "handshaking")
+
+        harness.clock.set(ms: 15_001)
+        harness.send(.tick)
+        #expect(harness.label == "failed(timeout)")
+    }
+
+    /// A trusted receiver answers HELLO with ok: the heartbeat starts at that HELLO_ACK.
+    @Test func theHeartbeatStartsWhenTheHandshakeSucceeds() throws {
+        var harness = SessionHarness()
+        try harness.drive(to: "handshaking")
+        harness.clock.set(ms: 4_000)
+        harness.send(.helloAckReceived(Fixture.ack(.ok)))
+
+        harness.clock.set(ms: 7_000)
+        harness.send(.tick)
+        #expect(harness.label == "ready")
+
+        harness.clock.set(ms: 7_001)
+        harness.send(.tick)
+        #expect(harness.label == "failed(timeout)")
+    }
+
+    /// STREAM_STOP from the receiver is a frame too: the session it leaves in ready is alive from then on.
+    @Test func streamStopFromTheReceiverRestartsTheHeartbeat() throws {
+        var harness = SessionHarness()
+        try harness.drive(to: "streaming")
+        harness.clock.set(ms: 2_000)
+        harness.send(.streamStopReceived)
+
+        harness.clock.set(ms: 5_000)
+        harness.send(.tick)
+        #expect(harness.label == "ready")
+
+        harness.clock.set(ms: 5_001)
+        harness.send(.tick)
+        #expect(harness.label == "failed(timeout)")
     }
 }
