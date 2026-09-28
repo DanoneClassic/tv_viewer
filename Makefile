@@ -17,7 +17,7 @@ BASE    ?= main
 CHANGED_OUT ?= reports/changed.json
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate gate-changed \
-        tasks tasks-check next brief verdict mac-app tv-apk emu-up emu-link tv-install interop
+        tasks tasks-check next brief verdict merge-task mac-app tv-apk emu-up emu-link tv-install interop
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
@@ -70,7 +70,8 @@ mutation: mutation-mac mutation-tv
 mutation-mac:
 	@if [ -f mac/muter.conf.yml ]; then \
 	  mkdir -p reports/mutation/mac && \
-	  (cd mac && muter run --format plain $(if $(FILES),--files-to-mutate $(FILES),$(if $(MODULE),--files-to-mutate $$(find Sources/$(MODULE) -name '*.swift'))) > ../reports/mutation/mac/report.txt 2>&1); rc=$$?; \
+	  (cd mac && MODULE=$(MODULE) scripts/mutation-mac.sh > ../reports/mutation/mac/run.log 2>&1); rc=$$?; \
+	  grep -E '^(mutation-mac|timeout-guard):' reports/mutation/mac/run.log; \
 	  $(PY) -m tools.quiet.mutation --format muter reports/mutation/mac/report.txt; exit $$rc; \
 	else echo "mac/: muter not configured yet"; fi
 
@@ -92,6 +93,10 @@ gate-changed:
 ## Deterministic APPROVE/REJECT verdict JSON (reports/gate/verdict.json); runs the gates itself, does not replace `gate`.
 verdict:
 	$(PY) -m tools.gate --run
+
+merge-task:
+	@test -n "$(BRANCH)" || { echo "usage: make merge-task BRANCH=feature/T1.2-task-name"; exit 2; }
+	tools/merge-task.sh "$(BRANCH)"
 
 ## ---------- build / run ----------
 mac-app:
