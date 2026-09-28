@@ -99,4 +99,39 @@ private func frame(ofSize size: Int) -> Data {
         #expect(packetizer.nextSequence == 5)
         #expect(packetizer.nextFrameId == 9)
     }
+
+    @Test(arguments: [
+        (1, 1), (1184, 1), (1185, 2), (2368, 2), (2369, 3),
+    ])
+    func fragmentCountFollowsTheMaxPayloadBoundary(size: Int, expectedCount: Int) {
+        var packetizer = Packetizer()
+
+        let fragments = packetizer.packetize(frame(ofSize: size))
+
+        #expect(fragments.count == expectedCount)
+        #expect(fragments.allSatisfy { Int($0.fragmentCount) == expectedCount })
+        #expect(fragments.dropLast().allSatisfy { $0.payload.count == Packetizer.maxPayload })
+        #expect(fragments.last?.payload.count == size - (expectedCount - 1) * Packetizer.maxPayload)
+    }
+
+    @Test func countersAdvanceByFragmentsAndFramesAndWrap() {
+        var packetizer = Packetizer(nextSequence: 65535, nextFrameId: UInt32.max)
+
+        let fragments = packetizer.packetize(frame(ofSize: 2369))
+
+        #expect(fragments.map(\.sequence) == [65535, 0, 1])
+        #expect(fragments.map(\.frameId) == [UInt32.max, UInt32.max, UInt32.max])
+        #expect(packetizer.nextSequence == 2)
+        #expect(packetizer.nextFrameId == 0)
+    }
+
+    @Test func fragmentsOfASlicedFrameCarryTheSliceBytes() {
+        var packetizer = Packetizer()
+        let backing = frame(ofSize: 2000)
+        let slice = backing.dropFirst(10)
+
+        let fragments = packetizer.packetize(slice)
+
+        #expect(fragments.reduce(Data()) { $0 + $1.payload } == Data(slice))
+    }
 }

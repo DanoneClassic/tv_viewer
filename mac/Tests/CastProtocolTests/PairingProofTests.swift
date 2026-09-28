@@ -62,4 +62,23 @@ private func nonce(_ golden: GoldenCase) throws -> Data {
         #expect(base != PairingProof.make(pin: "1234", nonce: Data([2]), senderDeviceId: "a"))
         #expect(base != PairingProof.make(pin: "1234", nonce: Data([1]), senderDeviceId: "b"))
     }
+
+    @Test func verifyRejectsProofBoundToAnotherNonceOrDeviceId() {
+        let nonce = Data([1, 2, 3])
+        let proof = PairingProof.make(pin: "1234", nonce: nonce, senderDeviceId: "a")
+
+        #expect(PairingProof.verify(proof, pin: "1234", nonce: nonce, senderDeviceId: "a"))
+        #expect(!PairingProof.verify(proof, pin: "1234", nonce: Data([1, 2, 4]), senderDeviceId: "a"))
+        #expect(!PairingProof.verify(proof, pin: "1234", nonce: nonce, senderDeviceId: "b"))
+        #expect(!PairingProof.verify(proof, pin: "1235", nonce: nonce, senderDeviceId: "a"))
+    }
+
+    @Test func verifyRejectsTruncatedAndExtendedProofs() throws {
+        let nonce = Data([9])
+        let mac = try #require(Data(base64Encoded: PairingProof.make(pin: "1", nonce: nonce, senderDeviceId: "x")))
+
+        for bytes in [mac.dropLast(), mac + Data([0])] {
+            #expect(!PairingProof.verify(Data(bytes).base64EncodedString(), pin: "1", nonce: nonce, senderDeviceId: "x"))
+        }
+    }
 }

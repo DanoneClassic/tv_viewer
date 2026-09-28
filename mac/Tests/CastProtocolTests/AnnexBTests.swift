@@ -68,4 +68,36 @@ private let startCode: [UInt8] = [0, 0, 0, 1]
             try AnnexB.convert(avcc: Data([0, 0, 0, 1, 0x41]), nalLengthSize: size)
         }
     }
+
+    @Test func zeroLengthNalAtTheEndBecomesABareStartCode() throws {
+        let annexB = try AnnexB.convert(avcc: Data([0, 0, 0, 0]))
+
+        #expect(Array(annexB) == startCode)
+    }
+
+    @Test func readsMultiByteLengthFieldsBigEndian() throws {
+        let payload = [UInt8](repeating: 0x55, count: 258)
+        let avcc = Data([0, 0, 1, 2] + payload)
+
+        let annexB = try AnnexB.convert(avcc: avcc)
+
+        #expect(Array(annexB) == startCode + payload)
+    }
+
+    @Test func rejectsPayloadOneByteShorterThanDeclared() {
+        #expect(throws: AnnexB.Error.truncated) {
+            try AnnexB.convert(avcc: Data([0, 0, 0, 3, 0x41, 0x01]))
+        }
+    }
+
+    @Test func truncationAfterAValidNalStillThrows() {
+        #expect(throws: AnnexB.Error.truncated) {
+            try AnnexB.convert(avcc: Data([0, 0, 0, 1, 0x41, 0, 0]))
+        }
+    }
+
+    @Test func acceptsLengthFieldSizesOneAndFour() throws {
+        #expect(Array(try AnnexB.convert(avcc: Data([1, 0x41]), nalLengthSize: 1)) == startCode + [0x41])
+        #expect(Array(try AnnexB.convert(avcc: Data([0, 0, 0, 1, 0x41]), nalLengthSize: 4)) == startCode + [0x41])
+    }
 }
