@@ -1,0 +1,3 @@
+# Task ids that are done but have no `merge: T<id>` commit subject (read by tools.plan).
+# Verified against `git log --merges` and .agents/status.md; T0.7, T0.8 and CP-* are not done.
+T0.1
