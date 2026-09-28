@@ -43,8 +43,15 @@ public struct SenderSession: Sendable {
     }
 
     private func idle(_ current: SenderState, _ event: SenderEvent) -> Transition {
-        guard case .connectRequested(let tv) = event else { return Transition(current) }
-        return Transition(.connecting(tv), [.openConnection(tv.endpoint)])
+        switch event {
+        case .connectRequested(let tv):
+            return Transition(.connecting(tv), [.openConnection(tv.endpoint)])
+        case .stopRequested:
+            // Dismisses a failure.
+            return Transition(.idle)
+        default:
+            return Transition(current)
+        }
     }
 
     private func connecting(_ current: SenderState, _ tv: TVDevice, _ event: SenderEvent, _ now: Int64) -> Transition {
@@ -53,6 +60,8 @@ public struct SenderSession: Sendable {
             return Transition(.handshaking(tv, helloSentAt: now), [.sendHello(hello(for: tv))])
         case .connectionFailed:
             return failed(.connection)
+        case .stopRequested:
+            return Transition(.idle, [.closeConnection])
         default:
             return Transition(current)
         }
@@ -80,7 +89,7 @@ public struct SenderSession: Sendable {
         case .tick:
             return failIfOverdue(current, since: helloSentAt, limitMs: Self.handshakeTimeoutMs, now)
         default:
-            return Transition(current)
+            return anyConnected(current, event)
         }
     }
 
@@ -97,7 +106,7 @@ public struct SenderSession: Sendable {
     }
 
     private func awaitingPin(_ current: SenderState, _ pending: PendingPairing, _ event: SenderEvent) -> Transition {
-        guard case .pinSubmitted(let pin) = event else { return Transition(current) }
+        guard case .pinSubmitted(let pin) = event else { return anyConnected(current, event) }
         guard let proof = pending.flow.proof(pin: pin, senderDeviceId: identity.deviceId, signer: proofSigner) else {
             return Transition(current, [.rejectMalformedPin])
         }
@@ -105,7 +114,7 @@ public struct SenderSession: Sendable {
     }
 
     private func pairing(_ current: SenderState, _ pending: PendingPairing, _ event: SenderEvent, _ now: Int64) -> Transition {
-        guard case .pairResultReceived(let result) = event else { return Transition(current) }
+        guard case .pairResultReceived(let result) = event else { return anyConnected(current, event) }
         var flow = pending.flow
         switch flow.apply(result) {
         case .paired(let token):
@@ -138,16 +147,7 @@ public struct SenderSession: Sendable {
         _ event: SenderEvent,
         _ now: Int64
     ) -> Transition {
-        switch event {
-        case .stopRequested:
-            return Transition(.idle, [.stopMirroring, .sendBye(.user), .closeConnection])
-        case .byeReceived(.user):
-            return Transition(.idle, [.stopMirroring, .closeConnection])
-        case .byeReceived:
-            return failed(.protocolError, [.stopMirroring, .closeConnection])
-        default:
-            return live(current, link, event, now) { .streaming($0, config) }
-        }
+        live(current, link, event, now) { .streaming($0, config) }
     }
 
     /// Events a handshaken link (ready or streaming) handles the same way; `rebuild` puts an
@@ -165,8 +165,29 @@ public struct SenderSession: Sendable {
         case .tick:
             return keepalive(current, link, now, rebuild)
         default:
+            return anyConnected(current, event)
+        }
+    }
+
+    /// Events every state with an open control connection handles the same way.
+    private func anyConnected(_ current: SenderState, _ event: SenderEvent) -> Transition {
+        switch event {
+        case .stopRequested:
+            return Transition(.idle, current.teardown + [.sendBye(.user), .closeConnection])
+        case .byeReceived(let reason):
+            return bye(current, reason)
+        case .disconnected:
+            return failed(.connection, current.teardown)
+        default:
             return Transition(current)
         }
+    }
+
+    /// BYE `user` is a normal end; any other reason is an error the user sees.
+    private func bye(_ current: SenderState, _ reason: ByeReason) -> Transition {
+        let closing = current.teardown + [.closeConnection]
+        guard let failure = SessionFailure(bye: reason) else { return Transition(.idle, closing) }
+        return failed(failure, closing)
     }
 
     /// Drop a silent receiver, otherwise PING once a second.

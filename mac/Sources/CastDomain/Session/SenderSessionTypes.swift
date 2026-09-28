@@ -86,6 +86,8 @@ public enum SenderEvent: Sendable, Equatable {
     case startRequested(StreamConfig)
     case stopRequested
     case byeReceived(ByeReason)
+    /// The control connection was closed or broke without a BYE.
+    case disconnected
     /// PING{t} from the receiver.
     case pingReceived(t: Int64)
     case keyframeRequestReceived

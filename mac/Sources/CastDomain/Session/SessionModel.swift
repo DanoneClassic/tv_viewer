@@ -170,4 +170,16 @@ public enum SessionFailure: Sendable, Equatable {
     case busy
     /// Capture, encoding or the UDP sender failed on this Mac.
     case mirroring
+
+    /// The failure a BYE from the receiver stands for; nil for `user`, which is a normal end.
+    init?(bye reason: ByeReason) {
+        switch reason {
+        case .user: return nil
+        case .protocolError: self = .protocolError
+        case .timeout: self = .timeout
+        case .versionMismatch: self = .versionMismatch
+        case .pairingFailed: self = .pairingFailed
+        case .busy: self = .busy
+        }
+    }
 }
