@@ -233,6 +233,19 @@ class ControlConnectionTest {
             .isEqualTo(STUCK_FRAMES * ControlFrameCodec.encode(BIG).size)
     }
 
+    /** A refused sender is never read; its HELLO left unread would turn our close into a reset. */
+    @Test
+    fun `close delivers the queued frames even when incoming was never collected and the peer had sent something`() {
+        val (local, peer) = pair()
+        peer.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Ping(1)))
+        val connection = ControlConnection(local, closeTimeout = 1.minutes)
+        connection.send(ControlMessage.Bye("busy"))
+
+        connection.close()
+
+        assertThat(peer.getInputStream().readUntilEof()).isEqualTo(ControlFrameCodec.encode(ControlMessage.Bye("busy")))
+    }
+
     private companion object {
         const val SAFETY_MS = 5_000L
         const val MAX_SENDS = 10_000
