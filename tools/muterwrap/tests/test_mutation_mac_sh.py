@@ -179,7 +179,10 @@ def test_cleanup_retries_while_mac_mutated_is_briefly_undeletable(tmp_path):
     locked.mkdir(parents=True)
     (locked / "obj.o").write_text("x")
     locked.chmod(0o555)
-    unlocker = subprocess.Popen(["bash", "-c", f"sleep 1.5; chmod 755 '{locked}'"])
+    # The path goes through the environment, not argv: cleanup kills every
+    # process whose command line mentions mac_mutated.
+    unlocker = subprocess.Popen(["bash", "-c", 'sleep 1.5; chmod 755 "$LOCKED"'],
+                                env={**os.environ, "LOCKED": str(locked)})
     try:
         result = run_script(
             {"MUTATION_BUDGET": "5", "MUTATION_MAC_COMMAND": "true"},
