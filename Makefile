@@ -13,7 +13,7 @@ GRADLE_Q := tv/gradlew -p tv --quiet --console=plain
 MODULE  ?=
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate \
-        tasks tasks-check next brief verdict mac-app tv-apk emu-up emu-link tv-install interop
+        tasks tasks-check next brief verdict merge-task mac-app tv-apk emu-up emu-link tv-install interop
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
@@ -83,6 +83,10 @@ gate: test arch crap mutation
 ## Deterministic APPROVE/REJECT verdict JSON (reports/gate/verdict.json); runs the gates itself, does not replace `gate`.
 verdict:
 	$(PY) -m tools.gate --run
+
+merge-task:
+	@test -n "$(BRANCH)" || { echo "usage: make merge-task BRANCH=feature/T1.2-task-name"; exit 2; }
+	tools/merge-task.sh "$(BRANCH)"
 
 ## ---------- build / run ----------
 mac-app:
