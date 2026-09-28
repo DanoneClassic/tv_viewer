@@ -118,6 +118,36 @@ def test_passes_each_module_file_as_its_own_flag_and_skips_update_check(tmp_path
     assert "--skip-update-check" in args
 
 
+def test_files_narrow_the_run_to_exactly_those_files_one_flag_each(tmp_path):
+    mac_dir = make_fake_mac_dir(tmp_path)
+    (mac_dir / "Sources" / "CastDomain" / "Other.swift").write_text("// other\n")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_muter = fake_bin / "muter"
+    fake_muter.write_text('#!/bin/bash\nfor a in "$@"; do echo "ARG:$a"; done\n')
+    fake_muter.chmod(0o755)
+
+    result = run_script(
+        {"MUTATION_BUDGET": "5", "MODULE": "CastDomain",
+         "FILES": "Sources/CastProtocol/A.swift Sources/CastProtocol/B.swift",
+         "PATH": f"{fake_bin}:{os.environ['PATH']}"},
+        cwd=mac_dir,
+    )
+
+    assert result.returncode == 0
+    args = [l[4:] for l in result.stdout.splitlines() if l.startswith("ARG:")]
+    files = [args[i + 1] for i, a in enumerate(args) if a == "--files-to-mutate"]
+    assert files == ["Sources/CastProtocol/A.swift", "Sources/CastProtocol/B.swift"]
+
+
+def test_makefile_forwards_files_only_when_set():
+    def dry(*extra):
+        return subprocess.run(["make", "-n", "mutation-mac", *extra], cwd=str(REPO_ROOT),
+                              capture_output=True, text=True).stdout
+    assert "FILES=" not in dry()
+    assert "FILES=" in dry("FILES=Sources/CastProtocol/A.swift")
+
+
 CASTDOMAIN = Path(__file__).parent / "fixtures" / "castdomain"
 
 
