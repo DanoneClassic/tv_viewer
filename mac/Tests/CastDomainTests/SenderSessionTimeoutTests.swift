@@ -70,7 +70,7 @@ private let feature = "session/sender_session"
         SenderEvent.frameReceived,
         .pingReceived(t: 42),
         .keyframeRequestReceived,
-        .receiverReportReceived(ReceiverReport(received: 60, lost: 0, lateFrames: 0, jitterMs: 2, decodeMs: 5)),
+        .receiverReportReceived(ReceiverReport(received: 60, lost: 0, lateFrames: 0)),
         .streamStartedReceived(mediaPort: 47_801),
         .pairResultReceived(PairResult(ok: true, pairingToken: Fixture.token, attemptsLeft: 3)),
     ])

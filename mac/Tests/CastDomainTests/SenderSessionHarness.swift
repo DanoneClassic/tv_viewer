@@ -24,8 +24,10 @@ enum Fixture {
     static let nonce = Data(repeating: 7, count: 16)
     static let pin = "4821"
     static let token = "token-1"
-    static let video = VideoConfig(codec: "h264", width: 1920, height: 1080, fps: 60, bitrate: 12_000_000)
-    static let config = StreamConfig(video: video, audio: AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2))
+    static let video = StreamConfig(
+        codec: "h264", resolution: Resolution(width: 1920, height: 1080), fps: 60, bitrate: 12_000_000, maxBitrate: 12_000_000
+    )
+    static let config = StreamStart(video: video, audio: AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2))
 
     static func ack(_ status: HelloAckStatus, nonce: Data? = nil) -> HelloAck {
         HelloAck(status: status, receiver: receiver, nonce: nonce)

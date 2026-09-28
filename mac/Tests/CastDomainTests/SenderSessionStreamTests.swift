@@ -3,8 +3,10 @@ import Foundation
 import Testing
 import TestSupport
 
-private let report = ReceiverReport(received: 590, lost: 10, lateFrames: 1, jitterMs: 4, decodeMs: 6)
-private let lowerVideo = VideoConfig(codec: "h264", width: 1280, height: 720, fps: 60, bitrate: 6_000_000)
+private let report = ReceiverReport(received: 590, lost: 10, lateFrames: 1)
+private let lowerVideo = StreamConfig(
+    codec: "h264", resolution: Resolution(width: 1280, height: 720), fps: 60, bitrate: 6_000_000, maxBitrate: 12_000_000
+)
 
 @Suite struct SenderSessionStreamTests {
     /// STREAM_STARTED{mediaPort}: the receiver listens, so mirroring can start sending UDP there.
@@ -65,7 +67,7 @@ private let lowerVideo = VideoConfig(codec: "h264", width: 1280, height: 720, fp
         let effects = harness.send(.reconfigureRequested(lowerVideo))
         let started = harness.send(.streamStartedReceived(mediaPort: 47_801))
 
-        let reconfigured = StreamConfig(video: lowerVideo, audio: Fixture.config.audio)
+        let reconfigured = StreamStart(video: lowerVideo, audio: Fixture.config.audio)
         #expect(effects == [.sendStreamReconfigure(lowerVideo)])
         #expect(started == [.startMirroring(reconfigured, mediaPort: 47_801)])
     }

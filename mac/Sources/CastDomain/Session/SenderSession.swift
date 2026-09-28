@@ -152,7 +152,7 @@ public struct SenderSession: Sendable {
     private func streaming(
         _ current: SenderState,
         _ link: LiveLink,
-        _ config: StreamConfig,
+        _ config: StreamStart,
         _ event: SenderEvent,
         _ now: Int64
     ) -> Transition {
@@ -166,7 +166,7 @@ public struct SenderSession: Sendable {
         case .receiverReportReceived(let report):
             return Transition(current, [.applyReceiverReport(report)])
         case .reconfigureRequested(let video):
-            return Transition(.streaming(link, StreamConfig(video: video, audio: config.audio)), [.sendStreamReconfigure(video)])
+            return Transition(.streaming(link, StreamStart(video: video, audio: config.audio)), [.sendStreamReconfigure(video)])
         case .mirroringFailed:
             // The protocol has no "internal error" BYE reason; protocol_error is the closest one.
             return failed(.mirroring, current.teardown + [.sendBye(.protocolError), .closeConnection])

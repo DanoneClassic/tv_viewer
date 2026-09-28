@@ -93,30 +93,15 @@ public struct PairResult: Sendable, Equatable {
     }
 }
 
-/// The domain's view of STREAM_START (docs/protocol.md §2.2); CastProtocol maps it to the wire.
-public struct StreamConfig: Sendable, Equatable {
-    public let video: VideoConfig
+/// The domain's view of STREAM_START (docs/protocol.md §2.2): the negotiated video
+/// (`StreamConfig`, see StreamConfigNegotiator) plus optional audio. CastProtocol maps it to the wire.
+public struct StreamStart: Sendable, Equatable {
+    public let video: StreamConfig
     public let audio: AudioConfig?
 
-    public init(video: VideoConfig, audio: AudioConfig?) {
+    public init(video: StreamConfig, audio: AudioConfig?) {
         self.video = video
         self.audio = audio
-    }
-}
-
-public struct VideoConfig: Sendable, Equatable {
-    public let codec: String
-    public let width: Int
-    public let height: Int
-    public let fps: Int
-    public let bitrate: Int
-
-    public init(codec: String, width: Int, height: Int, fps: Int, bitrate: Int) {
-        self.codec = codec
-        self.width = width
-        self.height = height
-        self.fps = fps
-        self.bitrate = bitrate
     }
 }
 
@@ -129,23 +114,6 @@ public struct AudioConfig: Sendable, Equatable {
         self.codec = codec
         self.sampleRate = sampleRate
         self.channels = channels
-    }
-}
-
-/// A received RECEIVER_REPORT (counts since the previous report).
-public struct ReceiverReport: Sendable, Equatable {
-    public let received: Int
-    public let lost: Int
-    public let lateFrames: Int
-    public let jitterMs: Int
-    public let decodeMs: Int
-
-    public init(received: Int, lost: Int, lateFrames: Int, jitterMs: Int, decodeMs: Int) {
-        self.received = received
-        self.lost = lost
-        self.lateFrames = lateFrames
-        self.jitterMs = jitterMs
-        self.decodeMs = decodeMs
     }
 }
 

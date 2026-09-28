@@ -9,7 +9,7 @@ public enum SenderState: Sendable, Equatable {
     case awaitingPin(PendingPairing)
     case pairing(PendingPairing)
     case ready(LiveLink)
-    case streaming(LiveLink, StreamConfig)
+    case streaming(LiveLink, StreamStart)
     case failed(SessionFailure)
 }
 
@@ -83,7 +83,7 @@ public enum SenderEvent: Sendable, Equatable {
     case helloAckReceived(HelloAck)
     case pinSubmitted(String)
     case pairResultReceived(PairResult)
-    case startRequested(StreamConfig)
+    case startRequested(StreamStart)
     case stopRequested
     case byeReceived(ByeReason)
     /// The control connection was closed or broke without a BYE.
@@ -97,7 +97,7 @@ public enum SenderEvent: Sendable, Equatable {
     /// STREAM_STOP from the receiver.
     case streamStopReceived
     /// New video settings for the running stream (from the bitrate controller or the user).
-    case reconfigureRequested(VideoConfig)
+    case reconfigureRequested(StreamConfig)
     /// The mirroring pipeline (capture, encoder, UDP sender) failed.
     case mirroringFailed
     /// `SenderEffect.storeTrust` failed.
@@ -132,15 +132,15 @@ public enum SenderEffect: Sendable, Equatable {
     case hidePinPrompt
     case sendPairConfirm(proof: String)
     case storeTrust(receiverId: String, pairingToken: String)
-    case sendStreamStart(StreamConfig)
+    case sendStreamStart(StreamStart)
     case stopMirroring
     case sendBye(ByeReason)
     case closeConnection
     case reportFailure(SessionFailure)
     case rejectMalformedPin
     case sendPing(t: Int64)
-    case startMirroring(StreamConfig, mediaPort: Int)
-    case sendStreamReconfigure(VideoConfig)
+    case startMirroring(StreamStart, mediaPort: Int)
+    case sendStreamReconfigure(StreamConfig)
     case forceKeyframe
     case applyReceiverReport(ReceiverReport)
     case sendPong(t: Int64)
