@@ -32,4 +32,8 @@ enum BrowserReaction: Sendable, Equatable {
         default: self = .none
         }
     }
+
+    var clearsDevices: Bool { self == .reset || self == .resetAndFinish }
+
+    var endsStream: Bool { self == .resetAndFinish || self == .finish }
 }

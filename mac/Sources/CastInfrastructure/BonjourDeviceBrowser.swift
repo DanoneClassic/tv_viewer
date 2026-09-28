@@ -41,16 +41,7 @@ public final class BonjourDeviceBrowser: DeviceBrowser, @unchecked Sendable {
     }
 
     private func react(to reaction: BrowserReaction, _ continuation: AsyncStream<BrowseEvent>.Continuation) {
-        switch reaction {
-        case .none:
-            return
-        case .reset:
-            translator.reset().forEach { continuation.yield($0) }
-        case .resetAndFinish:
-            translator.reset().forEach { continuation.yield($0) }
-            continuation.finish()
-        case .finish:
-            continuation.finish()
-        }
+        translator.handle(reaction).forEach { continuation.yield($0) }
+        if reaction.endsStream { continuation.finish() }
     }
 }

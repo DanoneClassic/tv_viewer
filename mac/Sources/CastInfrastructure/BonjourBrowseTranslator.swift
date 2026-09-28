@@ -29,6 +29,11 @@ struct BonjourBrowseTranslator: Sendable {
         return [.reset]
     }
 
+    /// The events a browser state change produces; see `BrowserReaction.endsStream` for the rest.
+    mutating func handle(_ reaction: BrowserReaction) -> [BrowseEvent] {
+        reaction.clearsDevices ? reset() : []
+    }
+
     /// Valid receivers by id; when two services announce the same id, the first by name wins.
     private static func devicesById(_ services: [BonjourService]) -> [String: TVDevice] {
         let devices = services
