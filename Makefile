@@ -10,7 +10,7 @@ SWIFT   := cd mac && swift
 MODULE  ?=
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate \
-        mac-app tv-apk emu-up emu-link tv-install interop
+        tasks tasks-check next brief mac-app tv-apk emu-up emu-link tv-install interop
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
@@ -23,6 +23,20 @@ test-mac:
 
 test-tv:
 	@if [ -x tv/gradlew ]; then $(GRADLE) test; else echo "tv/: no gradle project yet"; fi
+
+## ---------- plan (docs/tasks.yaml, briefs) ----------
+tasks:
+	$(PY) -m tools.plan sync
+
+tasks-check:
+	$(PY) -m tools.plan check
+
+next:
+	@$(PY) -m tools.plan next
+
+brief:
+	@test -n "$(ID)" || { echo "usage: make brief ID=T1.2"; exit 2; }
+	$(PY) -m tools.plan brief $(ID)
 
 ## ---------- architecture ----------
 arch:

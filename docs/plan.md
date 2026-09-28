@@ -18,6 +18,12 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T0.8 | Reliable Swift mutation runs: Muter sometimes reuses a stale incremental build, so a mutant is reported as surviving although the tests kill it (found in the T2.1 gate). Make each mutant rebuild deterministically (e.g. touch or clean the mutated target), and add a regression check with a known-killed mutant | tools-engineer | M | T0.6 |
 | T0.7 | `make gate` wiring (test + arch + crap + mutation), `make emu-*` scripts, AVD creation | tools-engineer | S | T0.2–T0.6 |
 | T0.9 | `tools/crap` change detection: match git-diff paths to JaCoCo/llvm-cov paths, real method line ranges, diff against merge-base (found in the T1.5 gate) | tools-engineer | M | T0.2 |
+| T0.10 | Quiet make wrappers: full logs go to `reports/*.log`, stdout is one summary line (`PASS n` / `FAIL n: name: first error line`); `swift test -q`, gradle `--quiet --console=plain`; CRAP prints only functions over the threshold; mutation prints survivors as `file:line mutator` | tools-engineer | M | T0.7 |
+| T0.11 | `tools/gate.py`: deterministic verdict JSON (`APPROVE`/`REJECT` + reasons) from test, arch, crap, mutation results; TDD order check from `git log` (`test:` before `feat:` per scope); Conventional Commit format check; scan diff for `@Disabled` / `.disabled` | tools-engineer | M | T0.10 |
+| T0.12 | Incremental gate: `make gate-changed` maps `git diff` against merge-base to SwiftPM targets / Gradle modules, runs tests, Muter `--files-to-mutate` and PIT `targetClasses` only for them; full `make gate` stays the merge check | tools-engineer | M | T0.11 |
+| T0.13 | Machine-readable plan: `docs/tasks.yaml` (id, tier, deps, status, agent, files, protocol sections) kept in sync with this table; `make next` prints the next ready task; `tools/brief.py <id>` writes `.agents/briefs/<id>.md` with the relevant `protocol.md` excerpts and a fixed ≤10-line report template | tools-engineer | M | T0.7 |
+| T0.14 | Claude Code hooks in `.claude/settings.json`: PreToolUse blocks `--no-verify` and edits adding `@Disabled` / `.disabled`; PostToolUse runs `archlint` after Swift / Kotlin edits; SessionStart prints branch + task status in two lines; Stop refuses "done" while `make test` is red | tools-engineer | S | T0.11 |
+| T0.15 | `tools/merge-task.sh <branch>`: run `gate.py`, on APPROVE `git merge --no-ff`, delete the branch, set `done` in `tasks.yaml`; refuses on REJECT | tools-engineer | S | T0.11, T0.13 |
 
 ## M1 — Wire protocol (both sides tested against the same vectors)
 
