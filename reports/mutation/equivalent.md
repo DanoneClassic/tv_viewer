@@ -8,6 +8,73 @@
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:8 (`Nonce.bytes`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Decoder.decode`, which returns a new array or throws but never returns null. |
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:23 (`NonceGenerator.next`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Encoder.encodeToString`, which never returns null. |
 | tv/domain/src/main/kotlin/dev/tvcast/domain/SecretGenerators.kt:32 (`TokenGenerator.next`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNullExpressionValue`) | Null check on `Base64.Encoder.encodeToString`, which never returns null. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/MediaPacket.kt:59 (`equals`, `this === other` fast path) | BooleanFalseReturnValsMutator | `equals(this)` (reference equality) still correctly returns `true` if the `this === other` fast-path is forced to return `false` instead, because execution falls through to the structural checks (`other is MediaPacket`, `header == other.header`, `payload.contentEquals(other.payload)`), which are all trivially true when comparing an object to itself. No input distinguishes the two versions. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameCodec.kt:57 (elvis null-check on `payloadEncoders[message::class]`) | RemoveConditionalMutator_EQUAL_ELSE | `ControlMessage` is `sealed`; every concrete subtype is declared in ControlMessage.kt and has an entry in `payloadEncoders`. Nothing outside that file can add a new subtype, so the `?: error(...)` fallback is unreachable through the public API — no test can construct an unregistered `ControlMessage` to exercise it. |
+| tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameDecoder.kt:77 (`ControlPayloadDecoding.buildJson`, the `{ ignoreUnknownKeys = true }` lambda) | NullReturnValsMutator | The lambda's static type is `JsonBuilder.() -> Unit`; `Json { ... }` builds the return value by calling `apply(builderAction)` on a fresh `JsonBuilder`, which returns the receiver regardless of what the lambda itself returns. Forcing the lambda to return `null` instead of `Unit` changes a value nothing ever reads — `ignoreUnknownKeys = true` has already run by the time the lambda returns. Verified by hand: there is no way to observe `Json`'s resulting configuration change based on the block's return value. |
+
+These are the only three survivors left in `:protocol` after ADR-005's move back to
+kotlinx-serialization (`git show 9101520` / `docs/adr/005-json-library-in-protocol.md`)
+and after 613e8fd moved `ControlFrameDecoder`'s decoding out of a companion object:
+PIT score 252/255 = **99 %** (1 further mutant on `MediaPacket.equals` shows NO_COVERAGE
+rather than SURVIVED — see the equivalence reasoning in the table above, which applies
+regardless of PIT's exact bucket for it). Everything else PIT initially reported as a
+survivor was chased down and either killed with a behaviour test, or (the three rows
+above) confirmed genuinely equivalent by trying for an input that would tell the mutant
+apart from the original and failing to find one:
+
+- The `ControlWireDto` classes' getters (`HelloDto.getDeviceId`, `VideoConfigDto.getWidth`,
+  …) initially showed NO_COVERAGE, because every read inside their own `toMessage()`/
+  `from()` bodies compiles to a same-class `GETFIELD`, never a call to the generated public
+  getter. Reading the same property from a *different* class does call the real getter, so
+  `ControlWireDtoTest` (constructs every DTO and reads its fields directly, from outside the
+  DTO's own class) now covers and kills them — not documented as equivalent here, because
+  they weren't: they were genuinely untested until that test existed.
+- `ControlFrameCodec`'s `Json { encodeDefaults = true }` builder call initially showed
+  SURVIVED for the `setEncodeDefaults` removal mutant. Verified NOT equivalent by
+  temporarily removing the setting from the source and watching `ControlFrameCodecBehaviorTest`
+  fail (change reverted right after) — a real gap, not a coverage quirk. Moving the builder
+  call into its own private, non-inline `buildJson()` function (rather than leaving the call
+  inline in the property initializer) gave PIT a normal call boundary to instrument, and the
+  mutant now shows KILLED.
+- `ControlFrameDecoder`'s `ControlPayloadDecoding.json` had the same `setIgnoreUnknownKeys`
+  removal mutant SURVIVE even after that identical `buildJson()` extraction, because
+  `ControlPayloadDecoding.json` was a `val` computed once, at the object's first access.
+  PIT's coverage tool attributes a line hit to whichever single test happens to run first
+  and trigger that one-time initialization; every later test that decodes a message reuses
+  the already-built (or, under the mutation, already-misconfigured) `Json` instance without
+  ever re-executing line 77's `buildJson()` call, so only that one first-attributed test was
+  ever re-run against the mutant, and it happened not to exercise unknown-JSON-key
+  tolerance. Verified NOT equivalent the same way (temporarily removing the setting made
+  the new `ControlFrameCodecBehaviorTest` case
+  "PING with an unrecognised extra field still decodes because unknown JSON keys are
+  ignored" fail with a `ClassCastException`, change reverted right after). Fixed by calling
+  `buildJson()` fresh inside `decodeMessage()` on every invocation instead of memoizing it
+  in an object-level `val`: every test that calls `decodeMessage()` now gets its own
+  attributed hit on that line, and the mutant is KILLED.
+- `ControlPayloadDecoding.payloadDecoders`'s public getter (mutated by
+  `EmptyObjectReturnValsMutator`) showed NO_COVERAGE for the same reason as the
+  `ControlWireDto` getters above: `decodeMessage()`, in the same class, reads
+  `payloadDecoders[typeCode]` as a direct field access, never calling the generated getter.
+  Unlike the DTOs, `ControlPayloadDecoding` was `private` (file-scoped), so no test in a
+  different file could call the getter to force it — a case that could only be documented
+  as an unreachable-getter equivalent, not actually fixed, as written. Fixed instead by
+  widening `ControlPayloadDecoding` from `private` to `internal`: it stays invisible outside
+  `:protocol`, but `ControlPayloadDecodingTest` (a different file, same module) can now read
+  `ControlPayloadDecoding.payloadDecoders` directly, which does call the real getter. The
+  mutant is KILLED, and the test also pins down the message-type-code-to-decoder mapping as
+  a behaviour in its own right (every `ControlMessage.TYPE_*` constant has exactly one
+  registered decoder).
+- kotlinx-serialization's generated `$$serializer` classes (one per `@Serializable` DTO)
+  are excluded from PIT's `targetClasses` in build.gradle.kts: they are compiler codegen
+  (the encode/decode loop over kotlinx's own `Encoder`/`Decoder` API), not logic this
+  branch wrote. `*$Companion` is **not** excluded: `MediaPacket`'s companion holds
+  `decode`/`encodedFlags`/`streamFor`, and `ControlFrameDecoder`'s decoding logic lives in
+  the top-level `internal object ControlPayloadDecoding` (moved out of a companion object
+  entirely, not merely left unexcluded), both hand-written and both mutated and killed like
+  any other class. The only generated per-DTO companion member is the thin `serializer()`
+  accessor kotlinx adds to each `ControlWireDto`'s existing companion (it already declares
+  `from()`); that accessor is exercised (and killable) via every encode/decode path, so no
+  separate exclusion is needed for it.
 
 ## Verified-killed survivors misreported by Muter (T2.1, `mac/Sources/CastDomain/TVDevice.swift`)
 
@@ -45,3 +112,61 @@ tool-verified false negatives.
 If a future `muter`/SwiftPM version fixes the incremental-build staleness, re-run
 `muter run --files-to-mutate mac/Sources/CastDomain/TVDevice.swift` and this section
 should be deleted once the tool agrees.
+
+## :transport — T3.2
+
+PIT (`STRONGER`) on `tv/transport` at the tip of `feature/T3.2-tv-tcp-control-server` (after the
+quality-gate fixes: domain-driven close, bounded queues, adapter-failure handling, `ControlChannel` seam,
+the API 28 close watchdog and the accept loop that survives a failed connection setup; head `3e76a1c`):
+**207 / 276 detected = 75.0 %** (114 KILLED + 93 TIMED_OUT; 62 SURVIVED, 7 NO_COVERAGE), threshold 70 %.
+The denominator is PIT's full count; nothing is excluded from mutation. TIMED_OUT mutants are real
+detections: they are mutants that make a socket test hang (e.g. a loop that never ends, a close that
+never happens) until PIT's timeout. The 69 undetected mutants fall into the groups below. Paths are
+`tv/transport/src/main/kotlin/dev/tvcast/transport/`.
+
+| file:line | mutator | why equivalent (or not deterministically testable) |
+|---|---|---|
+| Coroutine bodies: `ControlConnection.kt:62-68` (`incoming$1`, `incoming$1$1`), `TcpControlServer.kt:87-88` (`start$2`, `start$3`, `start$3$1`), `:107` (`close$1`, `runBlocking { loop.join() }`), `:121-125` (`runLoop`, `runLoop$2$1`, `runLoop$2$2`), `:160` (`attach$1`), `:178-181` (`accept$1`, `accept$1$1`), `SessionTicker.kt:27-29` (`ticks$1`): 48 mutants (42 SURVIVED, 6 NO_COVERAGE) | VoidMethodCallMutator (`ResultKt.throwOnFailure`), NullReturnValsMutator (`invokeSuspend` / `emit` / `$lambda$0` return), RemoveConditional EQUAL_IF/ELSE on the `COROUTINE_SUSPENDED` checks | Compiler-generated coroutine state-machine code, not source logic. `throwOnFailure` only rethrows when a continuation is resumed with an exception, and here that happens only on cancellation, when the coroutine is being torn down anyway. The return values of `launch` / `channelFlow` / `flow` / `select`-clause / `runBlocking` bodies, of the `awaitClose` block and of `collect` lambdas are thrown away by the builder. The `COROUTINE_SUSPENDED` checks guard calls whose suspension doesn't change the path taken. The writer and the reader's socket I/O were moved out of coroutines (a writer thread, `trySendBlocking`) to remove most of this noise. What's left is the minimum a `Flow`/`Channel`-based design needs. |
+| `ControlConnection.kt:113` (`readFrames`, `buffer.copyOf`), `ControlWireMapping.kt:44` (`status.name.lowercase()`), `:52` (`ByeReason.wire`), `JcaHmacSha256.kt:12` (`Mac.doFinal`), `TcpControlServer.kt:137` (`ServerSocket.accept`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNull*`) | Kotlin's null checks on platform-typed JDK results that are never null. Same reasoning as the `:domain` rows above. |
+| `ControlWireMapping.kt:31` (`toWireMessage`, `nonce?.base64`) | RemoveConditionalMutator_EQUAL_ELSE | `Nonce` is a value class over a non-null `String`, so `nonce?.base64` compiles to a null check whose two branches both give the same reference (null or the string). |
+| `TcpControlServer.kt:171` (`handle`, `is Input.Ended ->`), `:203` (`received`, `is ControlDecodeResult.Error ->`) | RemoveConditionalMutator_EQUAL_IF | Last branch of an exhaustive `when` over a sealed type: the check can only be true (same as the `ReceiverSession.dispatch` row above). |
+| `TcpControlServer.kt:260` (`sendToCurrent`, `current?.send`) | RemoveConditionalMutator_EQUAL_IF | The null branch can't be reached: `StartMedia` is emitted only from Connected, which is entered through a live channel. (The row used to cover `dropCurrent` too, but its null branch is reachable: when the sender hangs up and a teardown adapter throws, `protocolError()` runs with `current` already cleared. The quality gate killed it with `TcpControlServerAdapterFailureTest` "a media receiver that fails to stop after the sender hung up does not stop the server".) |
+| `TcpControlServer.kt:264` (`dropCurrent`, `current?.close()`) | RemoveConditionalMutator_EQUAL_IF | Reachable with `current == null` on that same adapter-failure path, but only from `execute`, which catches the resulting exception from `runLocally`; `protocolError()` ignores the result, so nothing changes that anyone can observe. |
+| `TcpControlServer.kt:171` (`handle`, `input.connection === current` for `Ended`) | RemoveConditionalMutator_EQUAL_IF | **Race guard, not strictly equivalent.** The `Received` guard on the line above is now killed deterministically by `TcpControlServerStaleInputTest`: the `ScriptedChannel` seam orders a dropped sender's frame before the next sender's. `Ended` is sent by the server's own reader after the channel's flow completes, and nothing the test controls marks that moment. Ordering it against the next sender's input would need a hook inside the server's reader. |
+| `TcpControlServer.kt:138` (`acceptLoop`, `if (!attach(...)) return`) | RemoveConditionalMutator_EQUAL_ELSE | `attach` fails only after `close()` cancelled the input channel, and by then the listening socket is closed too. A mutant that keeps looping goes straight back into `accept()`, which throws, and the loop returns anyway. |
+| `TcpControlServer.kt:60` (`inputs` undelivered-element handler, return value) | NullReturnValsMutator | The handler's `Unit` result is ignored by the channel. Its behaviour, hanging up on a queued or late sender, is killed by the two lifecycle tests for senders handed over at or after close (the `is Input.Accepted` check and the `abort()` call on the same line are KILLED). |
+| `ControlConnection.kt:77` (`send`, `offer(...)` result) | RemoveConditionalMutator_EQUAL_IF | `offer` is reached only when `remainingCapacity() > 1`, and only the input loop sends, so it always succeeds. The capacity boundary itself is killed by the `StalledSocket` test that queues exactly `outboundCapacity` frames. |
+| `ControlConnection.kt:113` (`readFrames`, `if (!deliver(frame)) return`) | RemoveConditionalMutator_EQUAL_ELSE | `deliver` refuses a frame only once the flow's channel is closed, which happens when the collector stopped. That in turn closes the connection, so the next `read` returns end of stream and the loop returns one read later. |
+| `ControlConnection.kt:50` (writer thread body), `:96` (close watchdog thread body), `TcpControlServer.kt:86` (accept thread body) | NullReturnValsMutator | A `thread { }` body returns `Unit` into `Thread.run`, which ignores it. |
+| `ControlConnection.kt:125` (`cutOffIfStuck`, `if (!writerDone.await(...))`) | RemoveConditionalMutator_EQUAL_IF | The mutant always closes the socket after the wait. `await` returns true only once the writer has counted down, and the writer counts down in its `finally` right after closing the socket itself, so the extra `close()` hits an already-closed socket (a no-op). |
+| `ControlConnection.kt:140` (`writeQueued`, `writerDone.countDown()`) | VoidMethodCallMutator | Without the count-down the watchdog always waits the full `closeTimeout` and then closes a socket the writer already closed. Only a daemon thread lives a little longer; nothing a peer or the server sees changes. |
+| `ControlConnection.kt:151` (`DEFAULT_CLOSE_TIMEOUT`) | PrimitiveReturnsMutator (NO_COVERAGE) | A companion getter for a default parameter value. Tests pass an explicit `closeTimeout` wherever it matters, and a 0 default only makes a stuck peer's close immediate, which no default-configured test can see without waiting a real second. |
+
+## :domain and :transport — T2.5
+
+PIT (`STRONGER`) at the tip of `feature/T2.5-tv-domain-followups`:
+- `:domain` **177 / 183 = 96.7 %** (threshold 85 %). The 6 undetected mutants are the ones already
+  listed in the `:domain` rows above (`dispatch`'s last `when` branch, the `Nonce`/`Base64`
+  null checks, `Nonce.getBase64`); none is in code T2.5 added.
+- `:transport` mutation score fluctuates **74.9–75.3 %** across otherwise-identical runs
+  (threshold 70 %): the TIMED_OUT mutants below are true detections (PIT waits out its timeout
+  on a hung socket test), and which of them time out versus simply survive shifts by a mutant or
+  two run to run under load; KILLED + SURVIVED + NO_COVERAGE stay fixed. A representative run:
+  **204 / 271 = 75.3 %** (124 KILLED + 80 TIMED_OUT; 60 SURVIVED, 7 NO_COVERAGE). The coroutine,
+  thread-body, accept-loop, `ControlConnection` and `JcaHmacSha256` rows of the T3.2 table still
+  apply, with `TcpControlServer.kt` line numbers updated for T2.5's refactor: coroutine bodies
+  `:86-88` (`start$2`/`start$3`/`start$3$1`), `:106` (`close$1`), `:120-125` (`runLoop`), `:159`
+  (`attach$1`), `:177-180` (`accept$1`/`accept$1$1`); `:85` (accept thread body); `:59` (the
+  `inputs` undelivered-element handler); `:132` (`ServerSocket.accept` null check); `:137`
+  (`acceptLoop`, `if (!attach(...)) return`); `:253` (`dropCurrent`, `current?.close()`).
+  T2.5 moved every decision (decode errors, unknown types, adapter failures) into
+  `ReceiverSession`, which removed `received`, `protocolError`, `sendToCurrent` and their rows.
+  What is new or moved:
+
+| file:line | mutator | why equivalent |
+|---|---|---|
+| `ControlWireMapping.kt:19` (`ControlDecodeResult.toSessionEvent`, `is ControlDecodeResult.Error ->`) | RemoveConditionalMutator_EQUAL_IF | Last branch of an exhaustive `when` over the sealed `ControlDecodeResult`: once `Ok` is ruled out the check can only be true. |
+| `ControlWireMapping.kt:55` (`helloAck`, `status.name.lowercase()`), `:65` (`ByeReason.wire`) | VoidMethodCallMutator (removed `Intrinsics.checkNotNull*`) | Same as the T3.2 rows (were `:44`, `:52`): null checks on JDK results that are never null. |
+| `ControlWireMapping.kt:56` (`helloAck`, `nonce?.base64`) | RemoveConditionalMutator_EQUAL_ELSE | Same as the T3.2 row (was `:31`): `Nonce` is a value class over a non-null `String`, so both branches give the same reference. |
+| `TcpControlServer.kt:223` (`execute`, `recipient?.send`) | RemoveConditionalMutator_EQUAL_IF | The null branch is unreachable now. `current` is cleared only together with `Disconnected` (hang-up, `close()`) or by `CloseConnection`, and the session answers both with `Advertising`, which emits no frame to the sender (an `AdapterFailure` there emits only `CloseConnection`); `RejectSecondClient` always has its newcomer. Before T2.5 the transport's own `protocolError()` sent BYE after a hang-up, which made this branch reachable. |
+| `TcpControlServer.kt:170` (`handle`, `is Input.Ended ->` and `input.connection === current` for `Ended`) | RemoveConditionalMutator_EQUAL_IF | Same two T3.2 rows (were `:171`): last branch of an exhaustive `when`, and the `Ended` race guard. The `Received` guard on `:169` stays KILLED by `TcpControlServerStaleInputTest`. |

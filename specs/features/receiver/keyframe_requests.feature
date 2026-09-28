@@ -16,7 +16,20 @@ Feature: Decodability gate and keyframe requests
       | 11      | false      | dropped  |
       | 12      | false      | dropped  |
       | 13      | true       | decoded  |
+      | 14      | false      | dropped  |
+
+  @protocol-4.3
+  Scenario Outline: a keyframe reopens the gate for the frames after it
+    Given a decodability gate for the video stream
+    And frame 10 was lost
+    And keyframe 13 has been decoded
+    When frame <frameId> arrives with keyframe <isKeyframe>
+    Then the frame is <decision>
+
+    Examples: decoded once the gate has reopened
+      | frameId | isKeyframe | decision |
       | 14      | false      | decoded  |
+      | 15      | false      | decoded  |
 
   Rule: losing a frame while the gate is already closed keeps it closed and does not reopen it early
 

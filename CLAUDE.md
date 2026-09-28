@@ -79,7 +79,7 @@ Environment: `JAVA_HOME=/opt/homebrew/opt/openjdk@17`, `ANDROID_HOME=/opt/homebr
 
 - `main` is always green. Nobody commits directly to `main`, and a hook enforces this.
 - One task = one branch: `feature/<task-id>-<slug>` (for example `feature/T1.2-media-header-codec`), `fix/…`, `chore/…`, `docs/…`.
-- Use Conventional Commits: `test:`, `feat:`, `refactor:`, `fix:`, `docs:`, `chore:`, `build:`, with a scope (`mac-protocol`, `tv-domain`, …).
+- Use Conventional Commits: `test:`, `feat:`, `refactor:`, `fix:`, `docs:`, `chore:`, `build:`, with a scope (`mac-protocol`, `tv-domain`, …). A commit message is one short line, `type(scope): Name`, with no body and no trailers.
 - Merge with `git merge --no-ff` only after `make gate` passes on the branch, then delete the branch.
 - Checkpoints are annotated tags `cp-A`, `cp-B`, … created after emulator verification (skill `emulator-checkpoint`).
 - Parallel subagents work in separate git worktrees on their own branches. The orchestrator merges.

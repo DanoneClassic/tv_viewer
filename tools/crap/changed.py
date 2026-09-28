@@ -47,9 +47,39 @@ def span_intersects_changed(changed_line_numbers: Set[int], start_line: int, end
     return any(start_line <= line <= end_line for line in changed_line_numbers)
 
 
+def lines_for_file(changed_lines: Dict[str, Set[int]], file: str) -> Set[int]:
+    """Union of changed line numbers for any diff path that resolves to `file`.
+
+    `git diff` paths are repo-relative from the repo root (e.g.
+    ``tv/protocol/src/main/kotlin/dev/tvcast/protocol/FrameReassembler.kt``),
+    while a coverage tool's own path can be shorter (JaCoCo reports
+    ``<package>/<sourcefilename>``, e.g.
+    ``dev/tvcast/protocol/FrameReassembler.kt``) or already match exactly
+    (the Swift adapter's lizard paths). Treat one path as matching another
+    when they are equal or one is a path-boundary suffix of the other, so
+    both shapes resolve to the same set of changed lines.
+    """
+    result: Set[int] = set()
+    for diff_path, lines in changed_lines.items():
+        if _paths_match(diff_path, file):
+            result.update(lines)
+    return result
+
+
+def _paths_match(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    return a.endswith("/" + b) or b.endswith("/" + a)
+
+
 def git_changed_lines(ref: str, cwd: str) -> Dict[str, Set[int]]:
+    # Diff from merge-base(ref, HEAD) to HEAD (the `...` three-dot form),
+    # not `ref` directly: a plain two-dot diff compares ref's tree to the
+    # working tree, so any commit ref has picked up *after* the branch
+    # point (e.g. main moving on while this branch is in flight) shows up
+    # as a "changed" line even though this branch never touched it.
     result = subprocess.run(
-        ["git", "diff", "-U0", ref],
+        ["git", "diff", "-U0", f"{ref}...HEAD"],
         cwd=cwd,
         check=True,
         capture_output=True,

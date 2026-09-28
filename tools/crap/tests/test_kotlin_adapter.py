@@ -51,3 +51,26 @@ def test_method_with_zero_lines_gets_full_coverage():
     no_branch = by_name["fullyCoveredNoBranch"]
     assert no_branch.comp == 1
     assert no_branch.cov == 1.0
+
+
+def test_method_end_line_extends_to_just_before_the_next_method_in_the_class():
+    # Reproduces the bug: with end_line == start_line, an edit anywhere in
+    # a method's body except its very first line is invisible to
+    # --changed-since. `classify` starts at line 8 and the next method
+    # (`neverCalled`) starts at line 20, so classify's body spans 8..19.
+    methods = parse_jacoco_xml(_xml_text())
+    by_name = {m.name: m for m in methods}
+    assert by_name["addTwo"].end_line == 7  # up to just before classify (line 8)
+    assert by_name["classify"].end_line == 19  # up to just before neverCalled (line 20)
+
+
+def test_last_method_in_a_class_falls_back_to_its_own_start_line_when_no_better_bound_exists():
+    # `fullyCoveredNoBranch` (line 28) is the last method in the class, so
+    # there is no next-sibling line to bound it. The fixture's
+    # <sourcefile> only lists covered lines up to 8, which is below the
+    # method's own start line, so the approximation falls back to the
+    # method's start line rather than shrinking below it.
+    methods = parse_jacoco_xml(_xml_text())
+    by_name = {m.name: m for m in methods}
+    last_method = by_name["fullyCoveredNoBranch"]
+    assert last_method.end_line == last_method.line == 28

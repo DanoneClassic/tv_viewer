@@ -1,15 +1,20 @@
 package dev.tvcast.domain
 
+import dev.tvcast.domain.SessionEvent.AdapterFailure
 import dev.tvcast.domain.SessionEvent.ByeReceived
 import dev.tvcast.domain.SessionEvent.ClientConnected
 import dev.tvcast.domain.SessionEvent.Disconnected
 import dev.tvcast.domain.SessionEvent.HelloReceived
+import dev.tvcast.domain.SessionEvent.MediaStarted
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
 import dev.tvcast.domain.SessionEvent.PingReceived
+import dev.tvcast.domain.SessionEvent.ProtocolErrorReceived
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
+import dev.tvcast.domain.SessionEvent.StreamReconfigureReceived
 import dev.tvcast.domain.SessionEvent.StreamStopReceived
 import dev.tvcast.domain.SessionEvent.Tick
+import dev.tvcast.domain.SessionEvent.UnknownMessageReceived
 import dev.tvcast.domain.SessionState.Advertising
 import dev.tvcast.domain.SessionState.Connected
 import dev.tvcast.domain.SessionState.Handshaking
@@ -23,10 +28,12 @@ import dev.tvcast.domain.SessionState.Streaming
  * It holds no mutable state and reads no clock: the caller keeps the current state,
  * feeds every control-channel event plus a periodic [SessionEvent.Tick] with a
  * monotonic `now` in ms, and executes the returned [Effect]s through its adapters.
- * Each state has its own small handler; events shared by all live states
- * (BYE, disconnect, second client) are handled once in [anyActive].
+ * Each state has its own small handler; events shared by all live states (BYE, disconnect,
+ * second client, the sender's protocol errors, failures of the receiver's own adapters) are
+ * handled once in [anyActive]. The adapters only translate; every decision is made here.
  */
 class ReceiverSession(
+    private val identity: ReceiverIdentity,
     private val trustStore: TrustStore,
     private val pins: PinGenerator,
     private val nonces: NonceGenerator,
@@ -46,26 +53,29 @@ class ReceiverSession(
 
     private fun advertising(event: SessionEvent, now: Long): Transition = when (event) {
         ClientConnected -> Transition(Handshaking(since = now))
+        // The session already ended, but the failure cut its batch short: make sure it is closed.
+        is AdapterFailure -> Transition(Advertising, listOf(Effect.CloseConnection))
         else -> Transition(Advertising)
     }
 
     private fun handshaking(state: Handshaking, event: SessionEvent, now: Long): Transition = when (event) {
         is HelloReceived -> hello(event, now)
+        UnknownMessageReceived -> protocolError(state)
         Tick -> closeAfter(state, state.since, HANDSHAKE_TIMEOUT_MS, now)
         else -> anyActive(state, event)
     }
 
     private fun hello(hello: HelloReceived, now: Long): Transition = when {
-        hello.protocolVersion != PROTOCOL_VERSION -> versionMismatch()
+        hello.protocolVersion != identity.protocolVersion -> versionMismatch()
         isTrusted(hello.senderId, hello.pairingToken) ->
-            Transition(connectedAt(hello.senderId, now), listOf(Effect.SendHelloAck(HelloStatus.OK)))
+            Transition(connectedAt(hello.senderId, now), listOf(Effect.SendHelloAck(HelloStatus.OK, identity)))
         else -> startPairing(hello, now)
     }
 
     private fun versionMismatch(): Transition = Transition(
         Advertising,
         listOf(
-            Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH),
+            Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH, identity),
             Effect.SendBye(ByeReason.VERSION_MISMATCH),
             Effect.CloseConnection,
         ),
@@ -81,12 +91,16 @@ class ReceiverSession(
         val nonce = nonces.next()
         return Transition(
             ShowingPin(hello.senderId, hello.senderName, pin, nonce, attemptsLeft = PAIRING_ATTEMPTS, since = now),
-            listOf(Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, nonce), Effect.ShowPin(pin, hello.senderName)),
+            listOf(
+                Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, identity, nonce),
+                Effect.ShowPin(pin, hello.senderName),
+            ),
         )
     }
 
     private fun showingPin(state: ShowingPin, event: SessionEvent, now: Long): Transition = when (event) {
         is PairConfirmReceived -> pairConfirm(state, event.proof, now)
+        UnknownMessageReceived -> protocolError(state)
         Tick -> pinWaitTick(state, now)
         else -> anyActive(state, event)
     }
@@ -128,6 +142,8 @@ class ReceiverSession(
             Connected(state.senderId, lastFrameAt = now, lastPingSentAt = state.lastPingSentAt),
             listOf(Effect.StopMedia),
         )
+        is MediaStarted -> Transition(state, listOf(Effect.SendStreamStarted(event.mediaPort)))
+        is StreamReconfigureReceived -> Transition(state.copy(config = state.config.copy(video = event.video)))
         Tick -> liveTick(state, state.lastFrameAt, state.lastPingSentAt, now) { state.copy(lastPingSentAt = now) }
         else -> anyActive(state, event)
     }
@@ -171,13 +187,19 @@ class ReceiverSession(
         Disconnected -> Transition(Advertising, state.teardown)
         SecondClientConnected -> Transition(state, listOf(Effect.RejectSecondClient))
         is PingReceived -> Transition(state, listOf(Effect.SendPong(t = event.t)))
+        ProtocolErrorReceived -> protocolError(state)
+        // The protocol has no "internal error" reason; protocol_error is the closest one.
+        is AdapterFailure -> protocolError(state)
         else -> Transition(state)
     }
 
-    private companion object {
-        /** docs/protocol.md: this receiver speaks wire protocol v1 only. */
-        const val PROTOCOL_VERSION = 1
+    /** docs/protocol.md §2.1: undo what the state started, tell the sender BYE protocol_error, close. */
+    private fun protocolError(state: SessionState) = Transition(
+        Advertising,
+        state.teardown + Effect.SendBye(ByeReason.PROTOCOL_ERROR) + Effect.CloseConnection,
+    )
 
+    private companion object {
         /** docs/protocol.md §2.4: 3 attempts per nonce. */
         const val PAIRING_ATTEMPTS = 3
 

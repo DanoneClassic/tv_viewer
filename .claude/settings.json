@@ -6,6 +6,7 @@
   },
   "permissions": {
     "allow": [
+      "Bash(git merge:*)", "Bash(git push:*)",
       "Bash(make:*)", "Bash(swift build:*)", "Bash(swift test:*)", "Bash(swift package:*)",
       "Bash(./gradlew:*)", "Bash(tv/gradlew:*)", "Bash(python3 -m pytest:*)", "Bash(python3 tools/:*)",
       "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git add:*)", "Bash(git commit:*)",

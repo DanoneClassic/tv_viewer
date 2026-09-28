@@ -65,9 +65,39 @@ class ReceiverSessionSteps {
         repeat(times) { tv.confirmWrongPin() }
     }
 
-    @When("a client B connects and sends HELLO")
-    fun secondClient() {
+    @When("a client B connects")
+    fun secondClientConnects() {
         tv.on(SessionEvent.SecondClientConnected)
+    }
+
+    @When("the sender disconnects")
+    fun senderDisconnects() {
+        tv.on(SessionEvent.Disconnected)
+    }
+
+    @When("STREAM_STOP is received")
+    fun streamStopReceived() {
+        tv.on(SessionEvent.StreamStopReceived)
+    }
+
+    @When("PING with t {long} is received")
+    fun pingReceived(t: Long) {
+        tv.on(SessionEvent.PingReceived(t))
+    }
+
+    @When("an unknown message type is received at time {long} ms")
+    fun unknownMessageAt(at: Long) {
+        tv.on(SessionEvent.UnknownMessageReceived, at = at)
+    }
+
+    @When("STREAM_RECONFIGURE with new video settings is received")
+    fun streamReconfigureReceived() {
+        tv.on(SessionEvent.StreamReconfigureReceived(SessionHarness.RECONFIGURED_VIDEO))
+    }
+
+    @When("PING with t {long} is received at time {long} ms")
+    fun pingReceivedAtTime(t: Long, at: Long) {
+        tv.on(SessionEvent.PingReceived(t), at = at)
     }
 
     @When("the current time reaches {long} ms with no frame received")
@@ -114,14 +144,56 @@ class ReceiverSessionSteps {
         assertThat(tv.effects).containsExactly(Effect.RejectSecondClient)
     }
 
+    @Then("a PING is sent")
+    fun aPingSent() {
+        assertThat(tv.keepaliveSent).anyMatch { it.startsWith("PING ") }
+    }
+
+    @Then("no PING is sent")
+    fun noPingSent() {
+        assertThat(tv.keepaliveSent).noneMatch { it.startsWith("PING ") }
+    }
+
+    @Then("PONG with t {long} is sent")
+    fun pongWithTSent(t: Long) {
+        assertThat(tv.keepaliveSent).contains("PONG $t")
+    }
+
+    @Then("the PIN is hidden")
+    fun pinIsHidden() {
+        assertThat(tv.pinOnScreen).isNull()
+    }
+
+    @Then("no effect is produced")
+    fun noEffectProduced() {
+        assertThat(tv.effects).isEmpty()
+    }
+
+    @Then("the streamed video settings are updated")
+    fun streamedVideoUpdated() {
+        val streaming = tv.state as SessionState.Streaming
+        assertThat(streaming.config.video).isEqualTo(SessionHarness.RECONFIGURED_VIDEO)
+    }
+
+    @Then("the streamed audio settings are unchanged")
+    fun streamedAudioUnchanged() {
+        val streaming = tv.state as SessionState.Streaming
+        assertThat(streaming.config.audio).isEqualTo(SessionHarness.CONFIG.audio)
+    }
+
     private companion object {
         val events: Map<String, (SessionHarness) -> Unit> = mapOf(
             "a client connects" to { it.connect() },
             "HELLO with a known pairingToken is received" to { it.helloKnown() },
             "HELLO with an unknown or missing pairingToken is received" to { it.helloUnknown() },
+            "HELLO with a mismatched protocol version is received" to { it.hello(SessionHarness.KNOWN_SENDER, SessionHarness.KNOWN_TOKEN, version = 2) },
             "PAIR_CONFIRM with a correct proof is received" to { it.confirmCorrectPin() },
             "STREAM_START is received" to { it.startStream() },
+            "STREAM_STOP is received" to { it.on(SessionEvent.StreamStopReceived) },
             "BYE with reason user is received" to { it.bye(ByeReason.USER) },
+            "the sender disconnects" to { it.on(SessionEvent.Disconnected) },
+            "a malformed frame is received" to { it.on(SessionEvent.ProtocolErrorReceived) },
+            "an unknown message type is received" to { it.on(SessionEvent.UnknownMessageReceived) },
         )
 
         val effects: Map<String, (SessionHarness) -> Unit> = mapOf(
@@ -130,11 +202,14 @@ class ReceiverSessionSteps {
                 assertThat(tv.effects).isEmpty()
             },
             "HELLO_ACK status ok is sent" to { tv ->
-                assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK))
+                assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK, SessionHarness.IDENTITY))
             },
             "STREAM_STARTED is sent" to { tv ->
-                // The media adapter opens the UDP port and answers STREAM_STARTED{mediaPort}.
-                assertThat(tv.effects).containsExactly(Effect.StartMedia(SessionHarness.CONFIG))
+                // The media adapter opens the UDP port; its port is then announced in STREAM_STARTED.
+                assertThat(tv.effects).containsExactly(
+                    Effect.StartMedia(SessionHarness.CONFIG),
+                    Effect.SendStreamStarted(SessionHarness.MEDIA_PORT),
+                )
             },
             "a 4-digit PIN is shown on screen" to { tv ->
                 val shown = tv.effects.filterIsInstance<Effect.ShowPin>().single()
@@ -159,6 +234,42 @@ class ReceiverSessionSteps {
             },
             "BYE with reason pairing_failed is sent" to { tv ->
                 assertThat(tv.effects).contains(Effect.SendBye(ByeReason.PAIRING_FAILED), Effect.CloseConnection)
+            },
+            "HELLO_ACK version_mismatch and BYE are sent" to { tv ->
+                assertThat(tv.effects).contains(
+                    Effect.SendHelloAck(HelloStatus.VERSION_MISMATCH, SessionHarness.IDENTITY),
+                    Effect.SendBye(ByeReason.VERSION_MISMATCH),
+                    Effect.CloseConnection,
+                )
+            },
+            "media is stopped" to { tv ->
+                assertThat(tv.effects).containsExactly(Effect.StopMedia)
+            },
+            "BYE with reason timeout is sent" to { tv ->
+                assertThat(tv.effects).contains(
+                    Effect.SendBye(ByeReason.TIMEOUT),
+                    Effect.CloseConnection,
+                )
+            },
+            "BYE with reason protocol_error is sent" to { tv ->
+                assertThat(tv.effects).contains(
+                    Effect.SendBye(ByeReason.PROTOCOL_ERROR),
+                    Effect.CloseConnection,
+                )
+            },
+            "BYE with reason protocol_error is sent, PIN is hidden" to { tv ->
+                assertThat(tv.effects).contains(
+                    Effect.SendBye(ByeReason.PROTOCOL_ERROR),
+                    Effect.CloseConnection,
+                    Effect.HidePin,
+                )
+            },
+            "BYE with reason protocol_error is sent, media stopped" to { tv ->
+                assertThat(tv.effects).contains(
+                    Effect.SendBye(ByeReason.PROTOCOL_ERROR),
+                    Effect.CloseConnection,
+                    Effect.StopMedia,
+                )
             },
         )
     }

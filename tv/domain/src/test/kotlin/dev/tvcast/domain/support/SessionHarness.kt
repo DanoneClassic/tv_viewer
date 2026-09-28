@@ -2,11 +2,13 @@ package dev.tvcast.domain.support
 
 import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.ByeReason
+import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.Nonce
 import dev.tvcast.domain.NonceGenerator
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
+import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
@@ -26,10 +28,18 @@ import dev.tvcast.domain.VideoConfig
 class SessionHarness(
     pinDraw: Int = 4242,
     val trustStore: InMemoryTrustStore = InMemoryTrustStore(mapOf(KNOWN_SENDER to KNOWN_TOKEN)),
+    identity: ReceiverIdentity = IDENTITY,
+    /** The UDP port the (pretend) media receiver listens on once started. */
+    private val mediaPort: Int = MEDIA_PORT,
+    /** Adapters that throw: the harness then answers with the matching failure event. */
+    private val failing: Set<Adapter> = emptySet(),
 ) {
+    enum class Adapter { MEDIA_START, MEDIA_STOP, TRUST_STORE }
+
     private val verifier = PairingVerifier(JcaHmacSha256())
     private val random = ScriptedRandomSource(pinDraw, firstByte = 0)
     val session = ReceiverSession(
+        identity = identity,
         trustStore = trustStore,
         pins = PinGenerator(random),
         nonces = NonceGenerator(random),
@@ -63,27 +73,67 @@ class SessionHarness(
     var mediaRunningWith: StreamConfig? = null
         private set
 
+    /**
+     * Feeds [event] and plays the adapters for its effects, in order. An adapter that answers
+     * with an event of its own (the media port, say) ends the batch and that event is fed next,
+     * as the Transition contract asks; [effects] then holds the effects of the whole chain.
+     */
     fun on(event: SessionEvent, at: Long = now): SessionHarness {
         now = at
-        val transition = session.transition(state, event, at)
-        state = transition.state
-        effects = transition.effects
-        effects.forEach(::perform)
+        val chain = mutableListOf<Effect>()
+        var next: SessionEvent? = event
+        while (next != null) {
+            val transition = session.transition(state, next, at)
+            state = transition.state
+            next = performUntilAnswered(transition.effects, chain)
+        }
+        effects = chain
         return this
     }
 
-    private fun perform(effect: Effect) {
+    private fun performUntilAnswered(batch: List<Effect>, chain: MutableList<Effect>): SessionEvent? {
+        for (effect in batch) {
+            chain += effect
+            perform(effect)?.let { return it }
+        }
+        return null
+    }
+
+    /** Plays the adapter for [effect]; returns the event the adapter answers with, if any. */
+    private fun perform(effect: Effect): SessionEvent? {
+        when (effect) {
+            is Effect.StartMedia -> return startMedia(effect)
+            Effect.StopMedia -> return stopMedia()
+            is Effect.StoreTrust -> return storeTrust(effect)
+            else -> Unit
+        }
         when (effect) {
             is Effect.ShowPin -> showPin(effect)
             Effect.HidePin -> hidePin()
             is Effect.SendPing -> keepaliveSent += "PING ${effect.t}"
             is Effect.SendPong -> keepaliveSent += "PONG ${effect.t}"
             is Effect.SendHelloAck -> nonceOnWire = effect.nonce
-            is Effect.StoreTrust -> trustStore.put(effect.senderId, effect.pairingToken)
-            is Effect.StartMedia -> mediaRunningWith = effect.config
-            Effect.StopMedia -> mediaRunningWith = null
             else -> Unit
         }
+        return null
+    }
+
+    private fun startMedia(effect: Effect.StartMedia): SessionEvent {
+        if (Adapter.MEDIA_START in failing) return SessionEvent.MediaStartFailed
+        mediaRunningWith = effect.config
+        return SessionEvent.MediaStarted(mediaPort)
+    }
+
+    private fun stopMedia(): SessionEvent? {
+        if (Adapter.MEDIA_STOP in failing) return SessionEvent.MediaStopFailed
+        mediaRunningWith = null
+        return null
+    }
+
+    private fun storeTrust(effect: Effect.StoreTrust): SessionEvent? {
+        if (Adapter.TRUST_STORE in failing) return SessionEvent.TrustStoreFailed
+        trustStore.put(effect.senderId, effect.pairingToken)
+        return null
     }
 
     private fun showPin(effect: Effect.ShowPin) {
@@ -152,10 +202,24 @@ class SessionHarness(
         const val KNOWN_SENDER = "mac-device-A"
         const val KNOWN_TOKEN = "known-token-of-A"
         const val NEW_SENDER = "mac-device-new"
+        const val MEDIA_PORT = 50_000
+
+        /** What this test TV announces in every HELLO_ACK. */
+        val IDENTITY = ReceiverIdentity(
+            protocolVersion = 1,
+            deviceId = "tv-living-room",
+            deviceName = "Living Room TV",
+            display = DisplayMode(width = 3840, height = 2160, refreshHz = 60),
+            videoCodecs = listOf("h264"),
+            audioCodecs = listOf("pcm"),
+        )
         val CONFIG = StreamConfig(
             video = VideoConfig(codec = "h264", width = 1920, height = 1080, fps = 60, bitrate = 12_000_000),
             audio = AudioConfig(codec = "pcm", sampleRate = 48_000, channels = 2),
         )
+
+        /** A STREAM_RECONFIGURE payload distinct from [CONFIG]'s video, to prove it is applied. */
+        val RECONFIGURED_VIDEO = VideoConfig(codec = "h264", width = 1280, height = 720, fps = 30, bitrate = 6_000_000)
 
         fun nameOf(state: SessionState): String = when (state) {
             SessionState.Advertising -> "advertising"
