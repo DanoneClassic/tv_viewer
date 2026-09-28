@@ -118,6 +118,38 @@ def test_passes_each_module_file_as_its_own_flag_and_skips_update_check(tmp_path
     assert "--skip-update-check" in args
 
 
+CASTDOMAIN = Path(__file__).parent / "fixtures" / "castdomain"
+
+
+def test_a_finished_run_prints_and_writes_the_adjusted_summary(tmp_path):
+    mac_dir = make_fake_mac_dir(tmp_path)
+    report_dir = tmp_path / "reports" / "mutation" / "mac"
+    fake_muter = write_executable(tmp_path / "muter.sh", f'''
+cat "{CASTDOMAIN / 'report.txt'}"
+cp "{CASTDOMAIN / 'not-applied.txt'}" "{report_dir / 'not-applied.txt'}"
+''')
+
+    result = run_script({"MUTATION_BUDGET": "10", "MUTATION_MAC_COMMAND": str(fake_muter)},
+                        cwd=mac_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert "11/11" in result.stdout
+    assert (report_dir / "summary.json").is_file()
+
+
+def test_a_not_applied_record_from_an_earlier_run_is_discarded(tmp_path):
+    mac_dir = make_fake_mac_dir(tmp_path)
+    report_dir = tmp_path / "reports" / "mutation" / "mac"
+    (report_dir / "not-applied.txt").write_text("TVDevice_77_28_2730\n")
+    fake_muter = write_executable(tmp_path / "muter.sh", f'cat "{CASTDOMAIN / "report.txt"}"\n')
+
+    result = run_script({"MUTATION_BUDGET": "10", "MUTATION_MAC_COMMAND": str(fake_muter)},
+                        cwd=mac_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert "11/16" in result.stdout
+
+
 def no_process_matches(pattern: str) -> bool:
     return subprocess.run(["pgrep", "-f", pattern], capture_output=True).returncode != 0
 
