@@ -116,3 +116,97 @@ def test_passes_each_module_file_as_its_own_flag_and_skips_update_check(tmp_path
     assert "Sources/CastDomain/Thing.swift" in args
     assert "Sources/CastDomain/Other.swift" in args
     assert "--skip-update-check" in args
+
+
+def no_process_matches(pattern: str) -> bool:
+    return subprocess.run(["pgrep", "-f", pattern], capture_output=True).returncode != 0
+
+
+def kill_matching(pattern: str) -> None:
+    subprocess.run(["pkill", "-KILL", "-f", pattern], capture_output=True)
+
+
+def write_executable(path: Path, body: str) -> Path:
+    path.write_text("#!/bin/bash\n" + body)
+    path.chmod(0o755)
+    return path
+
+
+def test_budget_kill_reaches_descendants_that_left_the_process_group(tmp_path):
+    # muter-test.sh uses `set -m`, so the swift build it starts runs in its
+    # own process group and survives a kill of Muter's group.
+    mac_dir = make_fake_mac_dir(tmp_path)
+    marker = f"sleep {40000 + os.getpid() % 10000}"
+    escaper = write_executable(tmp_path / "escaper.sh", f"set -m\n{marker} &\nwait\n")
+    try:
+        result = run_script(
+            {"MUTATION_BUDGET": "1", "MUTATION_MAC_COMMAND": str(escaper)},
+            cwd=mac_dir,
+        )
+        time.sleep(0.5)
+        assert result.returncode != 0
+        assert no_process_matches(marker), f"orphaned `{marker}` survived the budget kill"
+    finally:
+        kill_matching(marker)
+
+
+def test_processes_still_running_inside_mac_mutated_are_killed_before_cleanup(tmp_path):
+    # An orphan that was already reparented (outside any tree we can walk)
+    # but still works on files in ../mac_mutated, like a stray swift-frontend.
+    mac_dir = make_fake_mac_dir(tmp_path)
+    mutated = (tmp_path / "mac_mutated").resolve()
+    mutated.mkdir()
+    straggler = write_executable(mutated / "straggler.sh", "while :; do sleep 0.2; done\n")
+    launcher = write_executable(tmp_path / "launch.sh", f'( "{straggler}" & )\nexit 1\n')
+    try:
+        result = run_script(
+            {"MUTATION_BUDGET": "10", "MUTATION_MAC_COMMAND": str(launcher)},
+            cwd=mac_dir,
+        )
+        assert result.returncode != 0
+        assert no_process_matches(str(straggler)), "a process under mac_mutated outlived cleanup"
+        assert not mutated.exists()
+    finally:
+        kill_matching(str(straggler))
+
+
+def test_cleanup_retries_while_mac_mutated_is_briefly_undeletable(tmp_path):
+    # A build that is still flushing makes the first `rm -rf` fail with
+    # "Directory not empty"; a permission lock reproduces that failure
+    # deterministically and is lifted shortly after, like the writer ending.
+    mac_dir = make_fake_mac_dir(tmp_path)
+    locked = tmp_path / "mac_mutated" / ".build-muter" / "locked"
+    locked.mkdir(parents=True)
+    (locked / "obj.o").write_text("x")
+    locked.chmod(0o555)
+    unlocker = subprocess.Popen(["bash", "-c", f"sleep 1.5; chmod 755 '{locked}'"])
+    try:
+        result = run_script(
+            {"MUTATION_BUDGET": "5", "MUTATION_MAC_COMMAND": "true"},
+            cwd=mac_dir,
+        )
+        assert result.returncode == 0, result.stderr
+        assert not (tmp_path / "mac_mutated").exists()
+    finally:
+        unlocker.wait()
+        if locked.exists():
+            locked.chmod(0o755)
+
+
+def test_cleanup_gives_up_after_a_bounded_retry_and_says_so(tmp_path):
+    mac_dir = make_fake_mac_dir(tmp_path)
+    locked = tmp_path / "mac_mutated" / "locked"
+    locked.mkdir(parents=True)
+    (locked / "obj.o").write_text("x")
+    locked.chmod(0o555)
+    try:
+        start = time.monotonic()
+        result = run_script(
+            {"MUTATION_BUDGET": "5", "MUTATION_MAC_COMMAND": "true"},
+            cwd=mac_dir,
+        )
+        elapsed = time.monotonic() - start
+        assert elapsed < 15, f"cleanup retried for {elapsed:.1f}s"
+        assert "could not remove" in result.stderr
+    finally:
+        locked.chmod(0o755)
