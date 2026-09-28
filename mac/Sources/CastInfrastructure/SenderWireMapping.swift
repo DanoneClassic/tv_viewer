@@ -80,23 +80,27 @@ public enum SenderWireMapping {
         ReceiverReport(received: report.received, lost: report.lost, lateFrames: report.lateFrames)
     }
 
-    /// Both enums spell the docs/protocol.md §2.2 reasons; the wire string is the shared key.
     private static func domain(_ reason: CastProtocol.ByeReason) -> CastDomain.ByeReason {
-        byeReasons.first { $0.wire == reason }?.domain ?? .protocolError
+        switch reason {
+        case .user: return .user
+        case .protocolError: return .protocolError
+        case .timeout: return .timeout
+        case .versionMismatch: return .versionMismatch
+        case .pairingFailed: return .pairingFailed
+        case .busy: return .busy
+        }
     }
 
     private static func wire(_ reason: CastDomain.ByeReason) -> CastProtocol.ByeReason {
-        byeReasons.first { $0.domain == reason }?.wire ?? .protocolError
+        switch reason {
+        case .user: return .user
+        case .protocolError: return .protocolError
+        case .timeout: return .timeout
+        case .versionMismatch: return .versionMismatch
+        case .pairingFailed: return .pairingFailed
+        case .busy: return .busy
+        }
     }
-
-    private static let byeReasons: [(domain: CastDomain.ByeReason, wire: CastProtocol.ByeReason)] = [
-        (.user, .user),
-        (.protocolError, .protocolError),
-        (.timeout, .timeout),
-        (.versionMismatch, .versionMismatch),
-        (.pairingFailed, .pairingFailed),
-        (.busy, .busy),
-    ]
 
     private static func payload(_ hello: HelloRequest) -> HelloPayload {
         HelloPayload(
