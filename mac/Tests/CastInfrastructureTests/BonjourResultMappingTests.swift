@@ -6,7 +6,7 @@ import Testing
 @Suite struct BonjourResultMappingTests {
     @Test func serviceEndpointWithTXTBecomesANamedServiceWithItsRecord() {
         let endpoint = NWEndpoint.service(name: "Living Room", type: "_tvcast._tcp", domain: "local.", interface: nil)
-        let metadata = NWEndpoint.Metadata.bonjour(NWTXTRecord(["v": "1", "id": "abc", "nm": "TV"]))
+        let metadata = NWBrowser.Result.Metadata.bonjour(NWTXTRecord(["v": "1", "id": "abc", "nm": "TV"]))
 
         let service = BonjourService(endpoint: endpoint, metadata: metadata)
 
