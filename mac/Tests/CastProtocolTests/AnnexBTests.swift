@@ -18,7 +18,8 @@ private let startCode: [UInt8] = [0, 0, 0, 1]
 
         let annexB = try AnnexB.convert(avcc: avcc)
 
-        #expect(Array(annexB) == startCode + [0x41, 0x01] + startCode + [0x06])
+        let expected: [UInt8] = startCode + [0x41, 0x01] + startCode + [0x06]
+        #expect(Array(annexB) == expected)
     }
 
     @Test func prependsParameterSetsBeforeTheNals() throws {
@@ -28,7 +29,8 @@ private let startCode: [UInt8] = [0, 0, 0, 1]
 
         let annexB = try AnnexB.convert(avcc: avcc, parameterSets: [sps, pps])
 
-        #expect(Array(annexB) == startCode + [0x67, 1, 2] + startCode + [0x68, 3] + startCode + [0x65, 0x09])
+        let expected: [UInt8] = startCode + [0x67, 1, 2] + startCode + [0x68, 3] + startCode + [0x65, 0x09]
+        #expect(Array(annexB) == expected)
     }
 
     @Test func honoursNonDefaultLengthFieldSize() throws {
