@@ -150,11 +150,12 @@ private func openLink() -> ControlLink {
 }
 
 @Suite struct ControlLinkClosingTests {
-    @Test(arguments: [false, true])
-    func closingOnPurposeFlushesWritesAndIsNotADisconnect(connected: Bool) {
+    /// A connection that never became ready has nothing to flush, so it is simply cancelled.
+    @Test(arguments: [(true, ControlLinkAction.closeGracefully), (false, .cancel)])
+    func closingOnPurposeIsNotADisconnect(connected: Bool, closing: ControlLinkAction) {
         var link = connected ? openLink() : ControlLink()
 
-        #expect(link.closeRequested() == [.closeGracefully])
+        #expect(link.closeRequested() == [closing])
         #expect(link.received(nil, isComplete: true, error: nil) == [])
         #expect(link.stateChanged(.failed(failure)) == [])
         #expect(link.stateChanged(.cancelled) == [.finish])
