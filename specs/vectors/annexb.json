@@ -1,5 +1,5 @@
 {
-  "description": "AVCC (length-prefixed, VideoToolbox) to Annex-B conversion, docs/protocol.md \u00a73.2. input: nalLengthSize (1..4), avccHex (whole access unit), parameterSetsHex (SPS, PPS in order; passed on keyframes only, each written as 00000001||set before all NALs). expected.hex is the Annex-B output (every NAL prefixed with 00000001); expected.error is one of: truncated (length field or payload runs past the end), unsupported_length_size (size outside 1..4, checked before any data).",
+  "description": "AVCC (length-prefixed, VideoToolbox) to Annex-B conversion, docs/protocol.md \u00a73.2. input: nalLengthSize (1..4), avccHex (whole access unit), parameterSetsHex (SPS, PPS in order; passed on keyframes only, each written as 00000001||set before all NALs). expected.hex is the Annex-B output (every NAL prefixed with 00000001); expected.error is one of: truncated (length field or payload runs past the end), unsupported_length_size (size outside 1..4, checked before any data). Decision (docs/protocol.md \u00a73.2): a zero-length NAL (length field 0) is not an error; it yields a bare start code 00000001.",
   "cases": [
     {
       "name": "empty access unit yields empty output",
