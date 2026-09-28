@@ -18,6 +18,7 @@ import java.net.Socket
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -46,6 +47,12 @@ class ControlConnection(
     /** Completed by [close]: ends [incoming] at once, while the socket is still being read. */
     private val stopDelivering = CompletableDeferred<Unit>()
 
+    /** Only one read of the socket ever runs: [incoming]'s, or the discarding one [close] starts. */
+    private val readerStarted = AtomicBoolean(false)
+
+    /** Counted down once the peer's stream has ended (or the socket was closed under the read). */
+    private val inputEnded = CountDownLatch(1)
+
     /** Counted down once the writer has finished and closed the socket. */
     private val writerDone = CountDownLatch(1)
 
@@ -70,10 +77,7 @@ class ControlConnection(
      * is not a child of the flow, which would otherwise wait for it.
      */
     override fun incoming(): Flow<ControlDecodeResult> = channelFlow {
-        CoroutineScope(io).launch {
-            readFrames { trySendBlocking(it).isSuccess }
-            channel.close()
-        }
+        startReading(deliver = { trySendBlocking(it).isSuccess }, onEnd = { channel.close() })
         stopDelivering.invokeOnCompletion { channel.close() }
         awaitClose { this@ControlConnection.close() }
     }
@@ -91,23 +95,44 @@ class ControlConnection(
     }
 
     /**
-     * Stops reading, writes the frames already queued (e.g. a final BYE), then closes. A peer that
-     * does not take them within [closeTimeout] is cut off anyway.
+     * Stops delivering, writes the frames already queued (e.g. a final BYE), then closes once the
+     * peer has closed its side. A peer that does not finish within [closeTimeout] is cut off anyway.
      */
     override fun close() {
         closing = true
         outbound.offer(END_OF_QUEUE)
         stopDelivering.complete(Unit)
+        // A refused sender is never collected, yet its HELLO must still be read and discarded.
+        startReading(deliver = { false }, onEnd = {})
         // A short-lived watchdog: the writer may be stuck in a blocking write that only closing
         // the socket can end. (Plain threads and latches: this runs on Android 9, minSdk 28.)
         thread(name = "tvcast-control-close", isDaemon = true) { cutOffIfStuck() }
     }
 
-    /** Closes at once, dropping anything still queued; the marker releases a waiting writer. */
+    /**
+     * Closes at once, dropping anything still queued; the marker releases a waiting writer. The
+     * socket is closed first so that writer finds nothing left to linger on.
+     */
     override fun abort() {
         closing = true
-        outbound.offer(END_OF_QUEUE)
         socket.close()
+        outbound.offer(END_OF_QUEUE)
+    }
+
+    /**
+     * Starts the one and only read of the socket, unless one is already running (then [onEnd]
+     * runs at once). The read is not tied to any collector: it lasts until the socket ends.
+     */
+    private fun startReading(deliver: (ControlDecodeResult) -> Boolean, onEnd: () -> Unit) {
+        if (!readerStarted.compareAndSet(false, true)) return onEnd()
+        CoroutineScope(io).launch {
+            try {
+                readFrames(deliver)
+            } finally {
+                inputEnded.countDown()
+                onEnd()
+            }
+        }
     }
 
     /**
@@ -144,12 +169,23 @@ class ControlConnection(
                 if (frame === END_OF_QUEUE) break
                 output.write(frame)
             }
+            lingerUntilThePeerCloses()
         } catch (e: IOException) {
             // The peer is gone; the reader reports that as the end of the stream.
         } finally {
             socket.close()
             writerDone.countDown()
         }
+    }
+
+    /**
+     * Sends our FIN, then waits for the peer's end of stream before the socket is closed: closing
+     * with the peer's bytes still unread answers them with a reset, which can drop what we just
+     * sent (a BYE busy, say). The close watchdog bounds the wait by [closeTimeout].
+     */
+    private fun lingerUntilThePeerCloses() {
+        socket.shutdownOutput()
+        inputEnded.await()
     }
 
     private companion object {
