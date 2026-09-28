@@ -6,7 +6,8 @@
 # always removes Muter's scratch output (../mac_mutated, muter_logs) so a
 # killed or failed run cannot poison the next one.
 #
-# Env: MODULE (limit mutation to Sources/<MODULE>), MUTATION_BUDGET
+# Env: MODULE (limit mutation to Sources/<MODULE>), FILES (space-separated
+# paths relative to mac/; wins over MODULE), MUTATION_BUDGET
 # (seconds, default 3600), MUTATION_MAC_COMMAND (override, used by tests).
 set -euo pipefail
 set -m # own process group for the run, see lib/timeout-guard.sh
@@ -17,6 +18,7 @@ source "${SCRIPT_DIR}/lib/timeout-guard.sh"
 
 BUDGET="${MUTATION_BUDGET:-3600}"
 MODULE="${MODULE:-}"
+FILES="${FILES:-}"
 REPORT_DIR="../reports/mutation/mac"
 
 MUTATED_DIR="$(cd .. && pwd -P)/mac_mutated"
@@ -59,9 +61,13 @@ build_command() {
     # --skip-update-check: the project is offline-only.
     # --skip-coverage: Muter cannot read coverage through a custom executable.
     local cmd="muter run --format plain --skip-update-check --skip-coverage"
-    if [[ -n "${MODULE}" ]]; then
+    local file
+    if [[ -n "${FILES}" ]]; then
         # Muter wants one --files-to-mutate flag per file.
-        local file
+        for file in ${FILES}; do
+            cmd="${cmd} --files-to-mutate ${file}"
+        done
+    elif [[ -n "${MODULE}" ]]; then
         while IFS= read -r file; do
             cmd="${cmd} --files-to-mutate ${file}"
         done < <(find "Sources/${MODULE}" -name '*.swift' | sort)
@@ -87,7 +93,7 @@ main() {
     # muter-test.sh appends to this; a record from an earlier run would
     # take real survivors out of this run's score.
     rm -f "${REPORT_DIR}/not-applied.txt"
-    echo "mutation-mac: module=${MODULE:-all} budget=${BUDGET}s"
+    echo "mutation-mac: module=${MODULE:-all} files=${FILES:-all} budget=${BUDGET}s"
     echo "mutation-mac: running: ${command}"
 
     local status=0
