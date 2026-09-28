@@ -1,64 +1,52 @@
-"""Tests for archlint-check hook."""
+"""archlint-check (PostToolUse): silent on success, violations on stderr with exit 2."""
 
-import json
-import subprocess
-import pytest
 import os
 
+from tools.hooks.tests.hookrun import ROOT, edit_payload, run
 
-@pytest.fixture
-def hook_path():
-    """Return path to the hook script."""
-    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
-    return os.path.join(project_root, ".claude", "hooks", "archlint-check.sh")
+HOOK = "archlint-check.sh"
 
 
-def run_hook(path, hook_path, cwd="/Users/danilkrapivin/Desktop/projects/tv-cast"):
-    """Run hook with given file path."""
-    data = {
-        "file_path": path,
-        "cwd": cwd,
-    }
-    proc = subprocess.run(
-        ["bash", hook_path],
-        input=json.dumps(data),
-        capture_output=True,
-        text=True,
-    )
-    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+def make_project(tmp_path, source):
+    (tmp_path / "tools").symlink_to(os.path.join(ROOT, "tools"))
+    d = tmp_path / "mac" / "Sources" / "CastDomain"
+    d.mkdir(parents=True)
+    (d / "Foo.swift").write_text(source)
+    return str(tmp_path)
 
 
-def test_allows_non_swift_or_kotlin_files(hook_path):
-    """Non-Swift/Kotlin files should be allowed silently."""
-    returncode, stdout, stderr = run_hook("README.md", hook_path)
-    assert returncode == 0
-    assert stdout == ""
+def test_silent_success_for_clean_swift_file(tmp_path):
+    proj = make_project(tmp_path, "import Foundation\n")
+    rc, out, err = run(HOOK, edit_payload("mac/Sources/CastDomain/Foo.swift", "x"), project_dir=proj)
+    assert (rc, out, err) == (0, "", "")
 
 
-def test_allows_swift_files_in_valid_layers(hook_path):
-    """Swift files in valid layers should be allowed."""
-    # This assumes the project is in a valid state
-    returncode, stdout, stderr = run_hook("mac/Sources/CastDomain/Domain.swift", hook_path)
-    # If archlint passes, exit 0 and no output
-    # If archlint fails, exit 2 and violations in stderr
-    # We can't predict the exact outcome without running archlint
-    if returncode == 0:
-        assert stdout == ""
-    else:
-        assert returncode == 2
+def test_violation_goes_to_stderr_with_exit_2(tmp_path):
+    proj = make_project(tmp_path, "import Network\n")
+    rc, out, err = run(HOOK, edit_payload(proj + "/mac/Sources/CastDomain/Foo.swift", "x"), project_dir=proj)
+    assert rc == 2
+    assert "Network" in err and "Foo.swift" in err
+    assert out == ""
 
 
-def test_allows_kotlin_files_in_valid_layers(hook_path):
-    """Kotlin files in valid layers should be allowed."""
-    returncode, stdout, stderr = run_hook("tv/domain/src/main/kotlin/Domain.kt", hook_path)
-    if returncode == 0:
-        assert stdout == ""
-    else:
-        assert returncode == 2
+def test_kotlin_files_are_checked_too(tmp_path):
+    proj = make_project(tmp_path, "import Network\n")
+    rc, _, _ = run(HOOK, edit_payload("tv/domain/src/main/Foo.kt", "x"), project_dir=proj)
+    assert rc == 2
 
 
-def test_silently_succeeds_on_no_violations(hook_path):
-    """archlint with no violations should exit 0 and print nothing."""
-    returncode, stdout, stderr = run_hook("mac/Sources/CastDomain/Domain.swift", hook_path)
-    if returncode == 0:
-        assert stdout == ""
+def test_unrelated_files_skip_archlint_even_with_violations(tmp_path):
+    proj = make_project(tmp_path, "import Network\n")
+    for path in ["README.md", "tools/x.py", "docs/a.swift.md"]:
+        assert run(HOOK, edit_payload(path, "x"), project_dir=proj) == (0, "", "")
+
+
+def test_reports_duration_on_violation(tmp_path):
+    proj = make_project(tmp_path, "import Network\n")
+    _, _, err = run(HOOK, edit_payload("mac/Sources/CastDomain/Foo.swift", "x"), project_dir=proj)
+    assert " ms" in err
+
+
+def test_real_project_run_finishes_with_known_exit_code():
+    rc, _, _ = run(HOOK, edit_payload("mac/Sources/CastDomain/Foo.swift", "x"), project_dir=ROOT)
+    assert rc in (0, 2)

@@ -1,64 +1,51 @@
-"""Tests for check-tests hook."""
+"""check-tests (Stop): refuse to stop while reports/test-tools.log shows failures."""
 
-import json
-import subprocess
-import tempfile
-import pytest
-import os
+from tools.hooks.tests.hookrun import run
+
+HOOK = "check-tests.sh"
 
 
-@pytest.fixture
-def hook_path():
-    """Return path to the hook script."""
-    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
-    return os.path.join(project_root, ".claude", "hooks", "check-tests.sh")
+def stop(stop_hook_active=False, cwd="."):
+    return {"session_id": "s", "cwd": cwd, "hook_event_name": "Stop", "stop_hook_active": stop_hook_active}
 
 
-def run_hook(hook_path, cwd="/Users/danilkrapivin/Desktop/projects/tv-cast"):
-    """Run hook."""
-    data = {"cwd": cwd}
-    proc = subprocess.run(
-        ["bash", hook_path],
-        input=json.dumps(data),
-        capture_output=True,
-        text=True,
-    )
-    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+def with_log(tmp_path, text):
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / "test-tools.log").write_text(text)
+    return str(tmp_path)
 
 
-def test_allows_when_tests_pass(hook_path, tmp_path):
-    """Should allow when test log shows PASS."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        log_file = f"{tmpdir}/reports/test-tools.log"
-        import os
-        os.makedirs(f"{tmpdir}/reports", exist_ok=True)
-        with open(log_file, "w") as f:
-            f.write("PASS 10\n")
-
-        returncode, stdout, stderr = run_hook(hook_path, cwd=tmpdir)
-        # If log shows PASS, should allow (exit 0)
-        # Note: this test assumes the hook reads from the proper location
-        assert returncode == 0
+def test_blocks_when_log_shows_failures(tmp_path):
+    proj = with_log(tmp_path, "..F\nFAILED tools/x/test_a.py::test_b - assert\n1 failed, 2 passed in 0.1s\n")
+    rc, _, err = run(HOOK, stop(), project_dir=proj)
+    assert rc == 2 and "failed" in err
 
 
-def test_blocks_when_tests_fail(hook_path, tmp_path):
-    """Should block when test log shows FAIL."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        log_file = f"{tmpdir}/reports/test-tools.log"
-        import os
-        os.makedirs(f"{tmpdir}/reports", exist_ok=True)
-        with open(log_file, "w") as f:
-            f.write("FAIL 2: test_foo: something went wrong\n")
-
-        returncode, stdout, stderr = run_hook(hook_path, cwd=tmpdir)
-        # If log shows FAIL, should block (exit 2)
-        # Note: this test assumes the hook reads from the proper location
-        if returncode != 0:
-            assert returncode == 2
+def test_allows_when_log_is_green(tmp_path):
+    proj = with_log(tmp_path, "...\n310 passed in 3.5s\n")
+    assert run(HOOK, stop(), project_dir=proj)[0] == 0
 
 
-def test_allows_when_log_missing(hook_path):
-    """Should allow when log file doesn't exist (no previous test run)."""
-    returncode, stdout, stderr = run_hook(hook_path)
-    # If no log exists, should allow (exit 0)
-    assert returncode == 0
+def test_never_blocks_again_when_stop_hook_active(tmp_path):
+    proj = with_log(tmp_path, "1 failed, 2 passed in 0.1s\n")
+    assert run(HOOK, stop(stop_hook_active=True), project_dir=proj)[0] == 0
+
+
+def test_fails_open_when_log_missing(tmp_path):
+    assert run(HOOK, stop(), project_dir=str(tmp_path))[0] == 0
+
+
+def test_fails_open_when_log_unreadable(tmp_path):
+    (tmp_path / "reports" / "test-tools.log").mkdir(parents=True)
+    assert run(HOOK, stop(), project_dir=str(tmp_path))[0] == 0
+
+
+def test_falls_back_to_cwd_from_stdin(tmp_path):
+    proj = with_log(tmp_path, "1 failed in 0.1s\n")
+    assert run(HOOK, stop(cwd=proj))[0] == 2
+
+
+def test_ignores_other_logs(tmp_path):
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / "test-mac.log").write_text("1 failed\n")
+    assert run(HOOK, stop(), project_dir=str(tmp_path))[0] == 0

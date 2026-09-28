@@ -1,53 +1,38 @@
-"""Tests for print-status hook."""
+"""print-status (SessionStart): exactly two short lines, never fails."""
 
-import json
-import subprocess
-import pytest
 import os
+import subprocess
+
+from tools.hooks.tests.hookrun import ROOT, run
+
+HOOK = "print-status.sh"
+START = {"session_id": "s", "cwd": ".", "hook_event_name": "SessionStart"}
 
 
-@pytest.fixture
-def hook_path():
-    """Return path to the hook script."""
-    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
-    return os.path.join(project_root, ".claude", "hooks", "print-status.sh")
+def lines(out):
+    return out.rstrip("\n").split("\n")
 
 
-def run_hook(hook_path, cwd="/Users/danilkrapivin/Desktop/projects/tv-cast"):
-    """Run hook."""
-    data = {"cwd": cwd}
-    proc = subprocess.run(
-        ["bash", hook_path],
-        input=json.dumps(data),
-        capture_output=True,
-        text=True,
-    )
-    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+def test_two_lines_for_real_project():
+    rc, out, _ = run(HOOK, START, project_dir=ROOT)
+    assert rc == 0
+    assert len(lines(out)) == 2 and all(lines(out))
 
 
-def test_prints_current_branch(hook_path):
-    """Should print current branch name."""
-    returncode, stdout, stderr = run_hook(hook_path)
-    assert returncode == 0
-    lines = stdout.split("\n")
-    assert len(lines) == 2
-    # First line should be a branch name
-    assert lines[0]  # non-empty
+def test_second_line_is_capped():
+    _, out, _ = run(HOOK, START, project_dir=ROOT)
+    assert len(lines(out)[1]) <= 120
 
 
-def test_prints_next_task(hook_path):
-    """Should print next task status."""
-    returncode, stdout, stderr = run_hook(hook_path)
-    assert returncode == 0
-    lines = stdout.split("\n")
-    assert len(lines) == 2
-    # Second line should contain task info
-    assert lines[1]  # non-empty
+def test_never_fails_outside_a_git_repo_or_project(tmp_path):
+    rc, out, _ = run(HOOK, START, project_dir=str(tmp_path))
+    assert rc == 0
+    assert len(lines(out)) == 2
 
 
-def test_tolerates_missing_branch(hook_path):
-    """Should tolerate errors gracefully."""
-    returncode, stdout, stderr = run_hook(hook_path)
-    # Should exit 0 and print something
-    assert returncode == 0
-    assert stdout  # non-empty output
+def test_never_fails_on_garbage_stdin(tmp_path):
+    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(tmp_path))
+    p = subprocess.run(["bash", os.path.join(ROOT, ".claude/hooks", HOOK)], input="not json",
+                       capture_output=True, text=True, env=env)
+    assert p.returncode == 0
+    assert len(lines(p.stdout)) == 2

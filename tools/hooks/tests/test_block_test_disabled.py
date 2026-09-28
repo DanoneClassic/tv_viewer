@@ -1,114 +1,51 @@
-"""Tests for block-test-disabled hook."""
+"""block-test-disabled: block adding skip markers to test files (Edit, Write, MultiEdit)."""
 
-import json
-import subprocess
 import pytest
-import os
+
+from tools.hooks.tests.hookrun import edit_payload, multiedit_payload, run, write_payload
+
+HOOK = "block-test-disabled.sh"
+TEST_PATHS = ["mac/Tests/CastDomainTests/FooTests.swift", "tv/domain/src/test/kotlin/FooTest.kt",
+              "mac/Tests/X/Bar.swift", "tv/x/FooTest.kt"]
+MARKERS = ["@Disabled", "@Test @Disabled(\"x\")", "@Ignore", "try XCTSkip(\"no\")",
+           "@Test(.disabled(\"flaky\"))"]
 
 
-@pytest.fixture
-def hook_path():
-    """Return path to the hook script."""
-    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
-    return os.path.join(project_root, ".claude", "hooks", "block-test-disabled.sh")
+@pytest.mark.parametrize("path", TEST_PATHS)
+@pytest.mark.parametrize("marker", MARKERS)
+def test_blocks_edit_adding_marker(path, marker):
+    rc, _, err = run(HOOK, edit_payload(path, "x\n" + marker + "\nfun f()"))
+    assert rc == 2 and err.strip()
 
 
-def run_hook(old_content, new_content, path="Test.swift", hook_path=None):
-    """Run hook with given file content."""
-    data = {
-        "file_path": path,
-        "old_string": old_content,
-        "new_string": new_content,
-    }
-    proc = subprocess.run(
-        ["bash", hook_path],
-        input=json.dumps(data),
-        capture_output=True,
-        text=True,
-    )
-    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+def test_blocks_write_with_marker():
+    assert run(HOOK, write_payload("tv/a/src/test/FooTest.kt", "@Disabled\nclass A"))[0] == 2
 
 
-def test_allows_non_test_file(hook_path):
-    """Non-test files should be allowed."""
-    returncode, _, _ = run_hook("", "@Disabled", "Encoder.swift", hook_path)
-    assert returncode == 0
+def test_blocks_multiedit_when_any_edit_adds_marker():
+    payload = multiedit_payload("mac/Tests/FooTests.swift", ["ok", "@Test(.disabled(\"x\"))"])
+    assert run(HOOK, payload)[0] == 2
 
 
-def test_allows_test_without_disabled_markers(hook_path):
-    """Test files without disabled markers should be allowed."""
-    returncode, _, _ = run_hook("", "func test() {}", "Tests.swift", hook_path)
-    assert returncode == 0
+def test_allows_multiedit_and_write_without_marker():
+    assert run(HOOK, multiedit_payload("mac/Tests/FooTests.swift", ["a", "b"]))[0] == 0
+    assert run(HOOK, write_payload("mac/Tests/FooTests.swift", "func a() {}"))[0] == 0
 
 
-def test_blocks_swift_disabled_annotation(hook_path):
-    """Adding @Disabled to test file should be blocked."""
-    returncode, stdout, stderr = run_hook("", "@Disabled", "MyTests.swift", hook_path)
-    assert returncode == 2
-    assert "Disabled" in stderr or "disabled" in stderr.lower()
+def test_allows_removing_marker():
+    assert run(HOOK, edit_payload("mac/Tests/FooTests.swift", "func a() {}", old="@Disabled\nfunc a() {}"))[0] == 0
 
 
-def test_blocks_swift_disabled_method(hook_path):
-    """Adding .disabled( to test file should be blocked."""
-    returncode, stdout, stderr = run_hook("", ".disabled(", "MyTests.swift", hook_path)
-    assert returncode == 2
+def test_allows_marker_that_was_already_present_and_stays():
+    old = "@Disabled\nfunc a() {}"
+    assert run(HOOK, edit_payload("mac/Tests/FooTests.swift", old + "\n// more", old=old))[0] == 0
 
 
-def test_blocks_swift_skip(hook_path):
-    """Adding XCTSkip to test file should be blocked."""
-    returncode, stdout, stderr = run_hook("", "XCTSkip", "MyTests.swift", hook_path)
-    assert returncode == 2
+@pytest.mark.parametrize("path", ["mac/Sources/CastDomain/Foo.swift", "docs/testing.md",
+                                  "tv/domain/src/main/kotlin/Foo.kt", "README.md"])
+def test_allows_markers_in_non_test_files_and_docs(path):
+    assert run(HOOK, edit_payload(path, "@Disabled .disabled( @Ignore XCTSkip"))[0] == 0
 
 
-def test_blocks_kotlin_ignore_annotation(hook_path):
-    """Adding @Ignore to test file should be blocked."""
-    returncode, stdout, stderr = run_hook("", "@Ignore", "MyTest.kt", hook_path)
-    assert returncode == 2
-
-
-def test_blocks_kotlin_disabled_method(hook_path):
-    """Adding .disabled( to test file should be blocked."""
-    returncode, stdout, stderr = run_hook("", ".disabled(", "MyTest.kt", hook_path)
-    assert returncode == 2
-
-
-def test_blocks_python_skip(hook_path):
-    """Adding pytest.skip( to test file should be blocked."""
-    returncode, stdout, stderr = run_hook("", "pytest.skip(", "test_foo.py", hook_path)
-    assert returncode == 2
-
-
-def test_blocks_python_skip_decorator(hook_path):
-    """Adding @pytest.mark.skip to test file should be blocked."""
-    returncode, stdout, stderr = run_hook("", "@pytest.mark.skip", "test_foo.py", hook_path)
-    assert returncode == 2
-
-
-def test_allows_disabled_markers_in_non_test_files(hook_path):
-    """@Disabled in non-test files should be allowed."""
-    returncode, _, _ = run_hook("", "@Disabled\npublic void encode()", "Encoder.kt", hook_path)
-    assert returncode == 0
-
-
-def test_allows_removing_disabled_markers(hook_path):
-    """Removing disabled markers should be allowed."""
-    returncode, _, _ = run_hook("@Disabled", "", "MyTests.swift", hook_path)
-    assert returncode == 0
-
-
-def test_detects_test_files_in_tests_dir(hook_path):
-    """Files in tests/ directory should be detected as test files."""
-    returncode, stdout, stderr = run_hook("", "@Disabled", "tests/MyTest.swift", hook_path)
-    assert returncode == 2
-
-
-def test_detects_test_files_in_Tests_dir(hook_path):
-    """Files in Tests/ directory should be detected as test files."""
-    returncode, stdout, stderr = run_hook("", "@Disabled", "Tests/MyTest.swift", hook_path)
-    assert returncode == 2
-
-
-def test_detects_test_files_with_Tests_suffix(hook_path):
-    """Files ending with Tests.swift should be detected as test files."""
-    returncode, stdout, stderr = run_hook("", "@Disabled", "MyTests.swift", hook_path)
-    assert returncode == 2
+def test_allows_test_edit_without_marker():
+    assert run(HOOK, edit_payload("mac/Tests/FooTests.swift", "#expect(a == b)"))[0] == 0
