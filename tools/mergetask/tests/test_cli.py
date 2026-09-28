@@ -32,7 +32,7 @@ class FakeRunner:
 
     def __call__(self, cmd):
         self.calls.append(cmd)
-        if "gate" in cmd:
+        if "tools.gate" in cmd:
             return self.gate_result
         return 0
 
@@ -149,3 +149,41 @@ def test_merge_task_outputs_summary_under_8_lines(tmp_path, capsys):
     output = capsys.readouterr().out
     lines = output.strip().split('\n')
     assert len(lines) <= 8, f"Output has {len(lines)} lines, max 8: {output}"
+
+
+def test_merge_task_aborts_when_gate_crashes_even_with_stale_approve(tmp_path):
+    git = FakeGit()
+    runner = FakeRunner(gate_result=2)
+    write_verdict(tmp_path, approve=True)  # stale verdict from an earlier run
+    result = run(tmp_path, "feature/T1.2-test", git=git, runner=runner)
+    assert result == 2
+    assert not any(c[0] == "merge" for c in git.calls)
+
+
+def test_merge_task_gates_the_branch_and_returns_to_main(tmp_path):
+    events = []
+    git = FakeGit()
+    inner = git.__call__
+    git_calls = lambda args: (events.append(("git", args)), inner(args))[1]
+    runner_calls = lambda cmd: (events.append(("run", cmd)), 1)[1]
+    write_verdict(tmp_path, approve=False)
+    result = run(tmp_path, "feature/T1.2-test", git=git_calls, runner=runner_calls)
+    assert result == 1
+    assert events.index(("git", ["checkout", "feature/T1.2-test"])) < next(
+        i for i, e in enumerate(events) if e[0] == "run")
+    assert events[-1] == ("git", ["checkout", "main"])
+
+
+def test_merge_task_aborts_merge_when_merge_fails(tmp_path):
+    class FailingMerge(FakeGit):
+        def __call__(self, args):
+            out = super().__call__(args)
+            if args[0] == "merge" and "--abort" not in args:
+                raise RuntimeError("conflict")
+            return out
+
+    git = FailingMerge()
+    write_verdict(tmp_path, approve=True)
+    result = run(tmp_path, "feature/T1.2-test", git=git, runner=FakeRunner())
+    assert result == 1
+    assert ["merge", "--abort"] in git.calls
