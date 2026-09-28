@@ -1,4 +1,4 @@
-"""CLI: python3 -m tools.muterwrap --report R --not-applied N --out DIR
+"""CLI: python3 -m tools.muterwrap --report R --not-applied N [--verified EQUIVALENT_MD] --out DIR
 
 Exit codes: 0 = summary written, 2 = missing or unusable report.
 """
@@ -15,6 +15,8 @@ def main(argv=None) -> int:
     parser.add_argument("--report", type=Path, required=True, help="Muter plain report")
     parser.add_argument("--not-applied", type=Path, required=True,
                         help="ids recorded by mac/scripts/muter-test.sh (may be absent)")
+    parser.add_argument("--verified", type=Path,
+                        help="reports/mutation/equivalent.md: ids verified by hand (may be absent)")
     parser.add_argument("--out", type=Path, required=True, help="directory for summary.json")
     args = parser.parse_args(argv)
 
@@ -22,8 +24,9 @@ def main(argv=None) -> int:
         print(f"muterwrap: report not found: {args.report}", file=sys.stderr)
         return 2
     not_applied = args.not_applied.read_text().split() if args.not_applied.is_file() else []
+    verified = args.verified.read_text() if args.verified and args.verified.is_file() else ""
     try:
-        summary = summarize(args.report.read_text(), not_applied)
+        summary = summarize(args.report.read_text(), not_applied, verified)
     except ValueError as error:
         print(f"muterwrap: unusable report {args.report}: {error}", file=sys.stderr)
         return 2

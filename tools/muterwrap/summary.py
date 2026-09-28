@@ -47,10 +47,30 @@ def count(mutants: List[Dict[str, str]], outcome: str) -> int:
     return sum(1 for m in mutants if m["outcome"] == outcome)
 
 
-def summarize(report: str, not_applied: Iterable[str]) -> dict:
+MAX_NOT_APPLIED_SHARE = 0.20
+
+
+def warnings_for(not_applied: List[str], total: int, verified_text: str) -> List[str]:
+    # Taking mutants out of the score is only safe while they are few and a
+    # human has confirmed the tests kill them (reports/mutation/equivalent.md).
+    warnings = []
+    share = len(not_applied) / total
+    if share > MAX_NOT_APPLIED_SHARE:
+        warnings.append(f"{len(not_applied)} of {total} mutants ({share:.0%}) were not applied"
+                        f" by Muter, more than {MAX_NOT_APPLIED_SHARE:.0%}; the adjusted score"
+                        " rests on few mutants")
+    unverified = [m for m in not_applied if m not in verified_text]
+    if unverified:
+        warnings.append("not applied and not verified by hand in equivalent.md: "
+                        + ", ".join(unverified))
+    return warnings
+
+
+def summarize(report: str, not_applied: Iterable[str], verified_text: str = "") -> dict:
     mutants = parse_rows(report)
     if not mutants:
         raise ValueError("no mutant rows in the Muter report")
+    not_applied = list(not_applied)
     mark_not_applied(mutants, not_applied)
     killed, survived = count(mutants, "killed"), count(mutants, "survived")
     tested = killed + survived
@@ -60,6 +80,7 @@ def summarize(report: str, not_applied: Iterable[str]) -> dict:
         "not_applied": count(mutants, "not_applied"),
         "excluded": count(mutants, "excluded"),
         "score": round(100.0 * killed / tested, 2) if tested else None,
+        "warnings": warnings_for(not_applied, len(mutants), verified_text) if not_applied else [],
         "mutants": mutants,
     }
 
@@ -73,4 +94,5 @@ def render(summary: dict) -> str:
         locations = [m["location"] for m in summary["mutants"] if m["outcome"] == outcome]
         if locations:
             lines.append(f"mutation-mac: {len(locations)} {label}: {', '.join(locations)}")
+    lines.extend(f"mutation-mac: WARNING {w}" for w in summary["warnings"])
     return "\n".join(lines)

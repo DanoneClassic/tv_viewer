@@ -77,6 +77,7 @@ summarize() {
     (cd "${SCRIPT_DIR}/../.." && python3 -m tools.muterwrap \
         --report "${report_dir}/report.txt" \
         --not-applied "${report_dir}/not-applied.txt" \
+        --verified "${report_dir}/../equivalent.md" \
         --out "${report_dir}")
 }
 
