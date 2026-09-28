@@ -89,34 +89,67 @@ class TestRunWithTimeout:
         assert elapsed < 10, f"took {elapsed:.1f}s, an orphaned sleep held the pipe"
 
 
-class TestForceRecompile:
-    def test_advances_mtimes_of_source_files_strictly_past_a_reference_time(self, tmp_path):
+def run_main(cwd: Path, env_overrides: dict, timeout: float = 30) -> subprocess.CompletedProcess:
+    """Runs muter-test.sh the way Muter does: as an executable, cwd = the copy."""
+    return subprocess.run(
+        [str(SCRIPT)],
+        env={**os.environ, **env_overrides},
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+class TestMutantRun:
+    # Muter 16 inserts ALL mutants at once (mutation schemata) and picks the
+    # active one per run through an environment variable, so the sources in
+    # mac_mutated never change between runs. Touching them forced a full
+    # rebuild of every target for every mutant (~2 min each on mac/), which
+    # blew the whole mutation budget before a single mutant was reported.
+
+    def test_leaves_source_mtimes_alone_so_the_warm_build_is_reused(self, tmp_path):
         (tmp_path / "Sources").mkdir()
-        (tmp_path / "Tests").mkdir()
         source_file = tmp_path / "Sources" / "Thing.swift"
-        test_file = tmp_path / "Tests" / "ThingTests.swift"
-        source_file.write_text("// original\n")
-        test_file.write_text("// original\n")
-
-        # Simulate the exact bug: the mutated file is written and the
-        # rebuild is kicked off within the same wall-clock second as a
-        # previous build's mtime record.
-        reference_epoch = time.time()
-
-        result = run_bash(f'cd "{tmp_path}" && force_recompile "Sources Tests"')
-        assert result.returncode == 0, result.stderr
-
-        assert source_file.stat().st_mtime > reference_epoch + 1
-        assert test_file.stat().st_mtime > reference_epoch + 1
-
-    def test_only_touches_recognised_source_extensions(self, tmp_path):
-        (tmp_path / "Sources").mkdir()
-        readme = tmp_path / "Sources" / "README.md"
-        readme.write_text("notes\n")
+        source_file.write_text("// schemata\n")
         old_mtime = time.time() - 3600
-        os.utime(readme, (old_mtime, old_mtime))
+        os.utime(source_file, (old_mtime, old_mtime))
 
-        result = run_bash(f'cd "{tmp_path}" && force_recompile "Sources"')
+        result = run_main(tmp_path, {"MUTER_TEST_BUILD_COMMAND": "true",
+                                     "MUTER_TEST_COMMAND": "true"})
+
+        assert result.returncode == 0, result.stderr
+        assert source_file.stat().st_mtime == pytest.approx(old_mtime, abs=1)
+
+    def test_the_cold_build_may_outlast_the_per_mutant_test_timeout(self, tmp_path):
+        # The first (baseline) call compiles every target from scratch; that
+        # must not be cut off by the timeout meant for a hanging mutant.
+        result = run_main(tmp_path, {"MUTER_TEST_BUILD_COMMAND": "sleep 3",
+                                     "MUTER_TEST_BUILD_TIMEOUT": "20",
+                                     "MUTER_TEST_TIMEOUT": "1",
+                                     "MUTER_TEST_COMMAND": "true"})
+
         assert result.returncode == 0, result.stderr
 
-        assert readme.stat().st_mtime == pytest.approx(old_mtime, abs=1)
+    def test_a_hanging_mutant_is_cut_off_by_the_test_timeout(self, tmp_path):
+        start = time.monotonic()
+        result = run_main(tmp_path, {"MUTER_TEST_BUILD_COMMAND": "true",
+                                     "MUTER_TEST_TIMEOUT": "1",
+                                     "MUTER_TEST_COMMAND": "sleep 30"})
+        elapsed = time.monotonic() - start
+
+        assert result.returncode != 0
+        assert elapsed < 10, f"took {elapsed:.1f}s, the hanging test should be killed"
+
+    def test_tests_do_not_run_when_the_build_fails(self, tmp_path):
+        result = run_main(tmp_path, {"MUTER_TEST_BUILD_COMMAND": "false",
+                                     "MUTER_TEST_COMMAND": "touch tests-ran"})
+
+        assert result.returncode != 0
+        assert not (tmp_path / "tests-ran").exists()
+
+    def test_reports_a_failing_test_run_as_non_zero(self, tmp_path):
+        result = run_main(tmp_path, {"MUTER_TEST_BUILD_COMMAND": "true",
+                                     "MUTER_TEST_COMMAND": "false"})
+
+        assert result.returncode != 0
