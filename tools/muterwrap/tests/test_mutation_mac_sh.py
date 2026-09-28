@@ -91,3 +91,28 @@ def test_prints_progress_with_module_and_budget(tmp_path):
     assert result.returncode == 0
     assert "CastDomain" in result.stdout
     assert "5" in result.stdout
+
+
+def test_passes_each_module_file_as_its_own_flag_and_skips_update_check(tmp_path):
+    # Muter's argument parser rejects a space-separated file list and must
+    # never phone home (the project is offline-only).
+    mac_dir = make_fake_mac_dir(tmp_path)
+    (mac_dir / "Sources" / "CastDomain" / "Other.swift").write_text("// other\n")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_muter = fake_bin / "muter"
+    fake_muter.write_text('#!/bin/bash\nfor a in "$@"; do echo "ARG:$a"; done\n')
+    fake_muter.chmod(0o755)
+
+    result = run_script(
+        {"MUTATION_BUDGET": "5", "MODULE": "CastDomain",
+         "PATH": f"{fake_bin}:{os.environ['PATH']}"},
+        cwd=mac_dir,
+    )
+
+    assert result.returncode == 0
+    args = [l[4:] for l in result.stdout.splitlines() if l.startswith("ARG:")]
+    assert args.count("--files-to-mutate") == 2
+    assert "Sources/CastDomain/Thing.swift" in args
+    assert "Sources/CastDomain/Other.swift" in args
+    assert "--skip-update-check" in args
