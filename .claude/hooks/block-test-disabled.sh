@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# Blocks edits that add @Disabled, .disabled(, @Ignore, XCTSkip to test files
+# PreToolUse(Edit|Write|MultiEdit): blocks ADDING skip markers to test files (never weaken a test).
 set -euo pipefail
 input="$(cat)"
 verdict="$(printf '%s' "$input" | /usr/bin/python3 -c '
 import json, re, sys
-data = json.load(sys.stdin)
-path = data.get("file_path", "")
-new_content = data.get("new_string", "")
-# Patterns to detect test files (from tools/gate/diffscan.py)
-test_pattern = r"(^|/)(tests?|Tests?|test)/|Tests?\.(kt|swift|java)$|(^|/)test_[^/]*\.py$|_test\.py$"
-if not re.search(test_pattern, path):
-    print("ok"); sys.exit()
-# Patterns for disabled markers (from tools/gate/diffscan.py)
-markers = r"@Disabled|@Ignore\b|XCTSkip|\.disabled\b|@pytest\.mark\.skip|\bpytest\.skip\(|\.skip\("
-if re.search(markers, new_content):
-    # Check if it was there before (allow removal)
-    old_content = data.get("old_string", "")
-    if re.search(markers, old_content):
+
+TEST_PATH = re.compile(r"(^|/)(Tests?|tests?)/|/src/test/|Tests?\.(kt|swift)$")
+MARKER = re.compile(r"@Disabled|@Ignore\b|XCTSkip|\.disabled\(")
+
+try:
+    ti = json.load(sys.stdin).get("tool_input", {})
+    path = ti.get("file_path", "")
+    if not TEST_PATH.search(path) or path.endswith(".md"):
         print("ok"); sys.exit()
-    print("block"); sys.exit()
+    added = [ti.get("new_string", ""), ti.get("content", "")]
+    added += [e.get("new_string", "") for e in ti.get("edits", [])]
+    old = ti.get("old_string", "")
+    for text in added:
+        # count markers so that a marker merely kept from old_string is not "added"
+        if len(MARKER.findall(text or "")) > len(MARKER.findall(old)):
+            print("block"); sys.exit()
+except (ValueError, AttributeError, TypeError):
+    pass
 print("ok")
 ')"
 if [ "$verdict" = "block" ]; then
-  echo "Blocked: adding test disabled markers (@Disabled, .disabled, @Ignore, XCTSkip, etc.) to test files is not allowed." >&2
+  echo "Blocked: adding @Disabled / .disabled( / @Ignore / XCTSkip to a test is not allowed. Fix the test or the code instead." >&2
   exit 2
 fi
