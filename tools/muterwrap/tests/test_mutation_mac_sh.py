@@ -134,6 +134,7 @@ cp "{CASTDOMAIN / 'not-applied.txt'}" "{report_dir / 'not-applied.txt'}"
 
     assert result.returncode == 0, result.stderr
     assert "11/11" in result.stdout
+    assert "WARNING" in result.stdout  # 5 of 16 not applied is over the 20 % share
     assert (report_dir / "summary.json").is_file()
 
 

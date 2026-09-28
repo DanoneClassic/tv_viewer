@@ -102,3 +102,44 @@ def test_cli_exits_2_when_the_report_has_no_mutants(tmp_path):
 
     assert result.returncode == 2
     assert not (tmp_path / "summary.json").exists()
+
+
+# Orchestrator decision: the adjusted score must never hide not-applied
+# mutants silently. It warns when they are more than 20 % of all mutants or
+# when one of them is not listed as manually verified in equivalent.md.
+ALL_VERIFIED = "\n".join(f"| `{m}` | killed by hand |" for m in NOT_APPLIED)
+
+
+def test_warns_when_not_applied_mutants_exceed_a_fifth_of_all_mutants():
+    summary = summarize(REPORT, NOT_APPLIED, verified_text=ALL_VERIFIED)  # 5 of 16
+
+    assert any("31" in w and "20%" in w for w in summary["warnings"]), summary["warnings"]
+
+
+def test_warns_about_each_not_applied_mutant_nobody_verified_by_hand():
+    few = NOT_APPLIED[:3]  # 3 of 16, under the 20 % share
+    summary = summarize(REPORT, few, verified_text="\n".join(f"`{m}`" for m in few[:2]))
+
+    assert len(summary["warnings"]) == 1
+    assert few[2] in summary["warnings"][0]
+
+
+def test_no_warning_for_a_small_share_that_was_verified_by_hand():
+    few = NOT_APPLIED[:3]
+    summary = summarize(REPORT, few, verified_text=ALL_VERIFIED)
+
+    assert summary["warnings"] == []
+
+
+def test_cli_prints_warnings_loudly_and_reads_equivalent_md(tmp_path):
+    equivalent = tmp_path / "equivalent.md"
+    equivalent.write_text("nothing verified yet\n")
+
+    result = run_cli("--report", str(FIXTURES / "report.txt"),
+                     "--not-applied", str(FIXTURES / "not-applied.txt"),
+                     "--verified", str(equivalent), "--out", str(tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    assert "WARNING" in result.stdout
+    assert "TVDevice_77_28_2730" in result.stdout
+    assert json.loads((tmp_path / "summary.json").read_text())["warnings"]
