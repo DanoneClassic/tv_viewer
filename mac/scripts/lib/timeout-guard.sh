@@ -18,21 +18,23 @@ run_with_timeout() {
     "$@" &
     local child=$!
 
+    # The watchdog waits with the `read -t` builtin on a never-written fifo
+    # instead of forking `sleep`: with no child process it can never leave
+    # an orphan holding the caller's stdout pipe, however early it is killed.
+    local gate
+    gate="$(mktemp -u "${TMPDIR:-/tmp}/timeout-guard.XXXXXX")"
+    mkfifo "${gate}"
+    # Opened (read-write, so it never blocks) and unlinked by the parent
+    # before the fork, so there is no window where the watchdog can find it
+    # missing and nothing is left on disk.
+    exec 3<>"${gate}"
+    rm -f "${gate}"
     (
-        # Run each sleep in the background and wait on it, with a trap that
-        # kills it: killing only this subshell would orphan the `sleep`,
-        # which keeps the caller's stdout pipe open for the full timeout.
-        local_sleep=""
-        trap '[[ -n "${local_sleep}" ]] && kill "${local_sleep}" 2>/dev/null; exit 0' TERM
-        sleep "${timeout_seconds}" &
-        local_sleep=$!
-        wait "${local_sleep}"
+        read -r -t "${timeout_seconds}" <&3 || true
         if kill -0 "${child}" 2>/dev/null; then
             echo "timeout-guard: TIMEOUT after ${timeout_seconds}s, killing process group ${child}" >&2
             kill -TERM -"${child}" 2>/dev/null || kill -TERM "${child}" 2>/dev/null || true
-            sleep 5 &
-            local_sleep=$!
-            wait "${local_sleep}"
+            read -r -t 5 <&3 || true
             kill -KILL -"${child}" 2>/dev/null || kill -KILL "${child}" 2>/dev/null || true
         fi
     ) &
@@ -41,10 +43,12 @@ run_with_timeout() {
     local status=0
     wait "${child}" || status=$?
 
-    # The watchdog is no longer needed once the child is done; silence
-    # the "Terminated" job-control notice this can print.
-    kill "${watchdog}" 2>/dev/null || true
+    # The watchdog is no longer needed once the child is done. Kill its
+    # whole process group (job control gives it its own) so nothing can
+    # outlive it; fall back to the pid alone without job control.
+    kill -KILL -"${watchdog}" 2>/dev/null || kill -KILL "${watchdog}" 2>/dev/null || true
     wait "${watchdog}" 2>/dev/null || true
+    exec 3<&-
 
     return "${status}"
 }
