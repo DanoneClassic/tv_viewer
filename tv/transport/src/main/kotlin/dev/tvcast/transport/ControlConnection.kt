@@ -4,7 +4,9 @@ import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlFrameCodec
 import dev.tvcast.protocol.ControlFrameDecoder
 import dev.tvcast.protocol.ControlMessage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
@@ -41,6 +43,9 @@ class ControlConnection(
     @Volatile
     private var closing = false
 
+    /** Completed by [close]: ends [incoming] at once, while the socket is still being read. */
+    private val stopDelivering = CompletableDeferred<Unit>()
+
     /** Counted down once the writer has finished and closed the socket. */
     private val writerDone = CountDownLatch(1)
 
@@ -57,13 +62,19 @@ class ControlConnection(
      * The socket is read with plain blocking reads on [io]. A slow collector blocks the reader
      * once the flow's small buffer is full, so the socket is no longer read and TCP flow control
      * holds the peer back. Blocking reads ignore coroutine cancellation, so a collector that stops
-     * early closes the connection: that is what ends the read.
+     * early closes the connection.
+     *
+     * [close] ends the flow at once, but the read goes on, discarding, until the socket closes. It
+     * is not shut down for input: on BSD and macOS bytes the peer sends after that are answered
+     * with a reset, which would cut off the frames still being flushed. That is also why the read
+     * is not a child of the flow, which would otherwise wait for it.
      */
     override fun incoming(): Flow<ControlDecodeResult> = channelFlow {
-        launch(io) {
+        CoroutineScope(io).launch {
             readFrames { trySendBlocking(it).isSuccess }
             channel.close()
         }
+        stopDelivering.invokeOnCompletion { channel.close() }
         awaitClose { this@ControlConnection.close() }
     }
 
@@ -86,11 +97,7 @@ class ControlConnection(
     override fun close() {
         closing = true
         outbound.offer(END_OF_QUEUE)
-        try {
-            socket.shutdownInput()
-        } catch (e: IOException) {
-            // Already closed: nothing left to stop.
-        }
+        stopDelivering.complete(Unit)
         // A short-lived watchdog: the writer may be stuck in a blocking write that only closing
         // the socket can end. (Plain threads and latches: this runs on Android 9, minSdk 28.)
         thread(name = "tvcast-control-close", isDaemon = true) { cutOffIfStuck() }
@@ -103,14 +110,18 @@ class ControlConnection(
         socket.close()
     }
 
-    /** Hands each decoded frame to [deliver] until the stream ends or [deliver] refuses one. */
+    /**
+     * Hands each decoded frame to [deliver] until [deliver] refuses one, then keeps reading and
+     * discarding until the stream ends, so the peer's bytes never pile up unread.
+     */
     private fun readFrames(deliver: (ControlDecodeResult) -> Boolean) {
         val decoder = ControlFrameDecoder()
         val buffer = ByteArray(readBufferSize)
+        var delivering = true
         while (true) {
             val read = readInto(buffer)
             if (read == END_OF_STREAM) return
-            for (frame in decoder.feed(buffer.copyOf(read))) if (!deliver(frame)) return
+            if (delivering) delivering = decoder.feed(buffer.copyOf(read)).all(deliver)
         }
     }
 
