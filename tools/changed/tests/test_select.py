@@ -64,7 +64,7 @@ def test_docs_only_change_selects_nothing():
 
 def test_swift_leaf_source_selects_itself_and_its_own_mutation_and_file():
     selection = select(["mac/Sources/CastPresentation/Vm.swift"], LAYERS)
-    assert selection.swift_tests == ["CastPresentationTests"]
+    assert selection.swift_tests == ["CastPresentationTests", "TVCastAppTests"]
     assert selection.swift_mutation == ["CastPresentation"]
     assert selection.swift_files == ["mac/Sources/CastPresentation/Vm.swift"]
     assert selection.gradle_tests == []
@@ -79,7 +79,8 @@ def test_swift_test_file_selects_target_tests_but_no_mutation():
 
 def test_lower_layer_change_selects_dependents_tests_but_mutation_only_for_itself():
     selection = select(["mac/Sources/CastDomain/State.swift"], LAYERS)
-    assert selection.swift_tests == sorted(ALL_SWIFT_TESTS)
+    assert selection.swift_tests == [
+        "CastDomainTests", "CastInfrastructureTests", "CastPresentationTests", "TVCastAppTests"]
     assert selection.swift_mutation == ["CastDomain"]
 
 
@@ -141,7 +142,7 @@ def test_selection_lists_are_deduplicated_and_sorted():
     ], LAYERS)
     assert selection.swift_files == [
         "mac/Sources/CastPresentation/A.swift", "mac/Sources/CastPresentation/B.swift"]
-    assert selection.swift_tests == ["CastPresentationTests"]
+    assert selection.swift_tests == ["CastPresentationTests", "TVCastAppTests"]
 
 
 def test_unknown_swift_target_selects_itself_and_its_tests():
