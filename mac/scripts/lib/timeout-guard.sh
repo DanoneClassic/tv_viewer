@@ -8,8 +8,35 @@
 # process group -- otherwise only the top-level process would be killed,
 # leaving any child processes it spawned still running.
 
+# Prints pid and every descendant of it, parents before children. Walks
+# parent links (pgrep -P) rather than process groups: a descendant that ran
+# `set -m` (muter-test.sh does) lives in its own group but is still found.
+descendants_of() {
+    local pid="$1" child
+    echo "${pid}"
+    for child in $(pgrep -P "${pid}" 2>/dev/null); do
+        descendants_of "${child}"
+    done
+}
+
+# SIGKILLs a whole process tree. The tree is frozen (SIGSTOP) and walked a
+# second time first: killing a parent early would reparent its children to
+# launchd, where no walk can find them, and a running parent could still
+# spawn new ones while we look.
+kill_tree() {
+    local root="$1" pids
+    pids="$(descendants_of "${root}")"
+    # shellcheck disable=SC2086
+    kill -STOP ${pids} 2>/dev/null || true
+    pids="$(descendants_of "${root}") ${pids}"
+    # shellcheck disable=SC2086
+    kill -STOP ${pids} 2>/dev/null || true
+    # shellcheck disable=SC2086
+    kill -KILL ${pids} 2>/dev/null || true
+}
+
 # Runs "$@" with a hard wall-clock timeout, killing the whole process
-# group on expiry. Exit status: the command's own status if it finished
+# tree on expiry. Exit status: the command's own status if it finished
 # in time, or a non-zero status (from SIGKILL) if it was timed out.
 run_with_timeout() {
     local timeout_seconds="$1"
@@ -32,10 +59,9 @@ run_with_timeout() {
     (
         read -r -t "${timeout_seconds}" <&3 || true
         if kill -0 "${child}" 2>/dev/null; then
-            echo "timeout-guard: TIMEOUT after ${timeout_seconds}s, killing process group ${child}" >&2
-            kill -TERM -"${child}" 2>/dev/null || kill -TERM "${child}" 2>/dev/null || true
-            read -r -t 5 <&3 || true
-            kill -KILL -"${child}" 2>/dev/null || kill -KILL "${child}" 2>/dev/null || true
+            echo "timeout-guard: TIMEOUT after ${timeout_seconds}s, killing process tree ${child}" >&2
+            kill_tree "${child}"
+            kill -KILL -"${child}" 2>/dev/null || true
         fi
     ) &
     local watchdog=$!
