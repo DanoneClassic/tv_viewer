@@ -53,8 +53,7 @@ def _run_targets(root: str, runner: Runner) -> None:
     for target in RUN_TARGETS:
         print(f"gate: make {target}", file=sys.stderr)
         code = runner(["make", "-C", root, target])
-        if target.startswith("test-") or target == "arch":
-            statuses[target] = code
+        statuses[target] = code
     os.makedirs(os.path.join(root, "reports", "gate"), exist_ok=True)
     with open(os.path.join(root, "reports", "gate", "status.json"), "w", encoding="utf-8") as handle:
         json.dump(statuses, handle, indent=2, sort_keys=True)
@@ -86,8 +85,8 @@ def main(argv: Optional[List[str]] = None, git: Git = _default_git, runner: Runn
     found = collect_reports(args.root)
     checks["tests"] = check_tests(found.test_logs, {k: v for k, v in found.statuses.items() if k.startswith("test-")})
     checks["arch"] = check_arch(found.statuses.get("arch"))
-    checks["crap"] = check_crap(found.crap)
-    checks["mutation"] = check_mutation(found.muter, found.pit)
+    checks["crap"] = check_crap(found.crap, found.statuses.get("crap"), args.run)
+    checks["mutation"] = check_mutation(found.muter, found.pit, found.statuses.get("mutation"), args.run)
     verdict = build_verdict(checks)
     text = json.dumps(verdict, indent=2)
     _write(args.root, text)

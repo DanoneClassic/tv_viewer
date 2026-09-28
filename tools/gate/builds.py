@@ -36,6 +36,8 @@ def _test_problem(name: str, log: Optional[str], status: Optional[int]) -> str:
         return f"{name}: exit status {status}" if status != 0 else ""
     parser = PARSERS[_TEST_PARSERS.get(name, "pytest")]
     summary = parser(log or "")
+    if summary.failed == 0 and summary.passed == 0:
+        return f"{name}: no test summary in log"
     if summary.failed == 0:
         return ""
     return f"{name}: {summary.failed} failed, first {summary.first_name} {summary.first_error}".rstrip()
@@ -47,9 +49,17 @@ def check_arch(status: Optional[int]) -> Check:
     return _result([f"make arch exit status {status}"] if status != 0 else [])
 
 
-def check_crap(reports: Dict[str, List[dict]]) -> Check:
+def _missing_report(target: str, status: Optional[int], required: bool) -> Check:
+    if status:
+        return Check("fail", [f"make {target} exit status {status} and no report"])
+    if required and status is None:
+        return Check("fail", [f"no make {target} result (run with --run)"])
+    return Check("skipped", [f"no {target} report found"])
+
+
+def check_crap(reports: Dict[str, List[dict]], status: Optional[int] = None, required: bool = False) -> Check:
     if not reports:
-        return Check("skipped", ["no CRAP report found"])
+        return _missing_report("crap", status, required)
     problems = []
     for name in sorted(reports):
         for row in reports[name]:
@@ -70,9 +80,11 @@ def _crap_problem(row: dict) -> str:
     return ""
 
 
-def check_mutation(muter: Dict[str, str], pit: Dict[str, str]) -> Check:
+def check_mutation(
+    muter: Dict[str, str], pit: Dict[str, str], status: Optional[int] = None, required: bool = False
+) -> Check:
     if not muter and not pit:
-        return Check("skipped", ["no mutation report found"])
+        return _missing_report("mutation", status, required)
     problems = []
     for path in sorted(pit):
         problems.extend(_pit_problems(path, pit[path]))
@@ -98,6 +110,8 @@ def _pit_problems(path: str, xml_text: str) -> List[str]:
 
 
 def _muter_problems(text: str) -> List[str]:
+    if not _MUTER_ROW.search(text):
+        return ["mac: no mutation score table in Muter report"]
     groups = {"domain/protocol": [0.0, 0.0], "adapters/presentation": [0.0, 0.0]}
     for path, count, score in _MUTER_ROW.findall(text):
         key = "domain/protocol" if _STRICT_SWIFT_PATH.search(path) else "adapters/presentation"
