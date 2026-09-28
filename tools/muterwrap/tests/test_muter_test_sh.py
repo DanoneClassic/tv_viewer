@@ -148,6 +148,56 @@ class TestMutantRun:
         assert result.returncode != 0
         assert not (tmp_path / "tests-ran").exists()
 
+    def test_a_mutant_missing_from_the_sources_is_recorded_as_not_applied(self, tmp_path):
+        # Muter 16 lists some mutants (e.g. a comparison inside a closure
+        # whose statement also has a RemoveSideEffects mutant) but never
+        # writes their schema. Testing them would test unmutated code and
+        # report a false "survived". Exit 0 on purpose: a non-zero exit
+        # without a test failure reads as a build error, and five in a row
+        # make Muter abort the whole run.
+        (tmp_path / "Sources").mkdir()
+        (tmp_path / "Sources" / "Thing.swift").write_text(
+            'if ProcessInfo.processInfo.environment["Thing_3_5_40"] != nil {}\n')
+        record = tmp_path / "not-applied.txt"
+
+        result = run_main(tmp_path, {"Thing_3_9_42": "YES",
+                                     "MUTER_TEST_NOT_APPLIED_FILE": str(record),
+                                     "MUTER_TEST_BUILD_COMMAND": "touch built",
+                                     "MUTER_TEST_COMMAND": "touch tested"})
+
+        assert result.returncode == 0, result.stderr
+        assert record.read_text().split() == ["Thing_3_9_42"]
+        assert "Thing_3_9_42" in result.stdout
+        assert not (tmp_path / "built").exists()
+        assert not (tmp_path / "tested").exists()
+
+    def test_a_mutant_present_in_the_sources_is_built_and_tested(self, tmp_path):
+        (tmp_path / "Sources").mkdir()
+        (tmp_path / "Sources" / "Thing.swift").write_text(
+            'if ProcessInfo.processInfo.environment["Thing_3_9_42"] != nil {}\n')
+        record = tmp_path / "not-applied.txt"
+
+        result = run_main(tmp_path, {"Thing_3_9_42": "YES",
+                                     "MUTER_TEST_NOT_APPLIED_FILE": str(record),
+                                     "MUTER_TEST_BUILD_COMMAND": "touch built",
+                                     "MUTER_TEST_COMMAND": "touch tested"})
+
+        assert result.returncode == 0, result.stderr
+        assert not record.exists()
+        assert (tmp_path / "tested").exists()
+
+    def test_the_baseline_run_without_a_mutant_is_built_and_tested(self, tmp_path):
+        (tmp_path / "Sources").mkdir()
+        record = tmp_path / "not-applied.txt"
+
+        result = run_main(tmp_path, {"MUTER_TEST_NOT_APPLIED_FILE": str(record),
+                                     "MUTER_TEST_BUILD_COMMAND": "touch built",
+                                     "MUTER_TEST_COMMAND": "touch tested"})
+
+        assert result.returncode == 0, result.stderr
+        assert not record.exists()
+        assert (tmp_path / "tested").exists()
+
     def test_reports_a_failing_test_run_as_non_zero(self, tmp_path):
         result = run_main(tmp_path, {"MUTER_TEST_BUILD_COMMAND": "true",
                                      "MUTER_TEST_COMMAND": "false"})

@@ -12,6 +12,13 @@ func isNegativeMatchesSign(n: Int, expected: Bool) {
     #expect(isNegative(n) == expected)
 }
 
+// Kills both Bag mutants -- if Muter actually applied them.
+@Test func removeDropsOnlyTheGivenItem() {
+    var bag = Bag([1, 2, 1])
+    bag.remove(1)
+    #expect(bag.items == [2])
+}
+
 // Calls isSmall without checking the result, so its mutant survives.
 @Test func isSmallIsCalled() {
     _ = isSmall(0)
