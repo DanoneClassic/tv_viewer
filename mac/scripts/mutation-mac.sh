@@ -26,11 +26,14 @@ cleanup() {
 trap cleanup EXIT
 
 build_command() {
-    local cmd="muter run --format plain"
+    # --skip-update-check: the project is offline-only.
+    local cmd="muter run --format plain --skip-update-check"
     if [[ -n "${MODULE}" ]]; then
-        local files
-        files="$(find "Sources/${MODULE}" -name '*.swift' | tr '\n' ' ')"
-        cmd="${cmd} --files-to-mutate ${files}"
+        # Muter wants one --files-to-mutate flag per file.
+        local file
+        while IFS= read -r file; do
+            cmd="${cmd} --files-to-mutate ${file}"
+        done < <(find "Sources/${MODULE}" -name '*.swift' | sort)
     fi
     echo "${cmd}"
 }
