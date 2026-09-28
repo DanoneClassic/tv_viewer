@@ -69,9 +69,23 @@ build_command() {
     echo "${cmd}"
 }
 
+# Muter's own score counts mutants it never applied as survived; print and
+# write (summary.json) the corrected one, see tools/muterwrap/summary.py.
+summarize() {
+    local report_dir
+    report_dir="$(cd "${REPORT_DIR}" && pwd)"
+    (cd "${SCRIPT_DIR}/../.." && python3 -m tools.muterwrap \
+        --report "${report_dir}/report.txt" \
+        --not-applied "${report_dir}/not-applied.txt" \
+        --out "${report_dir}")
+}
+
 main() {
     local command="${MUTATION_MAC_COMMAND:-$(build_command)}"
     mkdir -p "${REPORT_DIR}"
+    # muter-test.sh appends to this; a record from an earlier run would
+    # take real survivors out of this run's score.
+    rm -f "${REPORT_DIR}/not-applied.txt"
     echo "mutation-mac: module=${MODULE:-all} budget=${BUDGET}s"
     echo "mutation-mac: running: ${command}"
 
@@ -89,6 +103,11 @@ main() {
     # 137/143 = SIGKILL/SIGTERM from the watchdog.
     if [[ "${status}" -eq 137 || "${status}" -eq 143 ]]; then
         echo "mutation-mac: BUDGET EXCEEDED after ${BUDGET}s, run killed" >&2
+    fi
+    # The summary only corrects Muter's score; Muter's own status stays the
+    # verdict of the run, so a report without mutant rows is just a warning.
+    if [[ "${status}" -eq 0 ]]; then
+        summarize || echo "mutation-mac: WARNING no adjusted summary, see the Muter output above" >&2
     fi
     return "${status}"
 }
