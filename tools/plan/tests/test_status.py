@@ -58,3 +58,8 @@ def test_next_ready_treats_unknown_deps_as_not_done():
 def test_model_for_tier_follows_routing_table():
     assert [model_for(t) for t in ("S", "M", "L", None)] == [
         "haiku", "sonnet", "opus", "-"]
+
+
+def test_next_ready_skips_orchestrator_tasks_which_are_not_dispatchable():
+    tasks = [task("A", agent="orchestrator"), task("B")]
+    assert next_ready(tasks)["id"] == "B"
