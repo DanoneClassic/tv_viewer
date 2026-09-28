@@ -121,7 +121,7 @@ public struct SenderSession: Sendable {
         case .paired(let token):
             return Transition(
                 .ready(LiveLink(tv: pending.tv, receiver: pending.receiver, openedAt: now)),
-                [.hidePinPrompt, .storeTrust(receiverId: pending.receiver.deviceId, pairingToken: token)]
+                [.hidePinPrompt] + storeTrust(token, for: pending)
             )
         case .retry(let attemptsLeft):
             return Transition(.awaitingPin(pending.with(flow)), [.showPinPrompt(attemptsLeft: attemptsLeft)])
@@ -130,6 +130,14 @@ public struct SenderSession: Sendable {
         case .malformed:
             return protocolError(current)
         }
+    }
+
+    /// The token is the receiver's (docs/protocol.md §2.4), but the next HELLO looks it up by the
+    /// local TV id, which differs for a TV entered by hand (`manual:host:port`).
+    private func storeTrust(_ token: String, for pending: PendingPairing) -> [SenderEffect] {
+        let ids = [pending.receiver.deviceId, pending.tv.id]
+        let uniqueIds = ids[0] == ids[1] ? [ids[0]] : ids
+        return uniqueIds.map { .storeTrust(receiverId: $0, pairingToken: token) }
     }
 
     private func ready(_ current: SenderState, _ link: LiveLink, _ event: SenderEvent, _ now: Int64) -> Transition {
