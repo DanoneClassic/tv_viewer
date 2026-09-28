@@ -96,6 +96,41 @@ private func device(_ serviceName: String, id: String, nm: String? = nil) -> TVD
         #expect(events == [.found(device("TV", id: "a"))])
     }
 
+    @Test(arguments: [
+        (BrowserReaction.none, [BrowseEvent](), false),
+        (.reset, [.reset], false),
+        (.resetAndFinish, [.reset], true),
+        (.finish, [], true),
+    ])
+    func browserReactionsYieldEventsAndSayWhetherTheStreamEnds(
+        reaction: BrowserReaction,
+        events: [BrowseEvent],
+        ends: Bool
+    ) {
+        var translator = BonjourBrowseTranslator()
+
+        #expect(translator.handle(reaction) == events)
+        #expect(reaction.endsStream == ends)
+    }
+
+    @Test func aResetReactionMakesTheNextSnapshotFindReceiversAgain() {
+        var translator = BonjourBrowseTranslator()
+        _ = translator.update([service("TV", id: "a")])
+
+        _ = translator.handle(.reset)
+
+        #expect(translator.update([service("TV", id: "a")]) == [.found(device("TV", id: "a"))])
+    }
+
+    @Test func aNoneReactionKeepsWhatWasSeen() {
+        var translator = BonjourBrowseTranslator()
+        _ = translator.update([service("TV", id: "a")])
+
+        _ = translator.handle(.none)
+
+        #expect(translator.update([service("TV", id: "a")]) == [])
+    }
+
     @Test func resetForgetsEveryReceiverSoTheNextSnapshotFindsThemAgain() {
         var translator = BonjourBrowseTranslator()
         _ = translator.update([service("TV", id: "a")])
