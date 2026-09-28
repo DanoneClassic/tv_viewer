@@ -213,6 +213,26 @@ class ControlConnectionTest {
         connection.abort()
     }
 
+    /**
+     * The peer does not know we are closing and may keep sending (a heartbeat PING, say). On BSD
+     * and macOS a socket shut down for input answers such data with a reset, which would drop the
+     * frames we are still flushing, so closing must go on taking the peer's bytes until it is done.
+     */
+    @Test
+    fun `close still flushes every queued frame while the peer keeps sending`() = blocking {
+        val (local, peer) = pair()
+        val connection = ControlConnection(local, outboundCapacity = STUCK_FRAMES, closeTimeout = 1.minutes)
+        val reader = async { connection.incoming().toList() }
+        repeat(STUCK_FRAMES) { connection.send(BIG) }
+        connection.close()
+        reader.await()
+
+        peer.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Ping(1)))
+
+        assertThat(peer.getInputStream().readUntilEofOrReset().size)
+            .isEqualTo(STUCK_FRAMES * ControlFrameCodec.encode(BIG).size)
+    }
+
     private companion object {
         const val SAFETY_MS = 5_000L
         const val MAX_SENDS = 10_000
