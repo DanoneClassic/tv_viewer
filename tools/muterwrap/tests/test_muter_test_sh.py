@@ -76,6 +76,18 @@ class TestRunWithTimeout:
         assert "exit=0" in result.stdout, result.stdout
         assert elapsed < 10, f"took {elapsed:.1f}s for an instant command"
 
+    def test_never_leaves_the_watchdog_sleep_holding_stdout_across_many_instant_commands(self):
+        # The parent kills the watchdog right after an instant command; if
+        # that lands before the watchdog's sleep is tracked, the sleep is
+        # orphaned and holds the pipe. Repeating makes that race certain.
+        start = time.monotonic()
+        result = run_bash(
+            'for i in $(seq 1 40); do run_with_timeout 30 true; done; echo "done"'
+        )
+        elapsed = time.monotonic() - start
+        assert "done" in result.stdout, result.stdout
+        assert elapsed < 10, f"took {elapsed:.1f}s, an orphaned sleep held the pipe"
+
 
 class TestForceRecompile:
     def test_advances_mtimes_of_source_files_strictly_past_a_reference_time(self, tmp_path):
