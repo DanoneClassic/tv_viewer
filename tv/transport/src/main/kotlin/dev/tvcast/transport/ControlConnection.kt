@@ -6,6 +6,7 @@ import dev.tvcast.protocol.ControlFrameDecoder
 import dev.tvcast.protocol.ControlMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -125,7 +126,7 @@ class ControlConnection(
      */
     private fun startReading(deliver: (ControlDecodeResult) -> Boolean, onEnd: () -> Unit) {
         if (!readerStarted.compareAndSet(false, true)) return onEnd()
-        CoroutineScope(io).launch {
+        CoroutineScope(io + readFailureIgnored).launch {
             try {
                 readFrames(deliver)
             } finally {
@@ -189,6 +190,13 @@ class ControlConnection(
     }
 
     private companion object {
+        /**
+         * The read's `finally` has already ended the stream, so an unexpected failure has nothing
+         * left to report. Unhandled, it would reach the thread's uncaught handler and, on Android,
+         * kill the app.
+         */
+        val readFailureIgnored = CoroutineExceptionHandler { _, _ -> }
+
         const val END_OF_STREAM = -1
         const val DEFAULT_READ_BUFFER = 8 * 1024
 
