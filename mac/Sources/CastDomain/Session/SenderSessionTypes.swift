@@ -92,6 +92,16 @@ public enum SenderEvent: Sendable, Equatable {
     case pingReceived(t: Int64)
     case keyframeRequestReceived
     case receiverReportReceived(ReceiverReport)
+    /// STREAM_STARTED{mediaPort}: the UDP port the receiver listens on.
+    case streamStartedReceived(mediaPort: Int)
+    /// STREAM_STOP from the receiver.
+    case streamStopReceived
+    /// New video settings for the running stream (from the bitrate controller or the user).
+    case reconfigureRequested(VideoConfig)
+    /// The mirroring pipeline (capture, encoder, UDP sender) failed.
+    case mirroringFailed
+    /// `SenderEffect.storeTrust` failed.
+    case trustStoreFailed
     /// A malformed frame (docs/protocol.md §2.1: oversize, not JSON, missing required fields).
     case protocolErrorReceived
     /// A frame of a type this sender does not know (docs/protocol.md §2.2).
@@ -105,7 +115,8 @@ public enum SenderEvent: Sendable, Equatable {
     var isFromPeer: Bool {
         switch self {
         case .helloAckReceived, .pairResultReceived, .byeReceived, .pingReceived,
-             .keyframeRequestReceived, .receiverReportReceived, .frameReceived, .unknownMessageReceived:
+             .keyframeRequestReceived, .receiverReportReceived, .frameReceived, .unknownMessageReceived,
+             .streamStartedReceived, .streamStopReceived:
             return true
         default:
             return false
@@ -128,5 +139,9 @@ public enum SenderEffect: Sendable, Equatable {
     case reportFailure(SessionFailure)
     case rejectMalformedPin
     case sendPing(t: Int64)
+    case startMirroring(StreamConfig, mediaPort: Int)
+    case sendStreamReconfigure(VideoConfig)
+    case forceKeyframe
+    case applyReceiverReport(ReceiverReport)
     case sendPong(t: Int64)
 }

@@ -148,7 +148,23 @@ public struct SenderSession: Sendable {
         _ event: SenderEvent,
         _ now: Int64
     ) -> Transition {
-        live(current, link, event, now) { .streaming($0, config) }
+        switch event {
+        case .streamStartedReceived(let mediaPort):
+            return Transition(current, [.startMirroring(config, mediaPort: mediaPort)])
+        case .streamStopReceived:
+            return Transition(.ready(link), [.stopMirroring])
+        case .keyframeRequestReceived:
+            return Transition(current, [.forceKeyframe])
+        case .receiverReportReceived(let report):
+            return Transition(current, [.applyReceiverReport(report)])
+        case .reconfigureRequested(let video):
+            return Transition(.streaming(link, StreamConfig(video: video, audio: config.audio)), [.sendStreamReconfigure(video)])
+        case .mirroringFailed:
+            // The protocol has no "internal error" BYE reason; protocol_error is the closest one.
+            return failed(.mirroring, current.teardown + [.sendBye(.protocolError), .closeConnection])
+        default:
+            return live(current, link, event, now) { .streaming($0, config) }
+        }
     }
 
     /// Events a handshaken link (ready or streaming) handles the same way; `rebuild` puts an
