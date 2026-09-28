@@ -48,8 +48,7 @@ mutation: mutation-mac mutation-tv
 
 mutation-mac:
 	@if [ -f mac/muter.conf.yml ]; then \
-	  mkdir -p reports/mutation/mac && \
-	  cd mac && muter run --format plain $(if $(MODULE),--files-to-mutate $$(find Sources/$(MODULE) -name '*.swift')) | tee ../reports/mutation/mac/report.txt; \
+	  cd mac && MODULE=$(MODULE) scripts/mutation-mac.sh; \
 	else echo "mac/: muter not configured yet"; fi
 
 mutation-tv:
