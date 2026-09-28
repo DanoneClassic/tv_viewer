@@ -1,6 +1,7 @@
 """python3 -m tools.mergetask <branch> [--root .]
 
-Merge a feature branch after gate approval.
+Merge a feature branch after gate approval (--no-ff, then delete the branch).
+Does not touch docs/tasks.yaml, so main stays clean.
 Exit codes: 0 = success, 1 = gate REJECT or precondition violation, 2 = usage or input error.
 """
 
@@ -122,15 +123,8 @@ def main(argv: Optional[List[str]] = None, git: Git = _default_git, runner: Runn
             pass  # nothing to abort when the merge never started
         return 1
 
-    # Regenerate tasks.yaml
-    plan_result = runner(["python3", "-m", "tools.plan", "--root", root, "sync"])
-
-    # Print summary (≤8 lines)
+    # No tasks.yaml sync: status is derived from git log and `make tasks-check`
+    # detects drift; regenerating here would leave main dirty.
     print(f"✓ Merged {task_id}: {title}")
-    print(f"✓ Branch deleted")
-    if plan_result == 0:
-        print("✓ tasks.yaml regenerated")
-    else:
-        print("⚠ tasks.yaml regeneration had issues (review manually)")
-
+    print("✓ Branch deleted")
     return 0
