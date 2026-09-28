@@ -66,7 +66,8 @@ mutation: mutation-mac mutation-tv
 mutation-mac:
 	@if [ -f mac/muter.conf.yml ]; then \
 	  mkdir -p reports/mutation/mac && \
-	  (cd mac && muter run --format plain $(if $(MODULE),--files-to-mutate $$(find Sources/$(MODULE) -name '*.swift')) > ../reports/mutation/mac/report.txt 2>&1); rc=$$?; \
+	  (cd mac && MODULE=$(MODULE) scripts/mutation-mac.sh > ../reports/mutation/mac/run.log 2>&1); rc=$$?; \
+	  grep -E '^(mutation-mac|timeout-guard):' reports/mutation/mac/run.log; \
 	  $(PY) -m tools.quiet.mutation --format muter reports/mutation/mac/report.txt; exit $$rc; \
 	else echo "mac/: muter not configured yet"; fi
 

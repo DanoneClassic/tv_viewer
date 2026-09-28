@@ -1,10 +1,5 @@
-arguments:
-- PATH=/usr/bin:/bin:/usr/sbin:/sbin
-- /usr/bin/swift
-- test
-- --scratch-path
-- .build-muter
-executable: /usr/bin/env
+arguments: []
+executable: scripts/muter-test.sh
 exclude:
 - Package.swift
 - Sources/TVCastApp
