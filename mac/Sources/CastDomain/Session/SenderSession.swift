@@ -23,36 +23,38 @@ public struct SenderSession: Sendable {
     }
 
     public mutating func handle(_ event: SenderEvent) -> [SenderEffect] {
-        let transition = dispatch(event)
+        let now = clock.nowMs()
+        let current = event.isFromPeer ? state.heardFromPeer(at: now) : state
+        let transition = dispatch(current, event, now)
         state = transition.state
         return transition.effects
     }
 
-    private func dispatch(_ event: SenderEvent) -> Transition {
-        switch state {
-        case .idle, .failed: return idle(event)
-        case .connecting(let tv): return connecting(tv, event)
-        case .handshaking(let tv): return handshaking(tv, event)
-        case .awaitingPin(let pending): return awaitingPin(pending, event)
-        case .pairing(let pending): return pairing(pending, event)
-        case .ready(let link): return ready(link, event)
-        case .streaming(let link, let config): return streaming(link, config, event)
+    private func dispatch(_ current: SenderState, _ event: SenderEvent, _ now: Int64) -> Transition {
+        switch current {
+        case .idle, .failed: return idle(current, event)
+        case .connecting(let tv): return connecting(current, tv, event, now)
+        case .handshaking(let tv, let helloSentAt): return handshaking(current, tv, helloSentAt, event, now)
+        case .awaitingPin(let pending): return awaitingPin(current, pending, event)
+        case .pairing(let pending): return pairing(current, pending, event, now)
+        case .ready(let link): return ready(current, link, event, now)
+        case .streaming(let link, let config): return streaming(current, link, config, event, now)
         }
     }
 
-    private func idle(_ event: SenderEvent) -> Transition {
-        guard case .connectRequested(let tv) = event else { return Transition(state) }
+    private func idle(_ current: SenderState, _ event: SenderEvent) -> Transition {
+        guard case .connectRequested(let tv) = event else { return Transition(current) }
         return Transition(.connecting(tv), [.openConnection(tv.endpoint)])
     }
 
-    private func connecting(_ tv: TVDevice, _ event: SenderEvent) -> Transition {
+    private func connecting(_ current: SenderState, _ tv: TVDevice, _ event: SenderEvent, _ now: Int64) -> Transition {
         switch event {
         case .connectionEstablished:
-            return Transition(.handshaking(tv), [.sendHello(hello(for: tv))])
+            return Transition(.handshaking(tv, helloSentAt: now), [.sendHello(hello(for: tv))])
         case .connectionFailed:
             return failed(.connection)
         default:
-            return Transition(state)
+            return Transition(current)
         }
     }
 
@@ -65,11 +67,27 @@ public struct SenderSession: Sendable {
         )
     }
 
-    private func handshaking(_ tv: TVDevice, _ event: SenderEvent) -> Transition {
-        guard case .helloAckReceived(let ack) = event else { return Transition(state) }
+    private func handshaking(
+        _ current: SenderState,
+        _ tv: TVDevice,
+        _ helloSentAt: Int64,
+        _ event: SenderEvent,
+        _ now: Int64
+    ) -> Transition {
+        switch event {
+        case .helloAckReceived(let ack):
+            return helloAck(ack, tv, now)
+        case .tick:
+            return failIfOverdue(current, since: helloSentAt, limitMs: Self.handshakeTimeoutMs, now)
+        default:
+            return Transition(current)
+        }
+    }
+
+    private func helloAck(_ ack: HelloAck, _ tv: TVDevice, _ now: Int64) -> Transition {
         switch ack.status {
         case .ok:
-            return Transition(.ready(LiveLink(tv: tv, receiver: ack.receiver)))
+            return Transition(.ready(LiveLink(tv: tv, receiver: ack.receiver, lastFrameAt: now)))
         case .pairingRequired:
             let pending = PendingPairing(tv: tv, receiver: ack.receiver, flow: PairingFlow(nonce: ack.nonce ?? Data()))
             return Transition(.awaitingPin(pending), [.showPinPrompt(attemptsLeft: pending.attemptsLeft)])
@@ -78,21 +96,21 @@ public struct SenderSession: Sendable {
         }
     }
 
-    private func awaitingPin(_ pending: PendingPairing, _ event: SenderEvent) -> Transition {
-        guard case .pinSubmitted(let pin) = event else { return Transition(state) }
+    private func awaitingPin(_ current: SenderState, _ pending: PendingPairing, _ event: SenderEvent) -> Transition {
+        guard case .pinSubmitted(let pin) = event else { return Transition(current) }
         guard let proof = pending.flow.proof(pin: pin, senderDeviceId: identity.deviceId, signer: proofSigner) else {
-            return Transition(state, [.rejectMalformedPin])
+            return Transition(current, [.rejectMalformedPin])
         }
         return Transition(.pairing(pending), [.sendPairConfirm(proof: proof)])
     }
 
-    private func pairing(_ pending: PendingPairing, _ event: SenderEvent) -> Transition {
-        guard case .pairResultReceived(let result) = event else { return Transition(state) }
+    private func pairing(_ current: SenderState, _ pending: PendingPairing, _ event: SenderEvent, _ now: Int64) -> Transition {
+        guard case .pairResultReceived(let result) = event else { return Transition(current) }
         var flow = pending.flow
         switch flow.apply(result) {
         case .paired(let token):
             return Transition(
-                .ready(LiveLink(tv: pending.tv, receiver: pending.receiver)),
+                .ready(LiveLink(tv: pending.tv, receiver: pending.receiver, lastFrameAt: now)),
                 [.hidePinPrompt, .storeTrust(receiverId: pending.receiver.deviceId, pairingToken: token)]
             )
         case .retry(let attemptsLeft):
@@ -100,16 +118,28 @@ public struct SenderSession: Sendable {
         case .failed:
             return failed(.pairingFailed, [.hidePinPrompt, .closeConnection])
         case .malformed:
-            return Transition(state)
+            return Transition(current)
         }
     }
 
-    private func ready(_ link: LiveLink, _ event: SenderEvent) -> Transition {
-        guard case .startRequested(let config) = event else { return Transition(state) }
-        return Transition(.streaming(link, config), [.sendStreamStart(config)])
+    private func ready(_ current: SenderState, _ link: LiveLink, _ event: SenderEvent, _ now: Int64) -> Transition {
+        switch event {
+        case .startRequested(let config):
+            return Transition(.streaming(link, config), [.sendStreamStart(config)])
+        case .tick:
+            return heartbeat(current, link, now)
+        default:
+            return Transition(current)
+        }
     }
 
-    private func streaming(_ link: LiveLink, _ config: StreamConfig, _ event: SenderEvent) -> Transition {
+    private func streaming(
+        _ current: SenderState,
+        _ link: LiveLink,
+        _ config: StreamConfig,
+        _ event: SenderEvent,
+        _ now: Int64
+    ) -> Transition {
         switch event {
         case .stopRequested:
             return Transition(.idle, [.stopMirroring, .sendBye(.user), .closeConnection])
@@ -117,15 +147,34 @@ public struct SenderSession: Sendable {
             return Transition(.idle, [.stopMirroring, .closeConnection])
         case .byeReceived:
             return failed(.protocolError, [.stopMirroring, .closeConnection])
+        case .tick:
+            return heartbeat(current, link, now)
         default:
-            return Transition(state)
+            return Transition(current)
         }
+    }
+
+    private func heartbeat(_ current: SenderState, _ link: LiveLink, _ now: Int64) -> Transition {
+        failIfOverdue(current, since: link.lastFrameAt, limitMs: Self.heartbeatTimeoutMs, now)
+    }
+
+    /// The peer is considered gone: undo what the state started and close, without a BYE.
+    private func failIfOverdue(_ current: SenderState, since: Int64, limitMs: Int64, _ now: Int64) -> Transition {
+        // Exactly at the limit is still in time (sender_session.feature boundary rows).
+        guard now - since > limitMs else { return Transition(current) }
+        return failed(.timeout, current.teardown + [.closeConnection])
     }
 
     /// Every way into `failed` also tells the user why.
     private func failed(_ failure: SessionFailure, _ effects: [SenderEffect] = []) -> Transition {
         Transition(.failed(failure), effects + [.reportFailure(failure)])
     }
+
+    /// docs/protocol.md §2.3 "Handshake timeout": at most 5 s for HELLO_ACK.
+    private static let handshakeTimeoutMs: Int64 = 5_000
+
+    /// docs/protocol.md §2.3 "Keepalive": no frame of any type for 3 s.
+    private static let heartbeatTimeoutMs: Int64 = 3_000
 }
 
 /// The next state and the effects that get there.

@@ -4,7 +4,8 @@ import Foundation
 public enum SenderState: Sendable, Equatable {
     case idle
     case connecting(TVDevice)
-    case handshaking(TVDevice)
+    /// HELLO was sent at `helloSentAt`; waiting for HELLO_ACK.
+    case handshaking(TVDevice, helloSentAt: Int64)
     case awaitingPin(PendingPairing)
     case pairing(PendingPairing)
     case ready(LiveLink)
@@ -25,10 +26,35 @@ public struct PendingPairing: Sendable, Equatable {
     }
 }
 
-/// A handshaken control connection to `receiver`.
+extension SenderState {
+    /// Effects that undo what this state started (PIN prompt, mirroring) when the session ends.
+    var teardown: [SenderEffect] {
+        switch self {
+        case .awaitingPin, .pairing: return [.hidePinPrompt]
+        case .streaming: return [.stopMirroring]
+        default: return []
+        }
+    }
+
+    /// This state after a frame from the receiver arrived at `now`; only live links track it.
+    func heardFromPeer(at now: Int64) -> SenderState {
+        switch self {
+        case .ready(let link): return .ready(link.heard(at: now))
+        case .streaming(let link, let config): return .streaming(link.heard(at: now), config)
+        default: return self
+        }
+    }
+}
+
+/// A handshaken control connection to `receiver`; `lastFrameAt` is when it was last heard from.
 public struct LiveLink: Sendable, Equatable {
     public let tv: TVDevice
     public let receiver: ReceiverInfo
+    public let lastFrameAt: Int64
+
+    func heard(at now: Int64) -> LiveLink {
+        LiveLink(tv: tv, receiver: receiver, lastFrameAt: now)
+    }
 }
 
 /// What the control channel, the UI or the timer reports to the session.
@@ -42,6 +68,25 @@ public enum SenderEvent: Sendable, Equatable {
     case startRequested(StreamConfig)
     case stopRequested
     case byeReceived(ByeReason)
+    /// PING{t} from the receiver.
+    case pingReceived(t: Int64)
+    case keyframeRequestReceived
+    case receiverReportReceived(ReceiverReport)
+    /// Any other control frame (e.g. PONG); it only proves the receiver is alive.
+    case frameReceived
+    /// Periodic timer; the session reads the time from its clock.
+    case tick
+
+    /// True for every control frame received from the receiver (heartbeat, docs/protocol.md §2.3).
+    var isFromPeer: Bool {
+        switch self {
+        case .helloAckReceived, .pairResultReceived, .byeReceived, .pingReceived,
+             .keyframeRequestReceived, .receiverReportReceived, .frameReceived:
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 /// What the session asks its adapters (control channel, UI, trust store, mirroring pipeline) to do.
