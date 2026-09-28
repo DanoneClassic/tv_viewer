@@ -13,7 +13,7 @@ GRADLE_Q := tv/gradlew -p tv --quiet --console=plain
 MODULE  ?=
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate \
-        tasks tasks-check next brief mac-app tv-apk emu-up emu-link tv-install interop
+        tasks tasks-check next brief verdict mac-app tv-apk emu-up emu-link tv-install interop
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
@@ -79,6 +79,10 @@ mutation-tv:
 ## ---------- all gates ----------
 gate: test arch crap mutation
 	@echo "✅ gate passed"
+
+## Deterministic APPROVE/REJECT verdict JSON (reports/gate/verdict.json); runs the gates itself, does not replace `gate`.
+verdict:
+	$(PY) -m tools.gate --run
 
 ## ---------- build / run ----------
 mac-app:
