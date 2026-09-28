@@ -7,22 +7,25 @@ export PATH := $(ANDROID_HOME)/platform-tools:$(ANDROID_HOME)/emulator:$(JAVA_HO
 PY      := python3
 GRADLE  := cd tv && ./gradlew --console=plain
 SWIFT   := cd mac && swift
+# Quiet wrappers: full output goes to reports/<name>.log, stdout gets one PASS/FAIL line.
+QUIET   := $(PY) -m tools.quiet
+GRADLE_Q := tv/gradlew -p tv --quiet --console=plain
 MODULE  ?=
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate \
-        tasks tasks-check next brief mac-app tv-apk emu-up emu-link tv-install interop
+        tasks tasks-check next brief verdict mac-app tv-apk emu-up emu-link tv-install interop
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
 
 test-tools:
-	$(PY) -m pytest -q tools
+	@$(QUIET) --name test-tools --parser pytest -- $(PY) -m pytest -q tools
 
 test-mac:
-	@if [ -f mac/Package.swift ]; then $(SWIFT) test --enable-code-coverage; else echo "mac/: no package yet"; fi
+	@if [ -f mac/Package.swift ]; then $(QUIET) --name test-mac --parser swift -- swift test -q --package-path mac --enable-code-coverage; else echo "mac/: no package yet"; fi
 
 test-tv:
-	@if [ -x tv/gradlew ]; then $(GRADLE) test; else echo "tv/: no gradle project yet"; fi
+	@if [ -x tv/gradlew ]; then $(QUIET) --name test-tv --parser gradle --junit-glob 'tv/*/build/test-results/test/*.xml' -- $(GRADLE_Q) test; else echo "tv/: no gradle project yet"; fi
 
 ## ---------- plan (docs/tasks.yaml, briefs) ----------
 tasks:
@@ -47,13 +50,13 @@ crap: crap-mac crap-tv
 
 crap-mac:
 	@if [ -f mac/Package.swift ]; then \
-	  (cd mac && swift test --enable-code-coverage >/dev/null 2>&1) && \
+	  $(QUIET) --name crap-mac-test --parser swift -- swift test -q --package-path mac --enable-code-coverage && \
 	  $(PY) -m tools.crap swift --package mac --out reports/crap/mac ; \
 	else echo "mac/: skip"; fi
 
 crap-tv:
 	@if [ -x tv/gradlew ]; then \
-	  (cd tv && ./gradlew --console=plain test jacocoTestReport >/dev/null) && \
+	  $(QUIET) --name crap-tv-test --parser gradle -- $(GRADLE_Q) test jacocoTestReport && \
 	  $(PY) -m tools.crap kotlin --jacoco-glob 'tv/*/build/reports/jacoco/test/jacocoTestReport.xml' --out reports/crap/tv ; \
 	else echo "tv/: skip"; fi
 
@@ -62,15 +65,25 @@ mutation: mutation-mac mutation-tv
 
 mutation-mac:
 	@if [ -f mac/muter.conf.yml ]; then \
-	  cd mac && MODULE=$(MODULE) scripts/mutation-mac.sh; \
+	  mkdir -p reports/mutation/mac && \
+	  (cd mac && MODULE=$(MODULE) scripts/mutation-mac.sh > ../reports/mutation/mac/run.log 2>&1); rc=$$?; \
+	  grep -E '^(mutation-mac|timeout-guard):' reports/mutation/mac/run.log; \
+	  $(PY) -m tools.quiet.mutation --format muter reports/mutation/mac/report.txt; exit $$rc; \
 	else echo "mac/: muter not configured yet"; fi
 
 mutation-tv:
-	@if [ -x tv/gradlew ]; then $(GRADLE) $(if $(MODULE),:$(MODULE):pitest,pitest); else echo "tv/: skip"; fi
+	@if [ -x tv/gradlew ]; then \
+	  $(QUIET) --name mutation-tv --parser gradle -- $(GRADLE_Q) $(if $(MODULE),:$(MODULE):pitest,pitest); rc=$$?; \
+	  $(PY) -m tools.quiet.mutation --format pit 'tv/*/build/reports/pitest/mutations.xml' 'tv/*/build/reports/pitest/*/mutations.xml'; exit $$rc; \
+	else echo "tv/: skip"; fi
 
 ## ---------- all gates ----------
 gate: test arch crap mutation
 	@echo "✅ gate passed"
+
+## Deterministic APPROVE/REJECT verdict JSON (reports/gate/verdict.json); runs the gates itself, does not replace `gate`.
+verdict:
+	$(PY) -m tools.gate --run
 
 ## ---------- build / run ----------
 mac-app:

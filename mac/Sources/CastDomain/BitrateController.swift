@@ -1,0 +1,52 @@
+import Foundation
+
+/// Domain view of a RECEIVER_REPORT (docs/protocol.md section 5.1).
+public struct ReceiverReport: Sendable, Equatable {
+    public let received: Int
+    public let lost: Int
+    public let lateFrames: Int
+
+    public init(received: Int, lost: Int, lateFrames: Int) {
+        self.received = received
+        self.lost = lost
+        self.lateFrames = lateFrames
+    }
+}
+
+/// Adaptive bitrate (AIMD) driven by receiver reports. A value type: the caller owns the state
+/// and sends STREAM_RECONFIGURE whenever `handle` returns a new bitrate.
+public struct BitrateController: Sendable, Equatable {
+    public static let floorBitrate = 2_000_000
+    static let increaseStep = 1_000_000
+    static let cleanReportsForIncrease = 3
+
+    public private(set) var bitrate: Int
+    private let maxBitrate: Int
+    private var cleanStreak = 0
+
+    public init(bitrate: Int, profile: StreamProfile) {
+        self.maxBitrate = profile.maxBitrate
+        self.bitrate = min(max(bitrate, Self.floorBitrate), profile.maxBitrate)
+    }
+
+    /// Returns the new bitrate when it changed, `nil` otherwise.
+    @discardableResult
+    public mutating func handle(_ report: ReceiverReport) -> Int? {
+        let total = report.received + report.lost
+        guard total > 0 else { return nil }
+        let previous = bitrate
+        if report.lost * 100 > 2 * total || report.lateFrames > 0 {
+            cleanStreak = 0
+            bitrate = max(Self.floorBitrate, bitrate * 8 / 10)
+        } else if report.lost == 0 {
+            cleanStreak += 1
+            if cleanStreak == Self.cleanReportsForIncrease {
+                cleanStreak = 0
+                bitrate = min(maxBitrate, bitrate + Self.increaseStep)
+            }
+        } else {
+            cleanStreak = 0
+        }
+        return bitrate == previous ? nil : bitrate
+    }
+}

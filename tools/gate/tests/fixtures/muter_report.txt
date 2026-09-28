@@ -1,0 +1,11 @@
+Mutation Test Scores
+--------------------
+
+Of the 30 mutants introduced into your code, your test suite killed 26.
+Mutation Score of Test Suite: 86%
+
+File                                          # of Introduced Mutants   Mutation Score
+----                                          -----------------------   --------------
+Sources/CastProtocol/Seq.swift                20                        90
+Sources/CastDomain/Session.swift              10                        50
+Sources/CastInfrastructure/Net.swift          10                        75

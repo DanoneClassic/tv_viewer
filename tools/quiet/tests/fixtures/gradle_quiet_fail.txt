@@ -1,0 +1,13 @@
+
+166 tests completed, 1 failed
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':transport:test'.
+> There were failing tests. See the report at: file:///Users/danilkrapivin/Desktop/projects/tv-cast/.claude/worktrees/agent-ac5fe916fda776587/tv/transport/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 5s
