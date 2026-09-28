@@ -119,3 +119,33 @@ def test_mutation_muter_groups_files_by_layer():
 def test_mutation_muter_adapters_at_threshold_pass():
     text = "Sources/CastInfrastructure/Net.swift   10   70\n"
     assert check_mutation({"r.txt": text}, {}).status == "pass"
+
+
+def test_tests_fail_when_log_has_no_test_summary():
+    check = check_tests({"test-mac": "error: build failed\n"}, {})
+    assert (check.status, check.details) == ("fail", ["test-mac: no test summary in log"])
+
+
+def test_crap_fails_when_target_failed_without_a_report():
+    assert check_crap({}, status=2).details == ["make crap exit status 2 and no report"]
+
+
+def test_crap_without_report_or_status_fails_only_when_required():
+    assert check_crap({}, status=None, required=True).status == "fail"
+    assert check_crap({}, status=None).status == "skipped"
+    assert check_crap({}, status=0, required=True).status == "skipped"
+
+
+def test_mutation_fails_when_target_failed_without_a_report():
+    assert check_mutation({}, {}, status=3).details == ["make mutation exit status 3 and no report"]
+
+
+def test_mutation_without_report_or_status_fails_only_when_required():
+    assert check_mutation({}, {}, status=None, required=True).status == "fail"
+    assert check_mutation({}, {}, status=None).status == "skipped"
+
+
+def test_mutation_muter_report_without_score_table_fails():
+    text = fixture("muter_real_no_mutants.txt")
+    check = check_mutation({"r.txt": text}, {})
+    assert check.details == ["mac: no mutation score table in Muter report"]

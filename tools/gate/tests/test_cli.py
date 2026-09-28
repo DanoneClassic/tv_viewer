@@ -101,6 +101,18 @@ def test_git_failure_is_a_usage_error(tmp_path, capsys):
     assert "not a git repository" in capsys.readouterr().err
 
 
+def test_run_records_crap_and_mutation_failures_without_reports(tmp_path, capsys):
+    codes = {"crap": 2, "mutation": 3}
+    assert run(tmp_path, "--run", runner=lambda c: codes.get(c[-1], 0)) == 1
+    reasons = json.loads(capsys.readouterr().out)["reasons"]
+    assert "crap: make crap exit status 2 and no report" in reasons
+    assert "mutation: make mutation exit status 3 and no report" in reasons
+
+
+def test_run_with_clean_targets_and_no_reports_still_approves(tmp_path):
+    assert run(tmp_path, "--run") == 0
+
+
 def test_run_and_from_reports_are_mutually_exclusive(tmp_path):
     assert run(tmp_path, "--run", "--from-reports") == 2
 
