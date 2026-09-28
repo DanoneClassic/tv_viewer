@@ -28,3 +28,4 @@ __pycache__/
 mac_mutated/
 mac/.build-muter/
 muter_logs/
+.agents/briefs/
