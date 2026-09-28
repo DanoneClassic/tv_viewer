@@ -123,7 +123,7 @@ def main(argv: Optional[List[str]] = None, git: Git = _default_git, runner: Runn
         return 1
 
     # Regenerate tasks.yaml
-    plan_result = runner(["python3", "-m", "tools.plan", "sync", "--root", root])
+    plan_result = runner(["python3", "-m", "tools.plan", "--root", root, "sync"])
 
     # Print summary (≤8 lines)
     print(f"✓ Merged {task_id}: {title}")
