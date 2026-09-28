@@ -54,15 +54,17 @@ private struct Connected {
         link.channel.close()
     }
 
+    /// Decoded rather than compared byte for byte: JSONEncoder does not promise a key order.
     @Test func sentMessagesArriveAsCodecFrames() async throws {
         let link = try await Connected.open()
-        let expected = ControlFrameCodec.encode(hello) + ControlFrameCodec.encode(ping)
 
         try await link.channel.send(hello)
         try await link.channel.send(ping)
-
-        #expect(try await link.peer.read(expected.count) == expected)
         link.channel.close()
+
+        var decoder = ControlFrameDecoder()
+        let frames = decoder.feed(try await link.peer.readToEnd()).map { try? $0.get() }
+        #expect(frames == [hello, ping])
     }
 
     @Test func aFrameWrittenByteByByteArrivesAsOneMessage() async throws {
