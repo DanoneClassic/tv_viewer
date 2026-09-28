@@ -87,7 +87,7 @@ public struct SenderSession: Sendable {
     private func helloAck(_ ack: HelloAck, _ tv: TVDevice, _ now: Int64) -> Transition {
         switch ack.status {
         case .ok:
-            return Transition(.ready(LiveLink(tv: tv, receiver: ack.receiver, lastFrameAt: now)))
+            return Transition(.ready(LiveLink(tv: tv, receiver: ack.receiver, openedAt: now)))
         case .pairingRequired:
             let pending = PendingPairing(tv: tv, receiver: ack.receiver, flow: PairingFlow(nonce: ack.nonce ?? Data()))
             return Transition(.awaitingPin(pending), [.showPinPrompt(attemptsLeft: pending.attemptsLeft)])
@@ -110,7 +110,7 @@ public struct SenderSession: Sendable {
         switch flow.apply(result) {
         case .paired(let token):
             return Transition(
-                .ready(LiveLink(tv: pending.tv, receiver: pending.receiver, lastFrameAt: now)),
+                .ready(LiveLink(tv: pending.tv, receiver: pending.receiver, openedAt: now)),
                 [.hidePinPrompt, .storeTrust(receiverId: pending.receiver.deviceId, pairingToken: token)]
             )
         case .retry(let attemptsLeft):
@@ -126,10 +126,8 @@ public struct SenderSession: Sendable {
         switch event {
         case .startRequested(let config):
             return Transition(.streaming(link, config), [.sendStreamStart(config)])
-        case .tick:
-            return heartbeat(current, link, now)
         default:
-            return Transition(current)
+            return live(current, link, event, now) { .ready($0) }
         }
     }
 
@@ -147,22 +145,54 @@ public struct SenderSession: Sendable {
             return Transition(.idle, [.stopMirroring, .closeConnection])
         case .byeReceived:
             return failed(.protocolError, [.stopMirroring, .closeConnection])
+        default:
+            return live(current, link, event, now) { .streaming($0, config) }
+        }
+    }
+
+    /// Events a handshaken link (ready or streaming) handles the same way; `rebuild` puts an
+    /// updated link back into the current state.
+    private func live(
+        _ current: SenderState,
+        _ link: LiveLink,
+        _ event: SenderEvent,
+        _ now: Int64,
+        rebuild: (LiveLink) -> SenderState
+    ) -> Transition {
+        switch event {
+        case .pingReceived(let t):
+            return Transition(current, [.sendPong(t: t)])
         case .tick:
-            return heartbeat(current, link, now)
+            return keepalive(current, link, now, rebuild)
         default:
             return Transition(current)
         }
     }
 
-    private func heartbeat(_ current: SenderState, _ link: LiveLink, _ now: Int64) -> Transition {
-        failIfOverdue(current, since: link.lastFrameAt, limitMs: Self.heartbeatTimeoutMs, now)
+    /// Drop a silent receiver, otherwise PING once a second.
+    private func keepalive(
+        _ current: SenderState,
+        _ link: LiveLink,
+        _ now: Int64,
+        _ rebuild: (LiveLink) -> SenderState
+    ) -> Transition {
+        if isOverdue(since: link.lastFrameAt, limitMs: Self.heartbeatTimeoutMs, now) { return timedOut(current) }
+        guard now - link.lastPingSentAt >= Self.pingIntervalMs else { return Transition(current) }
+        return Transition(rebuild(link.pinged(at: now)), [.sendPing(t: now)])
+    }
+
+    private func failIfOverdue(_ current: SenderState, since: Int64, limitMs: Int64, _ now: Int64) -> Transition {
+        isOverdue(since: since, limitMs: limitMs, now) ? timedOut(current) : Transition(current)
+    }
+
+    /// Exactly at the limit is still in time (sender_session.feature boundary rows).
+    private func isOverdue(since: Int64, limitMs: Int64, _ now: Int64) -> Bool {
+        now - since > limitMs
     }
 
     /// The peer is considered gone: undo what the state started and close, without a BYE.
-    private func failIfOverdue(_ current: SenderState, since: Int64, limitMs: Int64, _ now: Int64) -> Transition {
-        // Exactly at the limit is still in time (sender_session.feature boundary rows).
-        guard now - since > limitMs else { return Transition(current) }
-        return failed(.timeout, current.teardown + [.closeConnection])
+    private func timedOut(_ current: SenderState) -> Transition {
+        failed(.timeout, current.teardown + [.closeConnection])
     }
 
     /// Every way into `failed` also tells the user why.
@@ -175,6 +205,9 @@ public struct SenderSession: Sendable {
 
     /// docs/protocol.md §2.3 "Keepalive": no frame of any type for 3 s.
     private static let heartbeatTimeoutMs: Int64 = 3_000
+
+    /// docs/protocol.md §2.3 "Keepalive": each side sends PING every 1 s.
+    private static let pingIntervalMs: Int64 = 1_000
 }
 
 /// The next state and the effects that get there.

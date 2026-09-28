@@ -46,14 +46,32 @@ extension SenderState {
     }
 }
 
-/// A handshaken control connection to `receiver`; `lastFrameAt` is when it was last heard from.
+/// A handshaken control connection to `receiver`. `lastFrameAt` is when it was last heard from
+/// (heartbeat), `lastPingSentAt` when this Mac last sent PING (keepalive).
 public struct LiveLink: Sendable, Equatable {
     public let tv: TVDevice
     public let receiver: ReceiverInfo
     public let lastFrameAt: Int64
+    public let lastPingSentAt: Int64
+
+    /// A fresh link: the heartbeat and the PING schedule both start `now`.
+    init(tv: TVDevice, receiver: ReceiverInfo, openedAt now: Int64) {
+        self.init(tv: tv, receiver: receiver, lastFrameAt: now, lastPingSentAt: now)
+    }
+
+    private init(tv: TVDevice, receiver: ReceiverInfo, lastFrameAt: Int64, lastPingSentAt: Int64) {
+        self.tv = tv
+        self.receiver = receiver
+        self.lastFrameAt = lastFrameAt
+        self.lastPingSentAt = lastPingSentAt
+    }
 
     func heard(at now: Int64) -> LiveLink {
-        LiveLink(tv: tv, receiver: receiver, lastFrameAt: now)
+        LiveLink(tv: tv, receiver: receiver, lastFrameAt: now, lastPingSentAt: lastPingSentAt)
+    }
+
+    func pinged(at now: Int64) -> LiveLink {
+        LiveLink(tv: tv, receiver: receiver, lastFrameAt: lastFrameAt, lastPingSentAt: now)
     }
 }
 
@@ -103,4 +121,6 @@ public enum SenderEffect: Sendable, Equatable {
     case closeConnection
     case reportFailure(SessionFailure)
     case rejectMalformedPin
+    case sendPing(t: Int64)
+    case sendPong(t: Int64)
 }
