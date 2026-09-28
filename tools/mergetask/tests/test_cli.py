@@ -130,14 +130,20 @@ def test_merge_task_deletes_branch_after_merge(tmp_path):
     assert any(c[0] == "branch" and c[1] == "-d" for c in git.calls)
 
 
-def test_merge_task_regenerates_tasks_yaml_and_reports(tmp_path):
+def test_merge_task_leaves_main_clean_after_approve(tmp_path):
+    # tasks.yaml status is derived from git log; regenerating it would dirty main.
     git = FakeGit()
     runner = FakeRunner()
     write_verdict(tmp_path, approve=True)
-    result = run(tmp_path, "feature/T0.1-test", git=git, runner=runner)
+    result = run(tmp_path, "feature/T1.2-test", git=git, runner=runner)
     assert result == 0
-    # tasks.yaml regeneration call should happen via make plan
-    assert any("plan" in str(c) for c in runner.calls)
+    assert [c for c in git.calls if c[0] not in ("rev-parse", "status")] == [
+        ["checkout", "feature/T1.2-test"],
+        ["checkout", "main"],
+        ["merge", "--no-ff", "feature/T1.2-test", "-m", "merge: T1.2 test"],
+        ["branch", "-d", "feature/T1.2-test"],
+    ]
+    assert len(runner.calls) == 1 and "tools.gate" in runner.calls[0]
 
 
 def test_merge_task_outputs_summary_under_8_lines(tmp_path, capsys):
@@ -187,11 +193,3 @@ def test_merge_task_aborts_merge_when_merge_fails(tmp_path):
     result = run(tmp_path, "feature/T1.2-test", git=git, runner=FakeRunner())
     assert result == 1
     assert ["merge", "--abort"] in git.calls
-
-
-def test_merge_task_invokes_plan_sync_with_root_before_subcommand(tmp_path):
-    # tools.plan takes --root as a global option, so it must precede "sync".
-    runner = FakeRunner()
-    write_verdict(tmp_path, approve=True)
-    run(tmp_path, "feature/T1.2-test", runner=runner)
-    assert ["python3", "-m", "tools.plan", "--root", str(tmp_path), "sync"] in runner.calls
