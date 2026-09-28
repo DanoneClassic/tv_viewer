@@ -70,7 +70,7 @@ mutation: mutation-mac mutation-tv
 mutation-mac:
 	@if [ -f mac/muter.conf.yml ]; then \
 	  mkdir -p reports/mutation/mac && \
-	  (cd mac && MODULE=$(MODULE) $(if $(FILES),FILES='$(FILES)') scripts/mutation-mac.sh > ../reports/mutation/mac/run.log 2>&1); rc=$$?; \
+	  (cd mac && MODULE=$(MODULE)$(if $(FILES), FILES='$(FILES)') scripts/mutation-mac.sh > ../reports/mutation/mac/run.log 2>&1); rc=$$?; \
 	  grep -E '^(mutation-mac|timeout-guard):' reports/mutation/mac/run.log; \
 	  $(PY) -m tools.quiet.mutation --format muter reports/mutation/mac/report.txt; exit $$rc; \
 	else echo "mac/: muter not configured yet"; fi
