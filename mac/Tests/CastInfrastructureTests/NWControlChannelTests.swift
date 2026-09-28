@@ -147,6 +147,18 @@ private struct Connected {
         #expect(received == [.connectFailed])
     }
 
+    @Test func abandoningTheEventStreamClosesTheConnection() async throws {
+        let listener = try await LoopbackListener.start()
+        let channel = NWControlChannel(endpoint: .hostPort(host: "127.0.0.1", port: listener.port))
+
+        await Task {
+            for await event in channel.start() where event == .connected { break }
+        }.value
+
+        let peer = try await listener.nextPeer()
+        #expect(try await peer.readToEnd() == Data())
+    }
+
     @Test func sendingAfterCloseFails() async throws {
         var link = try await Connected.open()
         link.channel.close()
