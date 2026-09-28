@@ -11,8 +11,12 @@ SWIFT   := cd mac && swift
 QUIET   := $(PY) -m tools.quiet
 GRADLE_Q := tv/gradlew -p tv --quiet --console=plain
 MODULE  ?=
+FILES   ?=
+CLASSES ?=
+BASE    ?= main
+CHANGED_OUT ?= reports/changed.json
 
-.PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate \
+.PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate gate-changed \
         tasks tasks-check next brief verdict mac-app tv-apk emu-up emu-link tv-install interop
 
 ## ---------- tests ----------
@@ -66,19 +70,24 @@ mutation: mutation-mac mutation-tv
 mutation-mac:
 	@if [ -f mac/muter.conf.yml ]; then \
 	  mkdir -p reports/mutation/mac && \
-	  (cd mac && muter run --format plain $(if $(MODULE),--files-to-mutate $$(find Sources/$(MODULE) -name '*.swift')) > ../reports/mutation/mac/report.txt 2>&1); rc=$$?; \
+	  (cd mac && muter run --format plain $(if $(FILES),--files-to-mutate $(FILES),$(if $(MODULE),--files-to-mutate $$(find Sources/$(MODULE) -name '*.swift'))) > ../reports/mutation/mac/report.txt 2>&1); rc=$$?; \
 	  $(PY) -m tools.quiet.mutation --format muter reports/mutation/mac/report.txt; exit $$rc; \
 	else echo "mac/: muter not configured yet"; fi
 
 mutation-tv:
 	@if [ -x tv/gradlew ]; then \
-	  $(QUIET) --name mutation-tv --parser gradle -- $(GRADLE_Q) $(if $(MODULE),:$(MODULE):pitest,pitest); rc=$$?; \
+	  $(QUIET) --name mutation-tv --parser gradle -- $(GRADLE_Q) $(if $(MODULE),:$(MODULE):pitest,pitest) $(if $(CLASSES),-PpitTargetClasses='$(CLASSES)'); rc=$$?; \
 	  $(PY) -m tools.quiet.mutation --format pit 'tv/*/build/reports/pitest/mutations.xml' 'tv/*/build/reports/pitest/*/mutations.xml'; exit $$rc; \
 	else echo "tv/: skip"; fi
 
 ## ---------- all gates ----------
 gate: test arch crap mutation
 	@echo "✅ gate passed"
+
+## Fast incremental pre-check (git diff vs merge-base of BASE): tests for changed units + dependents,
+## arch, CRAP on changed functions, mutation only for changed files/classes. Not a merge check.
+gate-changed:
+	@BASE=$(BASE) CHANGED_OUT=$(CHANGED_OUT) tools/gate-changed.sh
 
 ## Deterministic APPROVE/REJECT verdict JSON (reports/gate/verdict.json); runs the gates itself, does not replace `gate`.
 verdict:
