@@ -117,6 +117,14 @@ The receiver sends all feedback over TCP. That keeps NAT and emulator setups sim
 
 H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every keyframe the sender puts SPS and PPS before the IDR and sets `KEYFRAME|CODEC_CONFIG` on all of that frame's fragments. The encoder runs in real time with no B-frames (no reordering). A keyframe comes every 2 s and also on request.
 
+**AVCC to Annex-B conversion** (VideoToolbox emits AVCC; vectors `specs/vectors/annexb.json`, scenarios `specs/features/sender/annexb_conversion.feature`):
+- An AVCC access unit is a sequence of NALs, each preceded by a **big-endian** length field of `nalLengthSize` bytes. `nalLengthSize` is **1..4** (the encoder reports it, normally 4). Any other value is the error `unsupported_length_size`, checked before any data is read.
+- Each NAL is written as `00 00 00 01` followed by its payload, byte for byte, in the original order.
+- On keyframes the SPS and PPS (in this order) are written first, each behind a start code, before all NALs. Non-keyframes get none.
+- A NAL whose length field is 0 is **not** an error: it produces a bare start code (`00 00 00 01`, no payload).
+- A length field cut short by the end of the data, or a declared length larger than the remaining bytes, is the error `truncated` (also after valid NALs). No partial output is returned.
+- An empty access unit converts to empty output.
+
 ### 3.3 Audio payload
 
 PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 ms per packet** (240 frames = 960 bytes), so `fragmentCount = 1`.
