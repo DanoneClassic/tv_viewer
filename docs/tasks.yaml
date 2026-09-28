@@ -1,0 +1,479 @@
+{
+  "tasks": [
+    {
+      "id": "T0.1",
+      "title": "Repo, CLAUDE.md, docs, agents, skills, hooks, Makefile skeleton",
+      "agent": "orchestrator",
+      "tier": null,
+      "deps": [],
+      "status": "todo"
+    },
+    {
+      "id": "T0.2",
+      "title": "`tools/crap`: formula, lizard + llvm-cov (Swift) adapter, JaCoCo XML (Kotlin) adapter, report (md + json), thresholds, `--changed-only` from git diff",
+      "agent": "tools-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.3",
+      "title": "`tools/archlint`: `layers.toml`, import scanner for `.swift` / `.kt`, module→layer mapping, violation report, exit code",
+      "agent": "tools-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.4",
+      "title": "Mac skeleton: `Package.swift` with all targets and test targets, a smoke test per target, `bundle.sh` (Info.plist: LSUIElement, NSLocalNetworkUsageDescription, NSBonjourServices), Makefile targets",
+      "agent": "mac-engineer",
+      "tier": "S",
+      "deps": [
+        "T0.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.5",
+      "title": "TV skeleton: Gradle wrapper, version catalog, modules, JUnit5 + AssertJ, JaCoCo, PIT plugin (JVM modules), Cucumber on `:protocol` / `:domain`, Compose-for-TV hello screen, leanback manifest",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.6",
+      "title": "Swift test support: `ExamplesTable` (reads `Examples:` tables from `.feature`), `GoldenVectors` loader, Muter config + `make mutation-mac`",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.8",
+      "title": "Reliable Swift mutation runs: Muter sometimes reuses a stale incremental build, so a mutant is reported as surviving although the tests kill it (found in the T2.1 gate). Make each mutant rebuild deterministically (e.g. touch or clean the mutated target), and add a regression check with a known-killed mutant",
+      "agent": "tools-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.6"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.7",
+      "title": "`make gate` wiring (test + arch + crap + mutation), `make emu-*` scripts, AVD creation",
+      "agent": "tools-engineer",
+      "tier": "S",
+      "deps": [
+        "T0.2",
+        "T0.3",
+        "T0.4",
+        "T0.5",
+        "T0.6"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.9",
+      "title": "`tools/crap` change detection: match git-diff paths to JaCoCo/llvm-cov paths, real method line ranges, diff against merge-base (found in the T1.5 gate)",
+      "agent": "tools-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.2"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "T1.1",
+      "title": "Features + golden vectors: media header, control framing (partial reads, oversize), every control message, reassembly / loss / keyframe-limit / jitter-buffer scenarios with example tables",
+      "agent": "spec-writer",
+      "tier": "M",
+      "deps": [
+        "T0.1",
+        "T0.2",
+        "T0.3",
+        "T0.4",
+        "T0.5",
+        "T0.6",
+        "T0.8",
+        "T0.7",
+        "T0.9"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T1.2",
+      "title": "mac `CastProtocol`: `MediaPacketHeader` encode/decode, `ControlFrameCodec` (streaming decoder), `ControlMessage` JSON",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "T1.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T1.3",
+      "title": "mac `Packetizer` (1184-byte fragments, sequence/frameId wrap), `AnnexB` (AVCC→Annex-B, SPS/PPS prepend), `PairingProof` (HMAC)",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "T1.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T1.4",
+      "title": "tv `:protocol`: header, control codec, messages",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T1.1"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "T1.5",
+      "title": "tv `FrameReassembler`, `LossTracker` (u16 wrap), `DecodabilityGate`, `KeyframeRequestLimiter`, stale-frame expiry",
+      "agent": "tv-engineer",
+      "tier": "L",
+      "deps": [
+        "T1.4"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "T1.7",
+      "title": "Spec follow-ups from the T2.4 gate: keepalive scenarios (receiver sends PING every 1 s, PONG echo), plus the missing `receiver_session.feature` rows: version_mismatch, 120 s PIN wait, disconnect, STREAM_STOP, BYE while showing the PIN, `attemptsLeft` on success. Fix the Rule wording that contradicts §2.3 (the PIN wait is exempt from timeouts) and the busy scenario (B is rejected on connect)",
+      "agent": "spec-writer",
+      "tier": "M",
+      "deps": [
+        "T2.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T1.6",
+      "title": "tv `AudioJitterBuffer` (start threshold, catch-up, underrun)",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T1.4"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "T2.1",
+      "title": "mac `DeviceDirectory` (browse events → sorted list, manual entries, dedupe by id)",
+      "agent": "mac-engineer",
+      "tier": "S",
+      "deps": [
+        "T0.1",
+        "T0.2",
+        "T0.3",
+        "T0.4",
+        "T0.5",
+        "T0.6",
+        "T0.8",
+        "T0.7",
+        "T0.9"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T2.2",
+      "title": "mac `SenderSession` state machine + `PairingFlow` (ports faked, `FakeClock` for timeouts / heartbeat)",
+      "agent": "mac-engineer",
+      "tier": "L",
+      "deps": [
+        "T1.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T2.3",
+      "title": "mac `StreamConfigNegotiator` (resolution / profile / codec) + `BitrateController` (AIMD)",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "T1.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T2.4",
+      "title": "tv `ReceiverSession` state machine, `PinGenerator`, `PairingVerifier` (constant-time, 3 attempts), `HeartbeatMonitor`, `TrustStore` port",
+      "agent": "tv-engineer",
+      "tier": "L",
+      "deps": [
+        "T1.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T2.5",
+      "title": "tv domain follow-ups from the T3.2 gate, so `:transport` stays thin: `ReceiverIdentity` in `Effect.SendHelloAck`; `ProtocolErrorReceived` event; unknown message types during the handshake (§2.2); a `STREAM_RECONFIGURE` event; a `SendStreamStarted(mediaPort)` effect; adapter-failure events (media start, trust store); one `PROTOCOL_VERSION` constant. Then slim `TcpControlServer` / `ControlWireMapping` down to mapping only",
+      "agent": "tv-engineer",
+      "tier": "L",
+      "deps": [
+        "T3.2"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "T3.1",
+      "title": "mac `NWControlChannel` (TCP_NODELAY, framing, async stream of messages), `BonjourDeviceBrowser`, `KeychainTrustStore`; loopback integration tests with `NWListener`",
+      "agent": "mac-engineer",
+      "tier": "L",
+      "deps": [
+        "T2.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T3.2",
+      "title": "tv `:transport` `TcpControlServer` (one session, busy → BYE), `ControlConnection` (coroutines); JVM integration tests on localhost",
+      "agent": "tv-engineer",
+      "tier": "L",
+      "deps": [
+        "T2.4"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "T3.3",
+      "title": "tv `:platform` `NsdAdvertiser`, `PrefsTrustStore`; `:presentation` minimal Idle/Pairing screens bound to `ReceiverSession`",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T3.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T3.4",
+      "title": "`:receiver-cli` fake TV + `make interop`: the Mac integration test pairs and pings the CLI",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T3.1",
+        "T3.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T3.5",
+      "title": "mac minimal menu bar: device list + manual \"Connect to…\" + PIN entry → wired to real adapters",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "T3.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "CP-A",
+      "title": "Emulator: TV app shows a PIN, the Mac enters it, both show \"Connected\"; reconnect needs no PIN; heartbeat loss is detected when the app is killed",
+      "agent": "emulator-tester",
+      "tier": "S",
+      "deps": [
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T4.1",
+      "title": "mac `SCKScreenSource` (display filter, 420v, 60 fps, cursor, queueDepth 3) behind the `ScreenSource` port",
+      "agent": "mac-engineer",
+      "tier": "L",
+      "deps": [
+        "CP-A"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T4.2",
+      "title": "mac `VTH264Encoder` (realtime, low-latency RC, no reordering, forced IDR, bitrate update without restart)",
+      "agent": "mac-engineer",
+      "tier": "L",
+      "deps": [
+        "CP-A"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T4.3",
+      "title": "mac `UDPMediaSender` + `MirroringPipeline` (capture → encode → AnnexB → packetize → send; back-pressure: drop the oldest frame, never queue)",
+      "agent": "mac-engineer",
+      "tier": "L",
+      "deps": [
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T4.4",
+      "title": "tv `UdpMediaReceiver` (`:transport`) → reassembler → gate (use `DecodabilityGate.admit`, loss-first order); `MediaCodecVideoSink` (KEY_LOW_LATENCY, render immediately, csd from the first config frame). `LossTracker`: duplicates do not count as received; reset per report",
+      "agent": "tv-engineer",
+      "tier": "L",
+      "deps": [
+        "CP-A"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T4.5",
+      "title": "Receiver reports + keyframe requests wired end-to-end; `BitrateController` → `STREAM_RECONFIGURE`. `RECEIVER_REPORT.lateFrames` = late + stale frames (update docs/protocol.md)",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "T4.3",
+        "T4.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "CP-B",
+      "title": "Emulator: the Mac screen appears on the TV; a moving window stays smooth; packet loss is simulated (`tc`-like drop in a debug toggle) and recovers via keyframe",
+      "agent": "emulator-tester",
+      "tier": "M",
+      "deps": [
+        "T4.5"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T5.1",
+      "title": "mac `PCMConverter` (Float32 planar → S16LE interleaved, clipping), SCK audio stream → 5 ms packets",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "CP-B"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T5.2",
+      "title": "tv `AudioTrackSink` (PERFORMANCE_MODE_LOW_LATENCY) fed by `AudioJitterBuffer` (document and enforce its thread ownership)",
+      "agent": "tv-engineer",
+      "tier": "L",
+      "deps": [
+        "CP-B"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "CP-C",
+      "title": "Emulator: music plays on the TV; audio lag is measured with a click-track test page, and the Mac and TV stay in sync ±80 ms",
+      "agent": "emulator-tester",
+      "tier": "S",
+      "deps": [
+        "T5.1",
+        "T5.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T6.1",
+      "title": "mac menu: SF Symbols `tv`, sections \"Displays\", states (searching / connecting spinner / streaming ✓ / error), Stop button, \"Add TV…\", settings (profile, audio, display), launch at login",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "CP-C"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T6.2",
+      "title": "tv screens: Idle (black, soft gradient, large name, \"Ready — open the menu on your Mac\"), Pairing (big PIN digits), Streaming (full screen, 2 s fade-in hint), errors",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "CP-C"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T6.3",
+      "title": "Localization ru/en both apps",
+      "agent": "mac-engineer / tv-engineer",
+      "tier": "S",
+      "deps": [
+        "T6.1",
+        "T6.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "CP-D",
+      "title": "Emulator E2E + screenshots of every state + a manual checklist for a real TV (`docs/real-tv-checklist.md`)",
+      "agent": "emulator-tester",
+      "tier": "M",
+      "deps": [
+        "T6.3"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T7.1",
+      "title": "Latency metrics: PING RTT, frame age at render, debug HUD on the TV (DPAD long-press)",
+      "agent": "tv-engineer + mac-engineer",
+      "tier": "M",
+      "deps": [
+        "CP-D"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T7.2",
+      "title": "ADR + implementation: media / control encryption keyed from the pairing token (AES-GCM, ChaCha20)",
+      "agent": "mac-engineer + tv-engineer",
+      "tier": "L",
+      "deps": [
+        "CP-D"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T7.3",
+      "title": "Resilience: Wi-Fi change, Mac sleep/wake, TV app backgrounded → clean stop and fast reconnect",
+      "agent": "mac-engineer + tv-engineer",
+      "tier": "L",
+      "deps": [
+        "CP-D"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T7.5",
+      "title": "ADR + implementation: back-off after repeated failed pairing windows (each reconnect currently grants 3 more PIN attempts)",
+      "agent": "tv-engineer",
+      "tier": "L",
+      "deps": [
+        "T2.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T7.4",
+      "title": "Packaging: ad-hoc signed `TVCast.app` + `.dmg`; release `.apk`; README for install",
+      "agent": "tools-engineer",
+      "tier": "S",
+      "deps": [
+        "CP-D"
+      ],
+      "status": "todo"
+    }
+  ]
+}
