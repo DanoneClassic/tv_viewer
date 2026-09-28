@@ -11,10 +11,10 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import replace
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from tools.quiet.parsers import PARSERS
-from tools.quiet.summary import format_line
+from tools.quiet.summary import Summary, format_line
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -45,7 +45,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     _write_log(args.reports_dir, args.name, text)
     summary = PARSERS[args.parser](text)
     if args.junit_glob:
-        summary = replace(summary, passed=count_junit_tests(args.junit_glob))
+        summary = _with_junit(summary, args.junit_glob)
     print(format_line(summary, result.returncode, text))
     return result.returncode
 
@@ -61,3 +61,31 @@ def count_junit_tests(pattern: str) -> int:
     for path in glob.glob(pattern):
         total += int(ET.parse(path).getroot().get("tests", "0"))
     return total
+
+
+def _with_junit(summary: Summary, pattern: str) -> Summary:
+    # `gradlew --quiet` prints no per-test FAILED lines, so the XML is the only source of names.
+    summary = replace(summary, passed=count_junit_tests(pattern))
+    failures = junit_failures(pattern)
+    if not failures:
+        return summary
+    name, error = failures[0]
+    return replace(summary, failed=len(failures), first_name=name, first_error=error)
+
+
+def junit_failures(pattern: str) -> List[Tuple[str, str]]:
+    failures = []
+    for path in sorted(glob.glob(pattern)):
+        for case in ET.parse(path).getroot().iter("testcase"):
+            problem = case.find("failure")
+            if problem is None:
+                problem = case.find("error")
+            if problem is not None:
+                message = " ".join((problem.get("message") or "").split())
+                failures.append((f"{case.get('classname')}.{case.get('name')}", _drop_type(message)))
+    return failures
+
+
+def _drop_type(message: str) -> str:
+    head, sep, rest = message.partition(": ")
+    return rest if sep and "." in head and " " not in head else message
