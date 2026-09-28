@@ -92,6 +92,10 @@ public enum SenderEvent: Sendable, Equatable {
     case pingReceived(t: Int64)
     case keyframeRequestReceived
     case receiverReportReceived(ReceiverReport)
+    /// A malformed frame (docs/protocol.md §2.1: oversize, not JSON, missing required fields).
+    case protocolErrorReceived
+    /// A frame of a type this sender does not know (docs/protocol.md §2.2).
+    case unknownMessageReceived
     /// Any other control frame (e.g. PONG); it only proves the receiver is alive.
     case frameReceived
     /// Periodic timer; the session reads the time from its clock.
@@ -101,7 +105,7 @@ public enum SenderEvent: Sendable, Equatable {
     var isFromPeer: Bool {
         switch self {
         case .helloAckReceived, .pairResultReceived, .byeReceived, .pingReceived,
-             .keyframeRequestReceived, .receiverReportReceived, .frameReceived:
+             .keyframeRequestReceived, .receiverReportReceived, .frameReceived, .unknownMessageReceived:
             return true
         default:
             return false

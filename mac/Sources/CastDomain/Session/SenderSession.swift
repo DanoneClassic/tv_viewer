@@ -85,20 +85,21 @@ public struct SenderSession: Sendable {
     ) -> Transition {
         switch event {
         case .helloAckReceived(let ack):
-            return helloAck(ack, tv, now)
+            return helloAck(current, ack, tv, now)
         case .tick:
             return failIfOverdue(current, since: helloSentAt, limitMs: Self.handshakeTimeoutMs, now)
         default:
-            return anyConnected(current, event)
+            return duringHandshake(current, event)
         }
     }
 
-    private func helloAck(_ ack: HelloAck, _ tv: TVDevice, _ now: Int64) -> Transition {
+    private func helloAck(_ current: SenderState, _ ack: HelloAck, _ tv: TVDevice, _ now: Int64) -> Transition {
         switch ack.status {
         case .ok:
             return Transition(.ready(LiveLink(tv: tv, receiver: ack.receiver, openedAt: now)))
         case .pairingRequired:
-            let pending = PendingPairing(tv: tv, receiver: ack.receiver, flow: PairingFlow(nonce: ack.nonce ?? Data()))
+            guard let nonce = ack.nonce else { return protocolError(current) }
+            let pending = PendingPairing(tv: tv, receiver: ack.receiver, flow: PairingFlow(nonce: nonce))
             return Transition(.awaitingPin(pending), [.showPinPrompt(attemptsLeft: pending.attemptsLeft)])
         case .versionMismatch:
             return failed(.versionMismatch, [.sendBye(.versionMismatch), .closeConnection])
@@ -106,7 +107,7 @@ public struct SenderSession: Sendable {
     }
 
     private func awaitingPin(_ current: SenderState, _ pending: PendingPairing, _ event: SenderEvent) -> Transition {
-        guard case .pinSubmitted(let pin) = event else { return anyConnected(current, event) }
+        guard case .pinSubmitted(let pin) = event else { return duringHandshake(current, event) }
         guard let proof = pending.flow.proof(pin: pin, senderDeviceId: identity.deviceId, signer: proofSigner) else {
             return Transition(current, [.rejectMalformedPin])
         }
@@ -114,7 +115,7 @@ public struct SenderSession: Sendable {
     }
 
     private func pairing(_ current: SenderState, _ pending: PendingPairing, _ event: SenderEvent, _ now: Int64) -> Transition {
-        guard case .pairResultReceived(let result) = event else { return anyConnected(current, event) }
+        guard case .pairResultReceived(let result) = event else { return duringHandshake(current, event) }
         var flow = pending.flow
         switch flow.apply(result) {
         case .paired(let token):
@@ -127,7 +128,7 @@ public struct SenderSession: Sendable {
         case .failed:
             return failed(.pairingFailed, [.hidePinPrompt, .closeConnection])
         case .malformed:
-            return Transition(current)
+            return protocolError(current)
         }
     }
 
@@ -169,6 +170,12 @@ public struct SenderSession: Sendable {
         }
     }
 
+    /// docs/protocol.md §2.2: unknown message types are ignored, except inside the handshake.
+    private func duringHandshake(_ current: SenderState, _ event: SenderEvent) -> Transition {
+        guard event == .unknownMessageReceived else { return anyConnected(current, event) }
+        return protocolError(current)
+    }
+
     /// Events every state with an open control connection handles the same way.
     private func anyConnected(_ current: SenderState, _ event: SenderEvent) -> Transition {
         switch event {
@@ -178,9 +185,16 @@ public struct SenderSession: Sendable {
             return bye(current, reason)
         case .disconnected:
             return failed(.connection, current.teardown)
+        case .protocolErrorReceived:
+            return protocolError(current)
         default:
             return Transition(current)
         }
+    }
+
+    /// docs/protocol.md §2.1: undo what the state started, tell the receiver BYE protocol_error, close.
+    private func protocolError(_ current: SenderState) -> Transition {
+        failed(.protocolError, current.teardown + [.sendBye(.protocolError), .closeConnection])
     }
 
     /// BYE `user` is a normal end; any other reason is an error the user sees.
