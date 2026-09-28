@@ -16,10 +16,10 @@ struct BonjourBrowseTranslator: Sendable {
     mutating func update(_ services: [BonjourService]) -> [BrowseEvent] {
         let current = Self.devicesById(services)
         let lost = known.keys.filter { current[$0] == nil }.sorted().map { BrowseEvent.lost(id: $0) }
-        let found = current.keys.sorted().compactMap { id -> BrowseEvent? in
-            let device = current[id]
-            return device == known[id] ? nil : device.map(BrowseEvent.found)
-        }
+        let found = current.values
+            .filter { known[$0.id] != $0 }
+            .sorted { $0.id < $1.id }
+            .map(BrowseEvent.found)
         known = current
         return lost + found
     }
