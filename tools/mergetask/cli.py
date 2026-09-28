@@ -79,11 +79,25 @@ def main(argv: Optional[List[str]] = None, git: Git = _default_git, runner: Runn
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    # Run gate
-    gate_result = runner(["python3", "-m", "tools.gate", "--run", "--base", "main", "--root", root])
-
-    # Read verdict
+    # The gate must judge the branch, not main, so check it out for the run.
     verdict_path = os.path.join(root, "reports", "gate", "verdict.json")
+    try:
+        git(["checkout", branch])
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    try:
+        gate_result = runner(["python3", "-m", "tools.gate", "--run", "--base", "main", "--root", root])
+    finally:
+        try:
+            git(["checkout", "main"])
+        except RuntimeError as exc:
+            print(f"error: could not return to main: {exc}", file=sys.stderr)
+            return 2
+    if gate_result not in (0, 1):
+        print(f"error: gate crashed (exit {gate_result}); not merging", file=sys.stderr)
+        return 2
+
     try:
         with open(verdict_path, encoding="utf-8") as f:
             verdict = json.load(f)
@@ -91,7 +105,7 @@ def main(argv: Optional[List[str]] = None, git: Git = _default_git, runner: Runn
         print(f"error: could not read gate verdict from {verdict_path}", file=sys.stderr)
         return 2
 
-    if verdict["verdict"] != "APPROVE":
+    if gate_result != 0 or verdict.get("verdict") != "APPROVE":
         print(json.dumps(verdict, indent=2))
         return 1
 
@@ -102,6 +116,10 @@ def main(argv: Optional[List[str]] = None, git: Git = _default_git, runner: Runn
         git(["branch", "-d", branch])
     except RuntimeError as exc:
         print(f"error: merge failed: {exc}", file=sys.stderr)
+        try:
+            git(["merge", "--abort"])
+        except RuntimeError:
+            pass  # nothing to abort when the merge never started
         return 1
 
     # Regenerate tasks.yaml
