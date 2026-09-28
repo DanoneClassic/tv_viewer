@@ -4,6 +4,7 @@ import dev.tvcast.protocol.ControlDecodeError
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlFrameCodec
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.transport.support.FailingReadSocket
 import dev.tvcast.transport.support.StalledSocket
 import dev.tvcast.transport.support.eventually
 import dev.tvcast.transport.support.loopbackPair
@@ -246,7 +247,26 @@ class ControlConnectionTest {
         assertThat(peer.getInputStream().readUntilEof()).isEqualTo(ControlFrameCodec.encode(ControlMessage.Bye("busy")))
     }
 
+    /** On Android an exception that reaches a thread's uncaught handler kills the whole app. */
+    @Test
+    fun `a read that fails unexpectedly ends the stream instead of escaping as an uncaught exception`() {
+        val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            val received = runBlocking { withTimeout(SAFETY_MS) { ControlConnection(FailingReadSocket()).incoming().toList() } }
+
+            assertThat(received).isEmpty()
+            Thread.sleep(UNCAUGHT_GRACE_MS)
+            assertThat(uncaught).isEmpty()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previous)
+        }
+    }
+
     private companion object {
+        /** An uncaught exception is reported on the reader's thread just after the flow ends. */
+        const val UNCAUGHT_GRACE_MS = 200L
         const val SAFETY_MS = 5_000L
         const val MAX_SENDS = 10_000
 
