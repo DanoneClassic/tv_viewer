@@ -59,8 +59,18 @@ def _public(task):
     return {k: v for k, v in task.items() if k != "raw"}
 
 
-def _with_status(tasks, git):
-    return apply_status(tasks, merged_ids(git(["log"])), set(git(["tag"])))
+def _with_status(tasks, git, root):
+    return apply_status(tasks, merged_ids(git(["log"])), set(git(["tag"])),
+                        _backfill(root))
+
+
+def _backfill(root):
+    """Task ids merged without a `merge: T…` subject, listed in docs/done.txt."""
+    try:
+        lines = _read(os.path.join(root, "docs", "done.txt")).splitlines()
+    except OSError:
+        return set()
+    return {l.strip() for l in lines if l.strip() and not l.startswith("#")}
 
 
 def _tasks_path(args):
@@ -68,7 +78,7 @@ def _tasks_path(args):
 
 
 def _sync(args, tasks, git):
-    payload = {"tasks": [_public(t) for t in _with_status(tasks, git)]}
+    payload = {"tasks": [_public(t) for t in _with_status(tasks, git, args.root)]}
     with open(_tasks_path(args), "w", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
@@ -96,7 +106,7 @@ def _without_status(tasks):
 
 
 def _next(args, tasks, git):
-    task = next_ready(_with_status(tasks, git))
+    task = next_ready(_with_status(tasks, git, args.root))
     if task is None:
         print("plan: no ready task")
     else:

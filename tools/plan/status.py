@@ -2,7 +2,8 @@
 
 import re
 
-_MERGE = re.compile(r"^merge:\s+((?:T\d+\.\d+)(?:\s*,\s*T\d+\.\d+)*)")
+# Both eras of subjects: "merge: T1.2 title" and "Merge T1.7: title".
+_MERGE = re.compile(r"^merge:?\s+((?:T\d+\.\d+)(?:\s*,\s*T\d+\.\d+)*)", re.IGNORECASE)
 _TASK_ID = re.compile(r"T\d+\.\d+")
 _MODELS = {"S": "haiku", "M": "sonnet", "L": "opus"}
 
@@ -16,10 +17,11 @@ def merged_ids(subjects):
     return done
 
 
-def apply_status(tasks, done, tags):
+def apply_status(tasks, done, tags, backfill=frozenset()):
     out = []
     for task in tasks:
-        finished = task["id"] in done or _tag_for(task["id"]) in tags
+        finished = (task["id"] in done or task["id"] in backfill
+                    or _tag_for(task["id"]) in tags)
         out.append(dict(task, status="done" if finished else "todo"))
     return out
 

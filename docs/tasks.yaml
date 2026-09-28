@@ -6,7 +6,7 @@
       "agent": "orchestrator",
       "tier": null,
       "deps": [],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T0.2",
@@ -16,7 +16,7 @@
       "deps": [
         "T0.1"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T0.3",
@@ -26,7 +26,7 @@
       "deps": [
         "T0.1"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T0.4",
@@ -36,7 +36,7 @@
       "deps": [
         "T0.1"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T0.5",
@@ -46,7 +46,7 @@
       "deps": [
         "T0.1"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T0.6",
@@ -56,7 +56,7 @@
       "deps": [
         "T0.4"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T0.8",
@@ -93,6 +93,67 @@
       "status": "done"
     },
     {
+      "id": "T0.10",
+      "title": "Quiet make wrappers: full logs go to `reports/*.log`, stdout is one summary line (`PASS n` / `FAIL n: name: first error line`); `swift test -q`, gradle `--quiet --console=plain`; CRAP prints only functions over the threshold; mutation prints survivors as `file:line mutator`",
+      "agent": "tools-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.7"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.11",
+      "title": "`tools/gate.py`: deterministic verdict JSON (`APPROVE`/`REJECT` + reasons) from test, arch, crap, mutation results; TDD order check from `git log` (`test:` before `feat:` per scope); Conventional Commit format check; scan diff for `@Disabled` / `.disabled`",
+      "agent": "tools-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.10"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.12",
+      "title": "Incremental gate: `make gate-changed` maps `git diff` against merge-base to SwiftPM targets / Gradle modules, runs tests, Muter `--files-to-mutate` and PIT `targetClasses` only for them; full `make gate` stays the merge check",
+      "agent": "tools-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.11"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.13",
+      "title": "Machine-readable plan: `docs/tasks.yaml` (id, tier, deps, status, agent, files, protocol sections) kept in sync with this table; `make next` prints the next ready task; `tools/brief.py <id>` writes `.agents/briefs/<id>.md` with the relevant `protocol.md` excerpts and a fixed ≤10-line report template",
+      "agent": "tools-engineer",
+      "tier": "M",
+      "deps": [
+        "T0.7"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.14",
+      "title": "Claude Code hooks in `.claude/settings.json`: PreToolUse blocks `--no-verify` and edits adding `@Disabled` / `.disabled`; PostToolUse runs `archlint` after Swift / Kotlin edits; SessionStart prints branch + task status in two lines; Stop refuses \"done\" while `make test` is red",
+      "agent": "tools-engineer",
+      "tier": "S",
+      "deps": [
+        "T0.11"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T0.15",
+      "title": "`tools/merge-task.sh <branch>`: run `gate.py`, on APPROVE `git merge --no-ff`, delete the branch, set `done` in `tasks.yaml`; refuses on REJECT",
+      "agent": "tools-engineer",
+      "tier": "S",
+      "deps": [
+        "T0.11",
+        "T0.13"
+      ],
+      "status": "todo"
+    },
+    {
       "id": "T1.1",
       "title": "Features + golden vectors: media header, control framing (partial reads, oversize), every control message, reassembly / loss / keyframe-limit / jitter-buffer scenarios with example tables",
       "agent": "spec-writer",
@@ -106,9 +167,15 @@
         "T0.6",
         "T0.8",
         "T0.7",
-        "T0.9"
+        "T0.9",
+        "T0.10",
+        "T0.11",
+        "T0.12",
+        "T0.13",
+        "T0.14",
+        "T0.15"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T1.2",
@@ -118,7 +185,7 @@
       "deps": [
         "T1.1"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T1.3",
@@ -128,7 +195,7 @@
       "deps": [
         "T1.1"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T1.4",
@@ -158,7 +225,7 @@
       "deps": [
         "T2.4"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T1.6",
@@ -184,9 +251,15 @@
         "T0.6",
         "T0.8",
         "T0.7",
-        "T0.9"
+        "T0.9",
+        "T0.10",
+        "T0.11",
+        "T0.12",
+        "T0.13",
+        "T0.14",
+        "T0.15"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T2.2",
@@ -216,7 +289,7 @@
       "deps": [
         "T1.4"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T2.5",
