@@ -13,7 +13,7 @@ public enum MediaStream: UInt8, Sendable, Equatable {
 /// them and the encoder never emits them, so a header round-tripped
 /// through `encode()`/`decode(_:)` always carries a clean flags byte.
 public struct MediaPacketHeader: Sendable, Equatable {
-    static let wireVersion: UInt8 = 1
+    static let wireVersion = UInt8(ProtocolVersion.current)
     static let byteCount = 16
 
     private static let keyframeBit: UInt8 = 0x01
