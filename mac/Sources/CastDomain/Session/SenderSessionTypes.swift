@@ -16,8 +16,13 @@ public enum SenderState: Sendable, Equatable {
 public struct PendingPairing: Sendable, Equatable {
     public let tv: TVDevice
     public let receiver: ReceiverInfo
-    public let nonce: Data
-    public let attemptsLeft: Int
+    public let flow: PairingFlow
+
+    public var attemptsLeft: Int { flow.attemptsLeft }
+
+    func with(_ flow: PairingFlow) -> PendingPairing {
+        PendingPairing(tv: tv, receiver: receiver, flow: flow)
+    }
 }
 
 /// A handshaken control connection to `receiver`.
@@ -52,4 +57,5 @@ public enum SenderEffect: Sendable, Equatable {
     case sendBye(ByeReason)
     case closeConnection
     case reportFailure(SessionFailure)
+    case rejectMalformedPin
 }

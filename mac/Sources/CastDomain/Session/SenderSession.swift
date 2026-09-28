@@ -71,7 +71,7 @@ public struct SenderSession: Sendable {
         case .ok:
             return Transition(.ready(LiveLink(tv: tv, receiver: ack.receiver)))
         case .pairingRequired:
-            let pending = PendingPairing(tv: tv, receiver: ack.receiver, nonce: ack.nonce ?? Data(), attemptsLeft: 3)
+            let pending = PendingPairing(tv: tv, receiver: ack.receiver, flow: PairingFlow(nonce: ack.nonce ?? Data()))
             return Transition(.awaitingPin(pending), [.showPinPrompt(attemptsLeft: pending.attemptsLeft)])
         case .versionMismatch:
             return failed(.versionMismatch, [.sendBye(.versionMismatch), .closeConnection])
@@ -80,18 +80,28 @@ public struct SenderSession: Sendable {
 
     private func awaitingPin(_ pending: PendingPairing, _ event: SenderEvent) -> Transition {
         guard case .pinSubmitted(let pin) = event else { return Transition(state) }
-        let proof = proofSigner.proof(pin: pin, nonce: pending.nonce, senderDeviceId: identity.deviceId)
+        guard let proof = pending.flow.proof(pin: pin, senderDeviceId: identity.deviceId, signer: proofSigner) else {
+            return Transition(state, [.rejectMalformedPin])
+        }
         return Transition(.pairing(pending), [.sendPairConfirm(proof: proof)])
     }
 
     private func pairing(_ pending: PendingPairing, _ event: SenderEvent) -> Transition {
-        guard case .pairResultReceived(let result) = event, let token = result.pairingToken else {
+        guard case .pairResultReceived(let result) = event else { return Transition(state) }
+        var flow = pending.flow
+        switch flow.apply(result) {
+        case .paired(let token):
+            return Transition(
+                .ready(LiveLink(tv: pending.tv, receiver: pending.receiver)),
+                [.hidePinPrompt, .storeTrust(receiverId: pending.receiver.deviceId, pairingToken: token)]
+            )
+        case .retry(let attemptsLeft):
+            return Transition(.awaitingPin(pending.with(flow)), [.showPinPrompt(attemptsLeft: attemptsLeft)])
+        case .failed:
+            return failed(.pairingFailed, [.hidePinPrompt, .closeConnection])
+        case .malformed:
             return Transition(state)
         }
-        return Transition(
-            .ready(LiveLink(tv: pending.tv, receiver: pending.receiver)),
-            [.hidePinPrompt, .storeTrust(receiverId: pending.receiver.deviceId, pairingToken: token)]
-        )
     }
 
     private func ready(_ link: LiveLink, _ event: SenderEvent) -> Transition {
