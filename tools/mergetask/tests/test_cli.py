@@ -187,3 +187,11 @@ def test_merge_task_aborts_merge_when_merge_fails(tmp_path):
     result = run(tmp_path, "feature/T1.2-test", git=git, runner=FakeRunner())
     assert result == 1
     assert ["merge", "--abort"] in git.calls
+
+
+def test_merge_task_invokes_plan_sync_with_root_before_subcommand(tmp_path):
+    # tools.plan takes --root as a global option, so it must precede "sync".
+    runner = FakeRunner()
+    write_verdict(tmp_path, approve=True)
+    run(tmp_path, "feature/T1.2-test", runner=runner)
+    assert ["python3", "-m", "tools.plan", "--root", str(tmp_path), "sync"] in runner.calls
