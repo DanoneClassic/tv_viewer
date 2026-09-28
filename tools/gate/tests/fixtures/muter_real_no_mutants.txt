@@ -1,0 +1,15 @@
+CastInfrastructureModule.swift
+CastPresentationModule.swift
+CastProtocolModule.swift
++-----------------+
+Analyzing source files to find mutants which can be inserted into your project...
+⚠️ ⚠️ ⚠️ ⚠️ ⚠️  Muter has encountered an error  ⚠️ ⚠️ ⚠️ ⚠️ ⚠️
+Muter wasn't able to discover any code it could mutation test.
+
+This is likely caused by misconfiguring Muter, usually by excluding a directory that contains your code.
+
+
+⚠️ ⚠️ ⚠️ ⚠️ ⚠️  See the Muter error log above this line  ⚠️ ⚠️ ⚠️ ⚠️ ⚠️
+
+If you think this is a bug, or want help figuring out what could be happening, please open an issue at
+https://github.com/muter-mutation-testing/muter/issues
