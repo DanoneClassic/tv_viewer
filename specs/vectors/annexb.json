@@ -1,0 +1,368 @@
+{
+  "description": "AVCC (length-prefixed, VideoToolbox) to Annex-B conversion, docs/protocol.md \u00a73.2. input: nalLengthSize (1..4), avccHex (whole access unit), parameterSetsHex (SPS, PPS in order; passed on keyframes only, each written as 00000001||set before all NALs). expected.hex is the Annex-B output (every NAL prefixed with 00000001); expected.error is one of: truncated (length field or payload runs past the end), unsupported_length_size (size outside 1..4, checked before any data).",
+  "cases": [
+    {
+      "name": "empty access unit yields empty output",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": ""
+      }
+    },
+    {
+      "name": "single NAL, 4-byte length",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "0000000365aabb",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "0000000165aabb"
+      }
+    },
+    {
+      "name": "two NALs keep their order",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "0000000241010000000106",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "0000000141010000000106"
+      }
+    },
+    {
+      "name": "keyframe: SPS and PPS precede the IDR",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "000000026509",
+        "parameterSetsHex": [
+          "670102",
+          "6803"
+        ]
+      },
+      "expected": {
+        "hex": "00000001670102000000016803000000016509"
+      }
+    },
+    {
+      "name": "parameter sets alone, no NALs",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "",
+        "parameterSetsHex": [
+          "670102",
+          "6803"
+        ]
+      },
+      "expected": {
+        "hex": "00000001670102000000016803"
+      }
+    },
+    {
+      "name": "single parameter set",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "0000000165",
+        "parameterSetsHex": [
+          "670102"
+        ]
+      },
+      "expected": {
+        "hex": "000000016701020000000165"
+      }
+    },
+    {
+      "name": "non-keyframe: no parameter sets",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "000000024101",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "000000014101"
+      }
+    },
+    {
+      "name": "length size 1",
+      "input": {
+        "nalLengthSize": 1,
+        "avccHex": "0141",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "0000000141"
+      }
+    },
+    {
+      "name": "length size 2",
+      "input": {
+        "nalLengthSize": 2,
+        "avccHex": "00024101",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "000000014101"
+      }
+    },
+    {
+      "name": "length size 3",
+      "input": {
+        "nalLengthSize": 3,
+        "avccHex": "0000024101",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "000000014101"
+      }
+    },
+    {
+      "name": "length size 4 explicit",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "0000000141",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "0000000141"
+      }
+    },
+    {
+      "name": "length size 2 two NALs",
+      "input": {
+        "nalLengthSize": 2,
+        "avccHex": "00014100024243",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "0000000141000000014243"
+      }
+    },
+    {
+      "name": "multi-byte length is big-endian (258 bytes)",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "00000102555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "00000001555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555"
+      }
+    },
+    {
+      "name": "255-byte NAL with length size 1 (max value)",
+      "input": {
+        "nalLengthSize": 1,
+        "avccHex": "ff111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "00000001111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+      }
+    },
+    {
+      "name": "256-byte NAL with length size 2 (high byte set)",
+      "input": {
+        "nalLengthSize": 2,
+        "avccHex": "010022222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "0000000122222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+      }
+    },
+    {
+      "name": "zero-length NAL becomes a bare start code",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "00000000",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "00000001"
+      }
+    },
+    {
+      "name": "zero-length NAL between two NALs",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "0000000141000000000000000142",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "0000000141000000010000000142"
+      }
+    },
+    {
+      "name": "NAL payload is copied verbatim incl. embedded start-code bytes",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "00000006000000014142",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "00000001000000014142"
+      }
+    },
+    {
+      "name": "truncated: length field cut short (3 of 4 bytes)",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "000000",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "truncated: length field cut short (1 of 4 bytes)",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "00",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "truncated: payload 1 byte shorter than declared",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "000000034101",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "truncated: payload far shorter than declared",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "000000054101",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "truncated: length present, payload missing entirely",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "00000001",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "truncated after a valid NAL (partial next length field)",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "00000001410000",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "truncated second NAL payload",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "00000001410000000242",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "truncated: size 2 field cut short",
+      "input": {
+        "nalLengthSize": 2,
+        "avccHex": "00",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "truncated even when parameter sets are given",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "0000000341",
+        "parameterSetsHex": [
+          "670102",
+          "6803"
+        ]
+      },
+      "expected": {
+        "error": "truncated"
+      }
+    },
+    {
+      "name": "exact fit: declared length equals remaining bytes",
+      "input": {
+        "nalLengthSize": 4,
+        "avccHex": "0000000401020304",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "hex": "0000000101020304"
+      }
+    },
+    {
+      "name": "unsupported length size 0",
+      "input": {
+        "nalLengthSize": 0,
+        "avccHex": "0000000141",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "unsupported_length_size"
+      }
+    },
+    {
+      "name": "unsupported length size 5",
+      "input": {
+        "nalLengthSize": 5,
+        "avccHex": "0000000141",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "unsupported_length_size"
+      }
+    },
+    {
+      "name": "unsupported length size -1",
+      "input": {
+        "nalLengthSize": -1,
+        "avccHex": "0000000141",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "unsupported_length_size"
+      }
+    },
+    {
+      "name": "unsupported length size 0 wins over empty input",
+      "input": {
+        "nalLengthSize": 0,
+        "avccHex": "",
+        "parameterSetsHex": []
+      },
+      "expected": {
+        "error": "unsupported_length_size"
+      }
+    }
+  ]
+}
