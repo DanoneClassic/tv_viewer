@@ -1,36 +1,33 @@
 #!/usr/bin/env bash
 # Test-runner executable for Muter (see mac/muter.conf.yml).
 #
-# Muter copies mac/ to a sibling mac_mutated/, applies one mutation to one
-# source file, then spawns this script with cwd set to that copy and an
-# EMPTY PATH. It expects a POSIX exit code: 0 means "tests passed" (the
-# mutant survived), non-zero means "tests failed" (the mutant was killed).
+# Muter copies mac/ to a sibling mac_mutated/ and spawns this script with cwd
+# set to that copy and an almost EMPTY environment (no PATH). It expects a
+# POSIX exit code: 0 means "tests passed" (the mutant survived), non-zero
+# means "tests failed" (the mutant was killed).
 #
-# This script fixes two problems found running Muter on this project
-# (see reports/mutation/equivalent.md, "T2.1"):
+# How Muter 16 applies mutants (mutation schemata): it rewrites mac_mutated
+# ONCE with every mutant guarded by
+#     if ProcessInfo.processInfo.environment["<File>_<line>_<col>_<offset>"] != nil
+# and then calls this script once for the baseline and once per mutant,
+# with only that mutant's variable set. The sources never change between
+# calls, so:
 #
-#   1. Stale incremental build: `swift build --scratch-path .build-muter`
-#      sometimes treats the just-mutated file as unchanged and skips
-#      recompiling it, so the mutant is tested against the *previous*
-#      binary and is misreported as "survived". This happens because
-#      SwiftPM's incremental build keys off each source file's mtime, and
-#      Muter's in-place overwrite of the mutated file can land inside the
-#      same one-second mtime bucket as the previous build's record.
-#      Fix: force every source file's mtime strictly into the future
-#      before building, so the incremental build can never consider it
-#      unchanged (see force_recompile below).
+#   * The first call compiles everything (cold, slow); every later call is a
+#     no-op incremental build that reuses the same binary. That binary
+#     contains all mutants, so reusing it is correct -- there is nothing
+#     stale to rebuild. (An earlier version touched every source file before
+#     each call; that forced a full rebuild per mutant and exhausted the
+#     mutation budget before a single mutant was reported.)
+#   * The build and the tests run under separate timeouts: the cold build
+#     may legitimately take minutes, while a test run that exceeds its
+#     timeout is a mutant that broke a loop and must be cut off (counted as
+#     killed by Muter, since the exit code is non-zero).
 #
-#   2. No per-mutant timeout: a mutant that breaks a loop's termination
-#      condition can hang `swift test` indefinitely (one run hung 33+
-#      minutes). Fix: run the test command under a hard wall-clock
-#      timeout and kill its whole process tree on expiry (see
-#      run_with_timeout below). macOS has no `timeout` binary by
-#      default, so this is implemented with a background watchdog and
-#      bash job control (no coreutils dependency).
+# macOS has no `timeout` binary, see lib/timeout-guard.sh.
 set -euo pipefail
-set -m # job control: the test command gets its own process group, so we
-       # can kill the whole tree (swift test spawns child test-runner
-       # processes) instead of only the top-level `swift test` process.
+set -m # job control: each command gets its own process group, so a timeout
+       # kills the whole tree (swift test spawns a test-runner helper).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/timeout-guard.sh
@@ -39,37 +36,21 @@ source "${SCRIPT_DIR}/lib/timeout-guard.sh"
 export PATH="${MUTER_TEST_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
 
 SCRATCH_PATH="${MUTER_TEST_SCRATCH_PATH:-.build-muter}"
+BUILD_TIMEOUT_SECONDS="${MUTER_TEST_BUILD_TIMEOUT:-1800}"
 TIMEOUT_SECONDS="${MUTER_TEST_TIMEOUT:-120}"
-SOURCE_DIRS="${MUTER_TEST_SOURCE_DIRS:-Sources Tests}"
-# Overridable so tests can exercise the timeout/rebuild logic without
-# invoking a real (slow) `swift test`.
-TEST_COMMAND="${MUTER_TEST_COMMAND:-/usr/bin/swift test --scratch-path ${SCRATCH_PATH}}"
-
-# Bumps every source file's mtime to a timestamp comfortably (60s) in the
-# future, so a build system that only looks at "is this file newer than
-# my last-seen record" can never mistake it for unchanged -- regardless
-# of how close in wall-clock time the mutation write and the rebuild are.
-force_recompile() {
-    local dirs="$1"
-    local future_epoch future_stamp
-    future_epoch=$(( $(date +%s) + 60 ))
-    future_stamp=$(date -r "${future_epoch}" +%Y%m%d%H%M.%S)
-    # shellcheck disable=SC2086
-    find ${dirs} -type f \( -name '*.swift' -o -name '*.h' -o -name '*.m' -o -name '*.c' \) \
-        -exec touch -t "${future_stamp}" {} + 2>/dev/null || true
-}
-
-# run_with_timeout is defined in lib/timeout-guard.sh (sourced above) --
-# on expiry Muter sees a non-zero exit and counts the mutant as killed.
+# Overridable so tests can exercise the timeout logic without a real build.
+BUILD_COMMAND="${MUTER_TEST_BUILD_COMMAND:-/usr/bin/swift build --build-tests --scratch-path ${SCRATCH_PATH}}"
+TEST_COMMAND="${MUTER_TEST_COMMAND:-/usr/bin/swift test --skip-build --scratch-path ${SCRATCH_PATH}}"
 
 main() {
-    force_recompile "${SOURCE_DIRS}"
+    # shellcheck disable=SC2086
+    run_with_timeout "${BUILD_TIMEOUT_SECONDS}" ${BUILD_COMMAND}
     # shellcheck disable=SC2086
     run_with_timeout "${TIMEOUT_SECONDS}" ${TEST_COMMAND}
 }
 
 # Allow the pytest regression tests to `source` this file and call
-# force_recompile / run_with_timeout directly without running main.
+# run_with_timeout directly without running main.
 if [[ "${MUTER_TEST_SCRIPT_SOURCED:-0}" != "1" ]]; then
     main "$@"
 fi
