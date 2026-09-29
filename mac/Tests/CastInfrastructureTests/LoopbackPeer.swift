@@ -105,12 +105,18 @@ final class LoopbackPeer: @unchecked Sendable {
         })
     }
 
+    /// Cancelling the waiting task (e.g. a test's time limit) cancels the connection, which
+    /// completes the read with an error instead of hanging the whole test run.
     private func receive(max: Int) async throws -> (data: Data, isComplete: Bool) {
-        try await withCheckedThrowingContinuation { done in
-            connection.receive(minimumIncompleteLength: 1, maximumLength: max) { data, _, isComplete, error in
-                if let error { return done.resume(throwing: error) }
-                done.resume(returning: (data ?? Data(), isComplete))
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { done in
+                connection.receive(minimumIncompleteLength: 1, maximumLength: max) { data, _, isComplete, error in
+                    if let error { return done.resume(throwing: error) }
+                    done.resume(returning: (data ?? Data(), isComplete))
+                }
             }
+        } onCancel: { [connection] in
+            connection.cancel()
         }
     }
 }
@@ -153,6 +159,33 @@ final class ResettingPeer: @unchecked Sendable {
 
     deinit {
         close(listenFd)
+    }
+}
+
+/// A loopback port that refuses connections: bound, never listening, and held until deinit so
+/// no other listener (in this or a concurrent test process) can take it meanwhile.
+final class RefusingPort: @unchecked Sendable {
+    let port: UInt16
+    private let fd: Int32
+
+    init() throws {
+        fd = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let socketFd = fd
+        let bound = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { raw in
+                bind(socketFd, raw, length) == 0 && getsockname(socketFd, raw, &length) == 0
+            }
+        }
+        guard socketFd >= 0, bound else { throw LoopbackError(description: "bind failed") }
+        port = UInt16(bigEndian: address.sin_port)
+    }
+
+    deinit {
+        close(fd)
     }
 }
 

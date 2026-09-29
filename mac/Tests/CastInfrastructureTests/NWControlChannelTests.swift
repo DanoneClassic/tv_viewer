@@ -135,16 +135,14 @@ private struct Connected {
     }
 
     @Test func nobodyListeningReportsConnectFailed() async throws {
-        let listener = try await LoopbackListener.start()
-        let port = listener.port
-        listener.stop()
-        try await Task.sleep(for: .milliseconds(50))
-        let channel = NWControlChannel(endpoint: .hostPort(host: "127.0.0.1", port: port))
+        let refusing = try RefusingPort()
+        let channel = NWControlChannel(endpoint: .hostPort(host: "127.0.0.1", port: refusing.port))
 
         var received: [ControlChannelEvent] = []
         for await event in channel.start() { received.append(event) }
 
         #expect(received == [.connectFailed])
+        withExtendedLifetime(refusing) {}
     }
 
     @Test func abandoningTheEventStreamClosesTheConnection() async throws {
