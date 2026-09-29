@@ -247,6 +247,29 @@ class ControlConnectionTest {
         assertThat(peer.getInputStream().readUntilEof()).isEqualTo(ControlFrameCodec.encode(ControlMessage.Bye("busy")))
     }
 
+    /** Closing waits for the peer's end of stream; it must see it even when nobody collects incoming. */
+    @Test
+    fun `close of a never-collected connection lets go of the socket as soon as the peer closes`() {
+        val (local, peer) = pair()
+        val connection = ControlConnection(local, closeTimeout = 1.minutes)
+
+        connection.close()
+        peer.getInputStream().readUntilEof()
+        peer.close()
+
+        eventually { local.isClosed }
+    }
+
+    @Test
+    fun `a collector that stops early closes the connection`() = blocking {
+        val (local, peer) = pair()
+        peer.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Ping(1)))
+
+        ControlConnection(local).incoming().take(1).toList()
+
+        assertThat(peer.getInputStream().read()).isEqualTo(-1)
+    }
+
     /** On Android an exception that reaches a thread's uncaught handler kills the whole app. */
     @Test
     fun `a read that fails unexpectedly ends the stream instead of escaping as an uncaught exception`() {
