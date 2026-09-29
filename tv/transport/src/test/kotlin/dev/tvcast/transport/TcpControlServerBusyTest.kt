@@ -46,4 +46,20 @@ class TcpControlServerBusyTest {
             assertThat((a.receive() as ControlMessage.HelloAck).status).isEqualTo("ok")
         }
     }
+
+    /**
+     * A real Mac sends HELLO the moment it connects. The refused connection is never read, so
+     * closing it with that HELLO still unread must not turn into a reset that swallows BYE busy.
+     */
+    @Test
+    fun `a second sender that says HELLO at once still gets BYE busy`() {
+        fixture.connect().use { a ->
+            fixture.awaitState<SessionState.Handshaking>()
+
+            fixture.connect().use { b ->
+                b.send(ControlMessage.Hello(1, "mac-b", "MacBook B", null))
+                assertThat(b.receiveUntilClosed()).containsExactly(ControlMessage.Bye("busy"))
+            }
+        }
+    }
 }

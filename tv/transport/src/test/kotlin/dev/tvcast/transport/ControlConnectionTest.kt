@@ -4,6 +4,7 @@ import dev.tvcast.protocol.ControlDecodeError
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlFrameCodec
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.transport.support.FailingReadSocket
 import dev.tvcast.transport.support.StalledSocket
 import dev.tvcast.transport.support.eventually
 import dev.tvcast.transport.support.loopbackPair
@@ -213,7 +214,82 @@ class ControlConnectionTest {
         connection.abort()
     }
 
+    /**
+     * The peer does not know we are closing and may keep sending (a heartbeat PING, say). On BSD
+     * and macOS a socket shut down for input answers such data with a reset, which would drop the
+     * frames we are still flushing, so closing must go on taking the peer's bytes until it is done.
+     */
+    @Test
+    fun `close still flushes every queued frame while the peer keeps sending`() = blocking {
+        val (local, peer) = pair()
+        val connection = ControlConnection(local, outboundCapacity = STUCK_FRAMES, closeTimeout = 1.minutes)
+        val reader = async { connection.incoming().toList() }
+        repeat(STUCK_FRAMES) { connection.send(BIG) }
+        connection.close()
+        reader.await()
+
+        peer.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Ping(1)))
+
+        assertThat(peer.getInputStream().readUntilEofOrReset().size)
+            .isEqualTo(STUCK_FRAMES * ControlFrameCodec.encode(BIG).size)
+    }
+
+    /** A refused sender is never read; its HELLO left unread would turn our close into a reset. */
+    @Test
+    fun `close delivers the queued frames even when incoming was never collected and the peer had sent something`() {
+        val (local, peer) = pair()
+        peer.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Ping(1)))
+        val connection = ControlConnection(local, closeTimeout = 1.minutes)
+        connection.send(ControlMessage.Bye("busy"))
+
+        connection.close()
+
+        assertThat(peer.getInputStream().readUntilEof()).isEqualTo(ControlFrameCodec.encode(ControlMessage.Bye("busy")))
+    }
+
+    /** Closing waits for the peer's end of stream; it must see it even when nobody collects incoming. */
+    @Test
+    fun `close of a never-collected connection lets go of the socket as soon as the peer closes`() {
+        val (local, peer) = pair()
+        val connection = ControlConnection(local, closeTimeout = 1.minutes)
+
+        connection.close()
+        peer.getInputStream().readUntilEof()
+        peer.close()
+
+        eventually { local.isClosed }
+    }
+
+    @Test
+    fun `a collector that stops early closes the connection`() = blocking {
+        val (local, peer) = pair()
+        peer.getOutputStream().write(ControlFrameCodec.encode(ControlMessage.Ping(1)))
+
+        ControlConnection(local).incoming().take(1).toList()
+
+        assertThat(peer.getInputStream().read()).isEqualTo(-1)
+    }
+
+    /** On Android an exception that reaches a thread's uncaught handler kills the whole app. */
+    @Test
+    fun `a read that fails unexpectedly ends the stream instead of escaping as an uncaught exception`() {
+        val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            val received = runBlocking { withTimeout(SAFETY_MS) { ControlConnection(FailingReadSocket()).incoming().toList() } }
+
+            assertThat(received).isEmpty()
+            Thread.sleep(UNCAUGHT_GRACE_MS)
+            assertThat(uncaught).isEmpty()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previous)
+        }
+    }
+
     private companion object {
+        /** An uncaught exception is reported on the reader's thread just after the flow ends. */
+        const val UNCAUGHT_GRACE_MS = 200L
         const val SAFETY_MS = 5_000L
         const val MAX_SENDS = 10_000
 
