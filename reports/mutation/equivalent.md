@@ -11,7 +11,7 @@
 | tv/protocol/src/main/kotlin/dev/tvcast/protocol/MediaPacket.kt:59 (`equals`, `this === other` fast path) | BooleanFalseReturnValsMutator | `equals(this)` (reference equality) still correctly returns `true` if the `this === other` fast-path is forced to return `false` instead, because execution falls through to the structural checks (`other is MediaPacket`, `header == other.header`, `payload.contentEquals(other.payload)`), which are all trivially true when comparing an object to itself. No input distinguishes the two versions. |
 | tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameCodec.kt:57 (elvis null-check on `payloadEncoders[message::class]`) | RemoveConditionalMutator_EQUAL_ELSE | `ControlMessage` is `sealed`; every concrete subtype is declared in ControlMessage.kt and has an entry in `payloadEncoders`. Nothing outside that file can add a new subtype, so the `?: error(...)` fallback is unreachable through the public API — no test can construct an unregistered `ControlMessage` to exercise it. |
 | tv/protocol/src/main/kotlin/dev/tvcast/protocol/ControlFrameDecoder.kt:77 (`ControlPayloadDecoding.buildJson`, the `{ ignoreUnknownKeys = true }` lambda) | NullReturnValsMutator | The lambda's static type is `JsonBuilder.() -> Unit`; `Json { ... }` builds the return value by calling `apply(builderAction)` on a fresh `JsonBuilder`, which returns the receiver regardless of what the lambda itself returns. Forcing the lambda to return `null` instead of `Unit` changes a value nothing ever reads — `ignoreUnknownKeys = true` has already run by the time the lambda returns. Verified by hand: there is no way to observe `Json`'s resulting configuration change based on the block's return value. |
-| mac/Sources/CastDomain/BitrateController.swift:43 (`handle`, `cleanStreak == cleanReportsForIncrease`) | RelationalOperatorReplacement (`==` to `>=`) | The streak is reset to 0 the moment it reaches 3, so it can never exceed 3 and `>=` and `==` agree for every reachable state. |
+| mac/Sources/CastDomain/BitrateController.swift:43 `BitrateController_43_28_1628` (`handle`, `cleanStreak == cleanReportsForIncrease`) | RelationalOperatorReplacement (`==` to `>=`) | The streak is reset to 0 the moment it reaches 3, so it can never exceed 3 and `>=` and `==` agree for every reachable state. |
 
 These are the only three survivors left in `:protocol` after ADR-005's move back to
 kotlinx-serialization (`git show 9101520` / `docs/adr/005-json-library-in-protocol.md`)
@@ -77,25 +77,24 @@ apart from the original and failing to find one:
   `from()`); that accessor is exercised (and killable) via every encode/decode path, so no
   separate exclusion is needed for it.
 
-## Verified-killed survivors misreported by Muter (T2.1, `mac/Sources/CastDomain/TVDevice.swift`)
+## Mutants Muter 16 never wrote into the sources (T2.1, `mac/Sources/CastDomain/TVDevice.swift`)
 
-These four mutants are **not equivalent** — each is genuinely distinguishable from the
-original and is killed by an existing test — but `muter run` on this branch, in this
-sandbox, consistently reports them as "survived" across repeated clean runs
-(`rm -rf .build .build-muter mac_mutated muter_logs` before each). Muter's own per-mutant
-logs (`muter_logs/*/*.log`) show a `Build complete! (0.19s)` with no `Compiling CastDomain`
-step for these specific mutants, i.e. the mutated source was not actually recompiled into
-the binary that was tested — a stale-incremental-build artifact of `swift build
---scratch-path .build-muter`, not a real test gap. Other mutants on adjacent lines of the
-same file (e.g. `TVDevice.swift:202`, `:205`, `:189`) *do* show a real recompile and a real
-red result, so the harness is not uniformly broken — only certain sites are affected
-(guard statements with comma-separated conditions, and comparisons inside trailing
-closures).
+These five mutants are **not equivalent** — each is distinguishable from the original and is
+killed by an existing test — but `muter run` reports them as "survived". The cause is not a
+stale build: Muter 16 applies mutants as schemata (it rewrites the sources once, guarding every
+mutant with `ProcessInfo.processInfo.environment["<File>_<line>_<col>_<offset>"] != nil`), and
+for these five it lists the mutant without ever writing its schema into `mac_mutated`. Its
+per-mutant run therefore tests unmodified code and reports "survived".
+`mac/scripts/muter-test.sh` detects this (the id is absent from `Sources`), skips the run and
+records the id in `reports/mutation/mac/not-applied.txt`; `tools/muterwrap` takes exactly those
+rows out of the score. Checked against `MODULE=CastDomain make mutation-mac`:
+`TVDevice_77_28_2730`, `TVDevice_134_59_4722`, `TVDevice_194_34_6658`, `TVDevice_203_29_7070`
+and `TVDevice_210_29_7354` are absent from the sources, while the other 11 mutants are present
+and reported killed. The affected sites are conditions with comma-separated clauses and
+comparisons inside trailing closures (some share a statement with a RemoveSideEffects mutant).
 
-Each row below was independently reproduced by hand: copy the mutated line exactly as
-Muter's `--format html` snapshot reports it, run the identical command Muter uses
-(`swift test --scratch-path .build-muter [--filter <Suite>]`) from a clean `.build`, and
-observe a real test failure.
+Because Muter never tested them, each row below was reproduced by hand: apply the mutation to
+a copy, run `swift test [--filter <Suite>]` and observe a real test failure.
 
 | file:line | mutator | before → after | killed by | reproduction |
 |---|---|---|---|---|
@@ -105,14 +104,12 @@ observe a real test failure.
 | `TVDevice.swift:203` | RelationalOperatorReplacement | `a.id < b.id` → `> b.id` (tie-break inside `sortedDiscovered`) | `DeviceDirectoryTests.tiedBySortedById` | Hand-mutated copy: `swift test --filter DeviceDirectoryTests` → `"devices with same name sorted by id"` fails: order is `["zzz", "aaa"]` instead of `["aaa", "zzz"]`. |
 | `TVDevice.swift:210` | RelationalOperatorReplacement | `a.id < b.id` → `> b.id` (tie-break inside `sortedManual`) | `DeviceDirectoryTests.manualDevicesTiedByNameSortedById` (added on this branch, commit `49b0e85`) | Hand-mutated copy: `swift test --filter DeviceDirectoryTests` → `"manual devices with same name sorted by id"` fails: order is `["manual:zzz", "manual:aaa"]` instead of `["manual:aaa", "manual:zzz"]`. |
 
-Effective mutation score once these five false negatives are corrected:
-**15 / 16 = 93.75 %** (domain gate threshold: 85 %). `muter`'s own printed score
-(`68 %`, 11/16, after the mutant-killing commit) undercounts by exactly these
-tool-verified false negatives.
+Adjusted score with these five left out of the run: **11 / 11 = 100 %** (domain threshold
+85 %); counting them as killed, as the hand reproductions show, gives 16 / 16. Muter's own
+printed score is 68 % (11/16).
 
-If a future `muter`/SwiftPM version fixes the incremental-build staleness, re-run
-`muter run --files-to-mutate mac/Sources/CastDomain/TVDevice.swift` and this section
-should be deleted once the tool agrees.
+If a future Muter writes these schemata, `not-applied.txt` stays empty and this section
+should be deleted.
 
 ## :transport — T3.2
 
