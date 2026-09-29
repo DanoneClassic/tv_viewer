@@ -1,5 +1,6 @@
 import CastDomain
 import Foundation
+import Network
 import Testing
 import CastInfrastructure
 
@@ -21,6 +22,35 @@ import CastInfrastructure
         var received: [BrowseEvent] = []
         for await event in events { received.append(event) }
         #expect(received.allSatisfy { $0 == .reset })
+    }
+
+    /// End to end through the local mDNS responder: a receiver advertised with a docs/protocol.md
+    /// §1 TXT record shows up as `found`. The id is unique per run so other hosts cannot interfere.
+    @Test(.timeLimit(.minutes(1)))
+    func anAdvertisedReceiverIsFound() async throws {
+        let id = UUID().uuidString.lowercased()
+        let advertiser = try advertise(id: id, name: "Gate TV \(id.prefix(8))")
+        defer { advertiser.cancel() }
+        let browser = BonjourDeviceBrowser(serviceType: Self.testServiceType)
+        defer { browser.stop() }
+
+        var found: TVDevice?
+        for await event in browser.start() {
+            if case .found(let device) = event, device.id == id { found = device; break }
+        }
+
+        #expect(found?.name == "Gate TV \(id.prefix(8))")
+    }
+
+    private static let testServiceType = "_tvcast-test._tcp"
+
+    private func advertise(id: String, name: String) throws -> NWListener {
+        let txt = NWTXTRecord(["v": "1", "id": id, "nm": name, "res": "1920x1080", "vc": "h264", "ac": "pcm"])
+        let listener = try NWListener(using: .tcp)
+        listener.service = NWListener.Service(name: name, type: Self.testServiceType, domain: "local.", txtRecord: txt)
+        listener.newConnectionHandler = { $0.cancel() }
+        listener.start(queue: DispatchQueue(label: "dev.tvcast.tests.bonjour-advertiser"))
+        return listener
     }
 
     @Test(.timeLimit(.minutes(1)))
