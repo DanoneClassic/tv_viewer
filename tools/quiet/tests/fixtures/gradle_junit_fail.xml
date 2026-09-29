@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.tvcast.transport.ControlConnectionTest" tests="14" skipped="0" failures="1" errors="0" timestamp="2026-09-28T07:30:44" hostname="MacBook-Air-Danil.local" time="0.879">
+  <testcase name="close stops reading at once while queued frames are still being written()" classname="dev.tvcast.transport.ControlConnectionTest" time="0.06">
+    <failure message="org.opentest4j.AssertionFailedError: [still flushing to the peer] &#10;Expecting value to be false but was true" type="org.opentest4j.AssertionFailedError">org.opentest4j.AssertionFailedError: [still flushing to the peer] 
+Expecting value to be false but was true
+	at app//dev.tvcast.transport.ControlConnectionTest.kt:212
+</failure>
+  </testcase>
+</testsuite>

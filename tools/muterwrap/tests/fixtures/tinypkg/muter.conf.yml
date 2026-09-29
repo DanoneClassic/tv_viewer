@@ -1,0 +1,8 @@
+arguments: []
+executable: scripts/muter-test.sh
+exclude:
+- Package.swift
+- Tests
+- .build
+- .build-muter
+excludeCalls: []

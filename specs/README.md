@@ -16,6 +16,7 @@ The executable specification shared by `mac/` and `tv/`. See the `gherkin-specs`
 | §2.4 Pairing | `vectors/pairing_proof.json`; `features/session/sender_session.feature`, `features/session/receiver_session.feature` (attempt counting) |
 | §3.1 Media packet header | `vectors/media_header.json` |
 | §3.1 Packetizer fragmentation | `vectors/packetizer.json` |
+| §3.2 Video payload (AVCC to Annex-B, SPS/PPS before IDR) | `vectors/annexb.json`; `features/sender/annexb_conversion.feature` |
 | §4.1 Reassembly | `features/receiver/frame_reassembly.feature` |
 | §4.2 Freshness beats completeness | `features/receiver/frame_reassembly.feature` |
 | §4.3 Decodability | `features/receiver/keyframe_requests.feature` |
@@ -96,3 +97,4 @@ these to their own error/exception types.
 4. The AIMD streak needs loss = 0 **and** lateFrames = 0. Any other report resets it. A report with `received+lost = 0` is ignored (§5.1).
 5. The `quality` profile limit is 3840×2160 at 30 fps, and the TV display still caps it (§5.2).
 6. `loss = lost / (received + lost)`. Vectors keep loss % as a direct input (§5.1).
+- `annexb.json`: `input` is `{nalLengthSize, avccHex, parameterSetsHex[]}`; `expected` is `{hex}` (Annex-B output) or `{error}` with `truncated` or `unsupported_length_size`.
