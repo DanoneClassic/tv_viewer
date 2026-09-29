@@ -168,3 +168,24 @@ PIT (`STRONGER`) at the tip of `feature/T2.5-tv-domain-followups`:
 | `ControlWireMapping.kt:56` (`helloAck`, `nonce?.base64`) | RemoveConditionalMutator_EQUAL_ELSE | Same as the T3.2 row (was `:31`): `Nonce` is a value class over a non-null `String`, so both branches give the same reference. |
 | `TcpControlServer.kt:223` (`execute`, `recipient?.send`) | RemoveConditionalMutator_EQUAL_IF | The null branch is unreachable now. `current` is cleared only together with `Disconnected` (hang-up, `close()`) or by `CloseConnection`, and the session answers both with `Advertising`, which emits no frame to the sender (an `AdapterFailure` there emits only `CloseConnection`); `RejectSecondClient` always has its newcomer. Before T2.5 the transport's own `protocolError()` sent BYE after a hang-up, which made this branch reachable. |
 | `TcpControlServer.kt:170` (`handle`, `is Input.Ended ->` and `input.connection === current` for `Ended`) | RemoveConditionalMutator_EQUAL_IF | Same two T3.2 rows (were `:171`): last branch of an exhaustive `when`, and the `Ended` race guard. The `Received` guard on `:169` stays KILLED by `TcpControlServerStaleInputTest`. |
+
+## mac CastInfrastructure — T3.1 (quality gate)
+
+`MODULE=CastInfrastructure make mutation-mac` cannot run on this module: Muter 16's schemata
+rewrite of `NWControlChannel.send` turns the one-line completion closure
+`{ error in if error == nil { sent.resume() } else { sent.resume(throwing: …) } }` into
+`if ProcessInfo…["NWControlChannel_48_26_2125"] != nil { return } else { return }`, i.e. the
+**baseline** build drops the original body, `send` never resumes (`SWIFT TASK CONTINUATION
+MISUSE` in the log) and the baseline run is cut off at 120 s. This is a Muter bug, not a product
+bug (the unmutated suite passes 25/25 runs). Muter therefore ran on the other eight files
+(`FILES=…`): **20/24 = 83.3 %**, and NWControlChannel was mutated by hand (Muter's 7 operators
+plus 8 extra): 12 killed (4 of them by the suite's 1-minute time limit), 3 equivalent (below).
+
+| file:line | mutator | why equivalent / not a real survivor |
+|---|---|---|
+| `KeychainTrustStore.swift:43` (`removeToken`, `status != errSecItemNotFound`), `:56` (`check`, `status == errSecSuccess`) | RelationalOperatorReplacement | **False survivors.** Applied by hand, both are killed (`removingAnUnknownReceiverIsNotAnError`, `savedTokenIsReadBackForTheSameReceiver`). Same Muter schemata defect on single-statement bodies as `NWControlChannel.send`. Real score for the eight files: 22/24 after these, 23/24 with `8091cd1`. |
+| `BonjourDeviceBrowser.swift:40` (`publish`, forwarding translator events) | RemoveSideEffects | Killed by `8091cd1` (`anAdvertisedReceiverIsFound`, a real mDNS advertisement via NWListener). |
+| `BonjourDeviceBrowser.swift:44` (`react`, forwarding reset events) | RemoveSideEffects | Not killable at this level: the events come from `BrowserReaction`/`BonjourBrowseTranslator.handle` (unit-tested) and are only produced when NWBrowser enters `.waiting`/`.failed`, which a test cannot provoke without taking the network down. The line is a pure forward. |
+| `NWControlChannel.swift:89` (`finish`, `connection.stateUpdateHandler = nil`) | manual: statement removed | Only breaks a retain cycle (handler → self); no event, byte or stream end changes. A leak, not behaviour. |
+| `NWControlChannel.swift:88` (`finish`, `sink = nil`) | manual: statement removed | The continuation is already finished; `yield` on a finished `AsyncStream.Continuation` is a documented no-op. |
+| `NWControlChannel.swift:77` (`receiveNext`, `maximumLength: 65536` → `1`) | manual: constant | Reads become 1 byte each; `ControlFrameDecoder` handles partial reads (`aFrameWrittenByteByByteArrivesAsOneMessage`), so only throughput changes. |
