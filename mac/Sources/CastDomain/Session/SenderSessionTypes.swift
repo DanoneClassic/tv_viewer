@@ -1,0 +1,147 @@
+import Foundation
+
+/// Sender session states (docs/architecture.md "SenderSession (Mac)").
+public enum SenderState: Sendable, Equatable {
+    case idle
+    case connecting(TVDevice)
+    /// HELLO was sent at `helloSentAt`; waiting for HELLO_ACK.
+    case handshaking(TVDevice, helloSentAt: Int64)
+    case awaitingPin(PendingPairing)
+    case pairing(PendingPairing)
+    case ready(LiveLink)
+    case streaming(LiveLink, StreamStart)
+    case failed(SessionFailure)
+}
+
+/// A receiver that answered `pairing_required`: the PIN it shows is needed to go on.
+public struct PendingPairing: Sendable, Equatable {
+    public let tv: TVDevice
+    public let receiver: ReceiverInfo
+    public let flow: PairingFlow
+
+    public var attemptsLeft: Int { flow.attemptsLeft }
+
+    func with(_ flow: PairingFlow) -> PendingPairing {
+        PendingPairing(tv: tv, receiver: receiver, flow: flow)
+    }
+}
+
+extension SenderState {
+    /// Effects that undo what this state started (PIN prompt, mirroring) when the session ends.
+    var teardown: [SenderEffect] {
+        switch self {
+        case .awaitingPin, .pairing: return [.hidePinPrompt]
+        case .streaming: return [.stopMirroring]
+        default: return []
+        }
+    }
+
+    /// This state after a frame from the receiver arrived at `now`; only live links track it.
+    func heardFromPeer(at now: Int64) -> SenderState {
+        switch self {
+        case .ready(let link): return .ready(link.heard(at: now))
+        case .streaming(let link, let config): return .streaming(link.heard(at: now), config)
+        default: return self
+        }
+    }
+}
+
+/// A handshaken control connection to `receiver`. `lastFrameAt` is when it was last heard from
+/// (heartbeat), `lastPingSentAt` when this Mac last sent PING (keepalive).
+public struct LiveLink: Sendable, Equatable {
+    public let tv: TVDevice
+    public let receiver: ReceiverInfo
+    public let lastFrameAt: Int64
+    public let lastPingSentAt: Int64
+
+    /// A fresh link: the heartbeat and the PING schedule both start `now`.
+    init(tv: TVDevice, receiver: ReceiverInfo, openedAt now: Int64) {
+        self.init(tv: tv, receiver: receiver, lastFrameAt: now, lastPingSentAt: now)
+    }
+
+    private init(tv: TVDevice, receiver: ReceiverInfo, lastFrameAt: Int64, lastPingSentAt: Int64) {
+        self.tv = tv
+        self.receiver = receiver
+        self.lastFrameAt = lastFrameAt
+        self.lastPingSentAt = lastPingSentAt
+    }
+
+    func heard(at now: Int64) -> LiveLink {
+        LiveLink(tv: tv, receiver: receiver, lastFrameAt: now, lastPingSentAt: lastPingSentAt)
+    }
+
+    func pinged(at now: Int64) -> LiveLink {
+        LiveLink(tv: tv, receiver: receiver, lastFrameAt: lastFrameAt, lastPingSentAt: now)
+    }
+}
+
+/// What the control channel, the UI or the timer reports to the session.
+public enum SenderEvent: Sendable, Equatable {
+    case connectRequested(TVDevice)
+    case connectionEstablished
+    case connectionFailed
+    case helloAckReceived(HelloAck)
+    case pinSubmitted(String)
+    case pairResultReceived(PairResult)
+    case startRequested(StreamStart)
+    case stopRequested
+    case byeReceived(ByeReason)
+    /// The control connection was closed or broke without a BYE.
+    case disconnected
+    /// PING{t} from the receiver.
+    case pingReceived(t: Int64)
+    case keyframeRequestReceived
+    case receiverReportReceived(ReceiverReport)
+    /// STREAM_STARTED{mediaPort}: the UDP port the receiver listens on.
+    case streamStartedReceived(mediaPort: Int)
+    /// STREAM_STOP from the receiver.
+    case streamStopReceived
+    /// New video settings for the running stream (from the bitrate controller or the user).
+    case reconfigureRequested(StreamConfig)
+    /// The mirroring pipeline (capture, encoder, UDP sender) failed.
+    case mirroringFailed
+    /// `SenderEffect.storeTrust` failed.
+    case trustStoreFailed
+    /// A malformed frame (docs/protocol.md §2.1: oversize, not JSON, missing required fields).
+    case protocolErrorReceived
+    /// A frame of a type this sender does not know (docs/protocol.md §2.2).
+    case unknownMessageReceived
+    /// Any other control frame (e.g. PONG); it only proves the receiver is alive.
+    case frameReceived
+    /// Periodic timer; the session reads the time from its clock.
+    case tick
+
+    /// True for every control frame received from the receiver (heartbeat, docs/protocol.md §2.3).
+    var isFromPeer: Bool {
+        switch self {
+        case .helloAckReceived, .pairResultReceived, .byeReceived, .pingReceived,
+             .keyframeRequestReceived, .receiverReportReceived, .frameReceived, .unknownMessageReceived,
+             .streamStartedReceived, .streamStopReceived:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// What the session asks its adapters (control channel, UI, trust store, mirroring pipeline) to do.
+public enum SenderEffect: Sendable, Equatable {
+    case openConnection(Endpoint)
+    case sendHello(HelloRequest)
+    case showPinPrompt(attemptsLeft: Int)
+    case hidePinPrompt
+    case sendPairConfirm(proof: String)
+    case storeTrust(receiverId: String, pairingToken: String)
+    case sendStreamStart(StreamStart)
+    case stopMirroring
+    case sendBye(ByeReason)
+    case closeConnection
+    case reportFailure(SessionFailure)
+    case rejectMalformedPin
+    case sendPing(t: Int64)
+    case startMirroring(StreamStart, mediaPort: Int)
+    case sendStreamReconfigure(StreamConfig)
+    case forceKeyframe
+    case applyReceiverReport(ReceiverReport)
+    case sendPong(t: Int64)
+}

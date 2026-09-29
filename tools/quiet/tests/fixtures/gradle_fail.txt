@@ -1,0 +1,12 @@
+> Task :domain:test
+
+ReassemblerTest > receiverRequestsKeyframeWhenFrameIsLost() FAILED
+    org.opentest4j.AssertionFailedError: expected: <1> but was: <2>
+        at org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:55)
+
+CodecTest > roundTrips() FAILED
+    java.lang.IllegalStateException: boom
+
+3 tests completed, 2 failed
+
+FAILURE: Build failed with an exception.

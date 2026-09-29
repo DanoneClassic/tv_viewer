@@ -52,7 +52,8 @@ tasks.jacocoTestReport {
 pitest {
     junit5PluginVersion.set(libs.versions.pitestJunit5.get())
     pitestVersion.set(libs.versions.pitest.get())
-    targetClasses.set(setOf("dev.tvcast.transport.*"))
+    // -PpitTargetClasses=a.B*,c.D* narrows mutation to changed classes (make gate-changed).
+    targetClasses.set(providers.gradleProperty("pitTargetClasses").map { it.split(',').toSet() }.orElse(setOf("dev.tvcast.transport.*")))
     targetTests.set(setOf("dev.tvcast.transport.*"))
     outputFormats.set(setOf("XML", "HTML"))
     timestampedReports.set(false)

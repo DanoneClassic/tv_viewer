@@ -72,7 +72,8 @@ tasks.jacocoTestReport {
 pitest {
     junit5PluginVersion.set(libs.versions.pitestJunit5.get())
     pitestVersion.set(libs.versions.pitest.get())
-    targetClasses.set(setOf("dev.tvcast.protocol.*"))
+    // -PpitTargetClasses=a.B*,c.D* narrows mutation to changed classes (make gate-changed).
+    targetClasses.set(providers.gradleProperty("pitTargetClasses").map { it.split(',').toSet() }.orElse(setOf("dev.tvcast.protocol.*")))
     targetTests.set(setOf("dev.tvcast.protocol.*"))
     // kotlinx-serialization generates a `$$serializer` class per
     // @Serializable class (the encode/decode loop over kotlinx's own
