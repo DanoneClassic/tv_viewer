@@ -122,6 +122,24 @@ private struct Connected {
         #expect(await link.rest() == [])
     }
 
+    /// Enough queued data to fill the socket buffers, so closing must wait for it to drain.
+    @Test func closingRightAfterManySendsStillDeliversEveryByte() async throws {
+        var link = try await Connected.open()
+        let big = ControlMessage.unknown(type: 0x55, payload: Data("\"\(String(repeating: "x", count: 60_000))\"".utf8))
+        let frame = ControlFrameCodec.encode(big)
+        let count = 64
+        let channel = link.channel
+
+        let sends = (0..<count).map { _ in Task { try? await channel.send(big) } }
+        try await Task.sleep(for: .milliseconds(20))
+        channel.close()
+
+        let received = try await link.peer.readToEnd()
+        for send in sends { await send.value }
+        #expect(received.count == frame.count * count)
+        #expect(await link.rest() == [])
+    }
+
     @Test func aPeerResetIsReportedAsFailed() async throws {
         let peer = try ResettingPeer()
         let channel = NWControlChannel(endpoint: .hostPort(host: "127.0.0.1", port: peer.port))
