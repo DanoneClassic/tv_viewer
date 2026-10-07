@@ -19,12 +19,22 @@ mkdir -p "$APP_DIR/Contents/Resources"
 # Copy binary
 cp "$BIN_PATH/TVCastApp" "$APP_DIR/Contents/MacOS/TVCast"
 
+# Localized strings (en is the development language; ru is the second)
+cp -R "$ROOT/mac/Resources/"*.lproj "$APP_DIR/Contents/Resources/"
+
 # Create Info.plist
 cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>ru</string>
+    </array>
     <key>CFBundleExecutable</key>
     <string>TVCast</string>
     <key>CFBundleIdentifier</key>
