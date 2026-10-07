@@ -31,7 +31,7 @@ public final class SessionDriver: Sendable {
     deinit { inbound.finish() }
 
     public func submit(_ event: SenderEvent) {
-        inbound.yield(event)
+        _ = inbound.yield(event)
     }
 }
 
