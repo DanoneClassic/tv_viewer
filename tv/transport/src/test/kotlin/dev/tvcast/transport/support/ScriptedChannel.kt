@@ -43,6 +43,11 @@ class ScriptedChannel : ControlChannel {
         closed = true
     }
 
+    /** Ends the incoming stream after the frames already delivered, as a peer's FIN would. */
+    fun hangUp() {
+        frames.close()
+    }
+
     /** Returns once [message] is in the server's input queue, behind everything queued before. */
     fun deliver(message: ControlMessage) = runBlocking {
         withTimeout(ServerFixture.SAFETY_MS) {
