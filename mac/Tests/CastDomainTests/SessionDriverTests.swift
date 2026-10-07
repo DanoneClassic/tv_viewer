@@ -66,6 +66,7 @@ private struct Rig {
         await rig.receive(.connectionEstablished, on: connection)
         let update = await rig.receive(.helloAckReceived(Fixture.ack(.pairingRequired, nonce: Fixture.nonce)), on: connection)
         #expect(update?.effects == [.showPinPrompt(attemptsLeft: 3)])
+        #expect(connection.sent == [.sendHello(Fixture.hello)], "UI effects never reach the wire")
     }
 
     @Test func pairedTokenIsSavedUnderEveryIdTheNextHelloMayUse() async {
