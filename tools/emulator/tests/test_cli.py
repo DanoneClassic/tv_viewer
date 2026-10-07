@@ -127,7 +127,7 @@ def test_install_and_launch_existing_apk(tmp_path):
     code, _ = run_cli(["install", "--apk", str(apk)], runner)
     assert code == 0
     assert runner.executed[0] == ["adb", "install", "-r", str(apk)]
-    assert runner.executed[1][:4] == ["adb", "shell", "monkey", "-p"]
+    assert runner.executed[1][:4] == ["adb", "shell", "am", "start"]
 
 
 def test_install_dry_run_does_not_require_apk(capsys):

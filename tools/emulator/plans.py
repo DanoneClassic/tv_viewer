@@ -62,5 +62,5 @@ def _plan_redirect(redirects: Sequence[Redirect]) -> List[Step]:
 
 
 def plan_install(apk: str) -> List[Step]:
-    launch = ["adb", "shell", "monkey", "-p", APP_ID, "-c", "android.intent.category.LEANBACK_LAUNCHER", "1"]
+    launch = ["adb", "shell", "am", "start", "-n", f"{APP_ID}/.MainActivity"]
     return [Step(["adb", "install", "-r", apk]), Step(launch)]
