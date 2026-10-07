@@ -64,10 +64,11 @@ public final class MenuBarViewModel {
         let updates = driver.updates
         tasks = [
             Task { [weak self] in
-                for await event in browsing { self?.apply(event) }
+                for await event in browsing where !Task.isCancelled { self?.apply(event) }
             },
+            // A stream hands out what it already buffered even after cancellation, so check here.
             Task { [weak self] in
-                for await update in updates { self?.apply(update) }
+                for await update in updates where !Task.isCancelled { self?.apply(update) }
             },
         ]
     }
