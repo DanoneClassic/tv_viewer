@@ -103,6 +103,18 @@ let package = Package(
             path: "Tests/CastInfrastructureTests"
         ),
 
+        // Real Mac adapters against tv/receiver-cli; only runs under `make interop`.
+        .testTarget(
+            name: "CastInteropTests",
+            dependencies: [
+                "CastDomain",
+                "CastProtocol",
+                "CastInfrastructure",
+                "TestSupport",
+            ],
+            path: "Tests/CastInteropTests"
+        ),
+
         .testTarget(
             name: "CastPresentationTests",
             dependencies: [

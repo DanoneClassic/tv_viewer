@@ -26,7 +26,7 @@ test-tools:
 	@$(QUIET) --name test-tools --parser pytest -- $(PY) -m pytest -q tools
 
 test-mac:
-	@if [ -f mac/Package.swift ]; then $(QUIET) --name test-mac --parser swift -- swift test -q --package-path mac --enable-code-coverage; else echo "mac/: no package yet"; fi
+	@if [ -f mac/Package.swift ]; then $(QUIET) --name test-mac --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests; else echo "mac/: no package yet"; fi
 
 test-tv:
 	@if [ -x tv/gradlew ]; then $(QUIET) --name test-tv --parser gradle --junit-glob 'tv/*/build/test-results/test/*.xml' -- $(GRADLE_Q) test; else echo "tv/: no gradle project yet"; fi
@@ -54,7 +54,7 @@ crap: crap-mac crap-tv
 
 crap-mac:
 	@if [ -f mac/Package.swift ]; then \
-	  $(QUIET) --name crap-mac-test --parser swift -- swift test -q --package-path mac --enable-code-coverage && \
+	  $(QUIET) --name crap-mac-test --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests && \
 	  $(PY) -m tools.crap swift --package mac --out reports/crap/mac ; \
 	else echo "mac/: skip"; fi
 
@@ -114,5 +114,6 @@ emu-link:
 tv-install:
 	tools/emulator/tv-install.sh
 
+## Needs a JVM and the Mac keychain; the interop tests are skipped from `make test` (they fail without the CLI).
 interop:
 	tools/interop/run.sh
