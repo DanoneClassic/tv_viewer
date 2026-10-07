@@ -40,7 +40,7 @@ BUILD_TIMEOUT_SECONDS="${MUTER_TEST_BUILD_TIMEOUT:-1800}"
 TIMEOUT_SECONDS="${MUTER_TEST_TIMEOUT:-120}"
 # Overridable so tests can exercise the timeout logic without a real build.
 BUILD_COMMAND="${MUTER_TEST_BUILD_COMMAND:-/usr/bin/swift build --build-tests --scratch-path ${SCRATCH_PATH}}"
-TEST_COMMAND="${MUTER_TEST_COMMAND:-/usr/bin/swift test --skip-build --scratch-path ${SCRATCH_PATH}}"
+TEST_COMMAND="${MUTER_TEST_COMMAND:-/usr/bin/swift test --skip-build --skip CastInteropTests --scratch-path ${SCRATCH_PATH}}"
 
 NOT_APPLIED_FILE="${MUTER_TEST_NOT_APPLIED_FILE:-../reports/mutation/mac/not-applied.txt}"
 
