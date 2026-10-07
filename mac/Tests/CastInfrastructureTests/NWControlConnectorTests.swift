@@ -20,13 +20,12 @@ import Testing
     }
 
     @Test func aRefusedConnectionIsAConnectionFailure() async throws {
-        let listener = try await LoopbackListener.start()
-        let target = endpoint(listener)
-        listener.stop()
-        let connection = NWControlConnector().open(target)
+        let refusing = try RefusingPort()
+        let connection = NWControlConnector().open(.hostPort(host: "127.0.0.1", port: refusing.port))
         var events = connection.events().makeAsyncIterator()
 
         #expect(await events.next() == .connectionFailed)
+        withExtendedLifetime(refusing) {}
     }
 
     @Test func receivedFramesArriveAsSessionEvents() async throws {
