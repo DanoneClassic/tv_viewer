@@ -58,6 +58,26 @@ class TcpControlServerReconnectTest {
         assertServed(b)
     }
 
+    /** What a real Mac does: HELLO right after connecting, while the TV still serves its old session. */
+    @Test
+    fun `a HELLO sent while waiting is answered once the previous sender has left`() {
+        fixture.connect().use { a ->
+            a.send(ControlMessage.Hello(1, "mac-a", "MacBook A", "token-a"))
+            a.receive()
+            fixture.awaitState<SessionState.Connected>()
+
+            fixture.connect().use { b ->
+                b.send(ControlMessage.Hello(1, "mac-b", "MacBook B", "token-b"))
+                fixture.awaitParked()
+
+                a.send(ControlMessage.Bye("user"))
+
+                assertThat((b.receive() as ControlMessage.HelloAck).status).isEqualTo("ok")
+                assertThat(fixture.awaitState<SessionState.Connected>().senderId).isEqualTo("mac-b")
+            }
+        }
+    }
+
     private fun assertServed(b: ScriptedChannel) {
         fixture.awaitState { it !is SessionState.Connected }
         assertThat(b.sent).describedAs("frames sent to the newcomer").isEmpty()

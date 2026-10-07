@@ -1,5 +1,6 @@
 package dev.tvcast.transport
 
+import dev.tvcast.domain.ReceiverSession.Companion.RECONNECT_GRACE_MILLIS
 import dev.tvcast.domain.SessionState
 import dev.tvcast.protocol.ControlMessage
 import dev.tvcast.transport.support.InMemoryTrustStore
@@ -12,8 +13,9 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /**
- * A sender that connects while another one is active waits a grace period for the active one to
- * leave (see [TcpControlServerReconnectTest]); one still there after it is a real second sender.
+ * receiver_session.feature, reconnect grace, through the server: the session decides when a
+ * waiting sender is let in, turned away or dropped; the server only holds its connection (unread)
+ * and carries those decisions out on the right connection. See also [TcpControlServerReconnectTest].
  */
 class TcpControlServerNewcomerGraceTest {
 
@@ -21,7 +23,6 @@ class TcpControlServerNewcomerGraceTest {
     private val fixture = ServerFixture(
         trustStore = InMemoryTrustStore("mac-a" to "token-a", "mac-b" to "token-b"),
         ticker = ticker,
-        newcomerGraceMs = GRACE_MS,
     )
 
     @AfterEach
@@ -52,11 +53,11 @@ class TcpControlServerNewcomerGraceTest {
     }
 
     @Test
-    fun `a newcomer is not refused before the grace has passed`() {
+    fun `a newcomer is not refused while the grace lasts`() {
         connectedSender()
         val b = newcomer()
 
-        fixture.clock.set(GRACE_MS - 1)
+        fixture.clock.set(RECONNECT_GRACE_MILLIS)
         ticker.tick()
         settle()
 
@@ -65,18 +66,31 @@ class TcpControlServerNewcomerGraceTest {
     }
 
     @Test
+    fun `a newcomer is not read from while it waits`() {
+        connectedSender()
+        val b = newcomer()
+
+        assertThat(b.readFrom).isFalse()
+        a.deliver(ControlMessage.Bye("user"))
+
+        eventually { b.readFrom }
+    }
+
+    @Test
     fun `a newcomer still waiting when the grace has passed gets BYE busy and the first sender stays`() {
         connectedSender()
         val b = newcomer()
 
-        fixture.clock.set(GRACE_MS)
+        fixture.clock.set(RECONNECT_GRACE_MILLIS + 1)
         ticker.tick()
 
         eventually { b.closed }
         assertThat(b.sent).containsExactly(ControlMessage.Bye("busy"))
+        assertThat(b.readFrom).isFalse()
         assertThat(fixture.server.state.value).isInstanceOf(SessionState.Connected::class.java)
         a.deliver(ControlMessage.Ping(70))
         eventually { ControlMessage.Pong(70) in a.sent }
+        assertThat(a.closed).isFalse()
     }
 
     @Test
@@ -85,7 +99,7 @@ class TcpControlServerNewcomerGraceTest {
         fixture.clock.set(1_000)
         val b = newcomer()
 
-        fixture.clock.set(1_000 + GRACE_MS - 1)
+        fixture.clock.set(1_000 + RECONNECT_GRACE_MILLIS)
         ticker.tick()
         settle()
 
@@ -102,7 +116,9 @@ class TcpControlServerNewcomerGraceTest {
 
         eventually { c.closed }
         assertThat(c.sent).containsExactly(ControlMessage.Bye("busy"))
+        assertThat(c.readFrom).isFalse()
         assertThat(b.closed).isFalse()
+        assertThat(b.sent).isEmpty()
     }
 
     @Test
@@ -110,12 +126,15 @@ class TcpControlServerNewcomerGraceTest {
         connectedSender()
         val b = newcomer()
 
-        fixture.clock.set(HEARTBEAT_TIMEOUT_MS + GRACE_MS)
+        fixture.clock.set(HEARTBEAT_TIMEOUT_MS + 1)
         ticker.tick()
 
         fixture.awaitState<SessionState.Handshaking>()
+        eventually { a.closed }
         assertThat(b.sent).doesNotContain(ControlMessage.Bye("busy"))
         assertThat(b.closed).isFalse()
+        b.deliver(ControlMessage.Hello(1, "mac-b", "MacBook B", "token-b"))
+        assertThat(fixture.awaitState<SessionState.Connected>().senderId).isEqualTo("mac-b")
     }
 
     @Test
@@ -130,8 +149,6 @@ class TcpControlServerNewcomerGraceTest {
     }
 
     private companion object {
-        const val GRACE_MS = 300L
-
         /** docs/protocol.md §2.3: no frame for 3 s and the peer is gone. */
         const val HEARTBEAT_TIMEOUT_MS = 3_000L
     }

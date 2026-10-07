@@ -25,8 +25,6 @@ class ServerFixture(
     val clock: FakeClock = FakeClock(),
     val media: RecordingMediaPipeline = RecordingMediaPipeline(),
     ticker: SessionTicker = SessionTicker(interval = 10.milliseconds),
-    /** 0: with time frozen, a second sender is refused on the next tick unless a test opts in. */
-    newcomerGraceMs: Long = 0,
 ) : AutoCloseable {
     private val random = SecureRandomSource()
 
@@ -43,7 +41,6 @@ class ServerFixture(
         media = media,
         clock = clock,
         ticker = ticker,
-        newcomerGraceMs = newcomerGraceMs,
     )
 
     val port: Int = server.start(port = 0, address = InetAddress.getLoopbackAddress())
@@ -56,6 +53,9 @@ class ServerFixture(
     }
 
     inline fun <reified S : SessionState> awaitState(): S = awaitState { it is S } as S
+
+    /** Waits until a second sender is parked (receiver_session.feature, reconnect grace). */
+    fun awaitParked(): SessionState = awaitState { it.parkedSince != null }
 
     override fun close() = server.close()
 
