@@ -115,6 +115,19 @@ private struct Rig {
         #expect(update?.state == .failed(.connection))
     }
 
+    @Test func aConnectionLeftOpenByAFailureCannotSpeakAfterANewConnect() async {
+        var rig = Rig()
+        let first = await rig.connect()
+        await rig.receive(.connectionFailed, on: first)
+        rig.driver.submit(.connectRequested(Fixture.tv))
+        await rig.next { $0.event == .connectRequested(Fixture.tv) }
+        first.push(.connectionEstablished)
+        rig.connector.connections[1].push(.connectionFailed)
+        let update = await rig.next { $0.event == .connectionEstablished || $0.event == .connectionFailed }
+        #expect(update?.event == .connectionFailed)
+        #expect(update?.state == .failed(.connection))
+    }
+
     @Test func eventsOfAnOldConnectionAreIgnoredAfterANewConnect() async {
         var rig = Rig()
         let first = await rig.connect()

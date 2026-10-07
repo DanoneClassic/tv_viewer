@@ -202,6 +202,15 @@ private let nonce = Data(repeating: 7, count: 16)
         #expect(rig.viewModel.devices.count == 1)
     }
 
+    @Test func stoppedViewModelNoLongerFollowsTheSession() async {
+        let rig = Rig()
+        rig.viewModel.stop()
+        rig.viewModel.connect(to: tv)
+        await waitUntil { !rig.connector.endpoints.isEmpty }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(rig.viewModel.phase == .idle)
+    }
+
     @Test func stopEndsDiscovery() async {
         let rig = Rig()
         rig.viewModel.stop()
