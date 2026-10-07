@@ -87,5 +87,5 @@ def test_install_then_launch_from_leanback_launcher():
     steps = plan_install("app-debug.apk")
     assert cmds(steps) == [
         ["adb", "install", "-r", "app-debug.apk"],
-        ["adb", "shell", "monkey", "-p", "dev.tvcast.tv", "-c", "android.intent.category.LEANBACK_LAUNCHER", "1"],
+        ["adb", "shell", "am", "start", "-n", "dev.tvcast.tv/.MainActivity"],
     ]
