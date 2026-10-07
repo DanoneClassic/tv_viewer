@@ -1,0 +1,112 @@
+import Foundation
+
+/// What one handled event did: the event, the state it led to and the effects the session asked for.
+/// The presentation reads these; the adapters have already run the wire and trust effects.
+public struct SessionUpdate: Sendable, Equatable {
+    public let event: SenderEvent
+    public let state: SenderState
+    public let effects: [SenderEffect]
+}
+
+/// Runs a `SenderSession` against its ports. Every event (UI, connection, timer) goes through one
+/// queue, so effects are performed in order and one at a time. Decisions stay in the session.
+public final class SessionDriver: Sendable {
+    public let updates: AsyncStream<SessionUpdate>
+    private let inbound: AsyncStream<SenderEvent>.Continuation
+
+    public init(session: SenderSession, connector: any ControlConnector, trustSaver: any TrustSaver) {
+        let (events, inbound) = AsyncStream.makeStream(of: SenderEvent.self)
+        let (updates, outbound) = AsyncStream.makeStream(of: SessionUpdate.self)
+        let worker = SessionWorker(
+            session: session, connector: connector, trustSaver: trustSaver, inbound: inbound, outbound: outbound
+        )
+        Task {
+            for await event in events { await worker.process(event) }
+            outbound.finish()
+        }
+        self.updates = updates
+        self.inbound = inbound
+    }
+
+    deinit { inbound.finish() }
+
+    public func submit(_ event: SenderEvent) {
+        _ = inbound.yield(event)
+    }
+}
+
+private actor SessionWorker {
+    private var session: SenderSession
+    private let connector: any ControlConnector
+    private let trustSaver: any TrustSaver
+    private let inbound: AsyncStream<SenderEvent>.Continuation
+    private let outbound: AsyncStream<SessionUpdate>.Continuation
+    private var connection: (any ControlConnection)?
+    private var relay: Task<Void, Never>?
+
+    init(
+        session: SenderSession,
+        connector: any ControlConnector,
+        trustSaver: any TrustSaver,
+        inbound: AsyncStream<SenderEvent>.Continuation,
+        outbound: AsyncStream<SessionUpdate>.Continuation
+    ) {
+        self.session = session
+        self.connector = connector
+        self.trustSaver = trustSaver
+        self.inbound = inbound
+        self.outbound = outbound
+    }
+
+    func process(_ event: SenderEvent) async {
+        let effects = session.handle(event)
+        for effect in effects { await perform(effect) }
+        outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
+    }
+
+    private func perform(_ effect: SenderEffect) async {
+        switch effect {
+        case .openConnection(let endpoint): open(endpoint)
+        case .closeConnection: connection?.close()
+        case .storeTrust(let receiverId, let token): store(token, receiverId)
+        default: await sendFrame(effect)
+        }
+    }
+
+    private func open(_ endpoint: Endpoint) {
+        relay?.cancel()
+        let opened = connector.open(endpoint)
+        connection = opened
+        let inbound = inbound
+        relay = Task { for await event in opened.events() { inbound.yield(event) } }
+    }
+
+    private func store(_ token: String, _ receiverId: String) {
+        do {
+            try trustSaver.save(pairingToken: token, forReceiver: receiverId)
+        } catch {
+            inbound.yield(.trustStoreFailed)
+        }
+    }
+
+    private func sendFrame(_ effect: SenderEffect) async {
+        guard effect.isFrame, let connection else { return }
+        do {
+            try await connection.send(effect)
+        } catch {
+            inbound.yield(.disconnected)
+        }
+    }
+}
+
+private extension SenderEffect {
+    /// Effects that become a control frame; the rest is for the UI or the mirroring pipeline.
+    var isFrame: Bool {
+        switch self {
+        case .sendHello, .sendPairConfirm, .sendStreamStart, .sendStreamReconfigure, .sendBye, .sendPing, .sendPong:
+            return true
+        default:
+            return false
+        }
+    }
+}

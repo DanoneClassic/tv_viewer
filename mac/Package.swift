@@ -119,6 +119,7 @@ let package = Package(
             name: "CastPresentationTests",
             dependencies: [
                 "CastPresentation",
+                "CastDomain",
                 "TestSupport",
             ],
             path: "Tests/CastPresentationTests"

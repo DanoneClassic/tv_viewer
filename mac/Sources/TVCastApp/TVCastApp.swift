@@ -1,15 +1,18 @@
-import SwiftUI
 import AppKit
+import CastPresentation
+import SwiftUI
 
 @main
 struct TVCastApp: App {
+    @State private var viewModel = Composition.makeViewModel()
+
     var body: some Scene {
         MenuBarExtra("TV Cast", systemImage: "tv") {
-            Text("TV Cast")
-            Divider()
-            Button("Quit") {
+            MenuBarView(viewModel: viewModel) {
                 NSApplication.shared.terminate(nil)
             }
+            .preferredColorScheme(.dark)
         }
+        .menuBarExtraStyle(.window)
     }
 }
