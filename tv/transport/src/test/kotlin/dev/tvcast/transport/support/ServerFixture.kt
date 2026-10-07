@@ -25,6 +25,8 @@ class ServerFixture(
     val clock: FakeClock = FakeClock(),
     val media: RecordingMediaPipeline = RecordingMediaPipeline(),
     ticker: SessionTicker = SessionTicker(interval = 10.milliseconds),
+    /** 0: with time frozen, a second sender is refused on the next tick unless a test opts in. */
+    newcomerGraceMs: Long = 0,
 ) : AutoCloseable {
     private val random = SecureRandomSource()
 
@@ -41,6 +43,7 @@ class ServerFixture(
         media = media,
         clock = clock,
         ticker = ticker,
+        newcomerGraceMs = newcomerGraceMs,
     )
 
     val port: Int = server.start(port = 0, address = InetAddress.getLoopbackAddress())

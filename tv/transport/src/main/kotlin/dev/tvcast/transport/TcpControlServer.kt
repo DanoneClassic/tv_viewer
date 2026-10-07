@@ -44,6 +44,11 @@ class TcpControlServer(
     private val clock: MonotonicClock = SystemMonotonicClock(),
     private val ticker: SessionTicker = SessionTicker(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * How long a sender that connects while another one is active waits before it is refused as
+     * busy (see [accept]). Measured on [clock] and checked on ticks.
+     */
+    private val newcomerGraceMs: Long = DEFAULT_NEWCOMER_GRACE_MS,
 ) {
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Advertising)
 
@@ -63,6 +68,9 @@ class TcpControlServer(
 
     /** The sender whose session is active; only the input loop (or close(), after joining it) touches it. */
     private var current: ControlChannel? = null
+
+    /** A sender that connected while [current] was active, and when; same thread rule as [current]. */
+    private var waiting: Newcomer? = null
 
     @Volatile
     private var listener: ServerSocket? = null
@@ -111,19 +119,39 @@ class TcpControlServer(
     }
 
     private fun endSession() {
+        waiting?.connection?.abort()
+        waiting = null
         val connection = current ?: return
         current = null
         connection.abort()
         apply(SessionEvent.Disconnected)
     }
 
+    /** After every input, a waiting sender takes the place the previous one has just left. */
     private suspend fun runLoop() {
         while (true) {
             select {
-                ticks.onReceive { apply(SessionEvent.Tick) }
+                ticks.onReceive { tick() }
                 inputs.onReceive { handle(it) }
             }
+            admitWaiting()
         }
+    }
+
+    private fun tick() {
+        apply(SessionEvent.Tick)
+        val newcomer = waiting ?: return
+        // A tick that timed the active sender out has freed the place: admitWaiting() takes over.
+        if (current == null || clock.nowMs() - newcomer.since < newcomerGraceMs) return
+        waiting = null
+        refuse(newcomer.connection)
+    }
+
+    private fun admitWaiting() {
+        if (current != null) return
+        val newcomer = waiting ?: return
+        waiting = null
+        admit(newcomer.connection)
     }
 
     private fun acceptLoop(listener: ServerSocket) {
@@ -171,8 +199,22 @@ class TcpControlServer(
         }
     }
 
+    /**
+     * One session at a time, but a sender that connects while another is active is not refused
+     * at once: a Mac that stops and reconnects sends its BYE (or FIN) first, yet the new
+     * connection is accepted on another thread and can reach this loop before that goodbye has
+     * been read. So the newcomer waits [newcomerGraceMs] for the active sender to leave; only
+     * one waits, any further sender is refused straight away.
+     */
     private fun accept(connection: ControlChannel) {
-        if (current != null) return refuse(connection)
+        when {
+            current == null -> admit(connection)
+            waiting == null -> waiting = Newcomer(connection, clock.nowMs())
+            else -> refuse(connection)
+        }
+    }
+
+    private fun admit(connection: ControlChannel) {
         current = connection
         scope.launch {
             connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
@@ -262,10 +304,18 @@ class TcpControlServer(
         class Ended(val connection: ControlChannel) : Input
     }
 
-    private companion object {
-        const val BACKLOG = 4
+    private class Newcomer(val connection: ControlChannel, val since: Long)
+
+    companion object {
+        /**
+         * Far longer than reading a goodbye already in the socket takes, even on a busy TV, and
+         * short enough that a sender that really is second hears BYE busy without a noticeable wait.
+         */
+        const val DEFAULT_NEWCOMER_GRACE_MS = 500L
+
+        private const val BACKLOG = 4
 
         /** A few reads' worth of decoded frames; more only means a peer is flooding. */
-        const val INPUT_CAPACITY = 64
+        private const val INPUT_CAPACITY = 64
     }
 }
