@@ -78,22 +78,96 @@ Feature: Receiver session state machine
       | 0                   | 3            |
       | 1                   | 2            |
 
-  Rule: the receiver accepts one active session; a second connection is rejected as busy before it is ever parsed
+  Rule: the receiver accepts one active session; a sender that connects while another is active waits up to
+    500 ms (the reconnect grace) for the active one to leave, and only then is turned away as busy
+    (docs/protocol.md §2.3). A Mac that hangs up and reconnects at once sends its BYE (or FIN) first, but the
+    receiver can see the new connection before it has read that goodbye; event ordering alone must not make
+    the returning sender hear BYE busy.
 
-  # A second sender is rejected at the moment its TCP connection is accepted (SecondClientConnected);
-  # the receiver never reads far enough to see a HELLO from it, so it cannot be "rejected because of
-  # its HELLO" the way the earlier wording implied.
+  # The newcomer is held from the moment its TCP connection is accepted (SecondClientConnected). The receiver
+  # does not read from it while it waits, so nothing it sends can reach the session until it is let in; at
+  # most one sender waits at a time.
   @protocol-2.3
-  Scenario Outline: a second sender while one is already connected or streaming gets BYE busy
+  Scenario Outline: a second sender still waiting when the grace has passed gets BYE busy
     Given the receiver session is in state <state> with sender A already connected
-    When a client B connects
-    Then client B receives BYE with reason busy
+    And a client B connects at time <connectedAt> ms
+    When the current time reaches <now> ms with no frame received
+    Then client B <outcome>
     And the session state is still <state>
 
-    Examples: busy while connected or streaming
-      | state     |
-      | connected |
-      | streaming |
+    Examples: 500 ms grace, counted from B's connection; exactly 500 ms is still in time
+      | state     | connectedAt | now  | outcome                         |
+      | connected | 0           | 499  | is still waiting                |
+      | connected | 0           | 500  | is still waiting                |
+      | connected | 0           | 501  | receives BYE with reason busy   |
+      | streaming | 1000        | 1500 | is still waiting                |
+      | streaming | 1000        | 1501 | receives BYE with reason busy   |
+
+  @protocol-2.3
+  Scenario Outline: a sender that reconnects while its previous session is ending is let in once it has ended
+    Given the receiver session is in state <state> with sender A already connected
+    And a client B connects at time 100 ms
+    When <ending> at time <endedAt> ms
+    Then client B is let in
+    And the session moves to state handshaking
+    When HELLO with a known pairingToken is received occurs
+    Then the session moves to state connected
+    And the effect is HELLO_ACK status ok is sent
+
+    Examples: BYE or a dropped connection from A within the grace
+      | state       | ending                      | endedAt |
+      | connected   | sender A says BYE           | 200     |
+      | streaming   | sender A says BYE           | 600     |
+      | showingPin  | sender A says BYE           | 600     |
+      | handshaking | sender A says BYE           | 600     |
+      | connected   | sender A's connection drops | 600     |
+      | streaming   | sender A's connection drops | 200     |
+
+  @protocol-2.3
+  Scenario Outline: only one sender waits; a third one is turned away at once
+    Given the receiver session is in state <state> with sender A already connected
+    And a client B connects at time 0 ms
+    When a client C connects
+    Then client C receives BYE with reason busy
+    And client B is still waiting
+    And the session state is still <state>
+
+    Examples: a third sender in any active state
+      | state       |
+      | handshaking |
+      | showingPin  |
+      | connected   |
+      | streaming   |
+
+  @protocol-2.3
+  Scenario: nothing reaches a waiting sender while sender A is still served
+    Given the receiver session is in state connected with sender A already connected
+    And a client B connects at time 0 ms
+    When PING with t 77 is received
+    Then PONG with t 77 is sent
+    And client B is still waiting
+    And the session still serves sender A
+
+  @protocol-2.3
+  Scenario Outline: the active sender's heartbeat is still enforced while a newcomer waits
+    Given the receiver session is in state streaming with the last received frame at time 0 ms
+    And a client B connects at time <connectedAt> ms
+    When the current time reaches <now> ms with no frame received
+    Then the session state is <state>
+    And client B <outcome>
+
+    Examples: A goes silent for more than 3 s while B is waiting
+      | connectedAt | now  | state       | outcome          |
+      | 2600        | 3000 | streaming   | is still waiting |
+      | 2600        | 3001 | handshaking | is let in        |
+
+  @protocol-2.3
+  Scenario: a waiting sender is hung up on when the receiver stops
+    Given the receiver session is in state streaming with sender A already connected
+    And a client B connects at time 0 ms
+    When the receiver stops
+    Then the session moves to state advertising
+    And client B is hung up on without a reply
 
   Rule: any state other than showingPin returns to advertising on BYE or on a 3 s heartbeat timeout;
     the PIN wait (showingPin) is exempt from the 3 s heartbeat and instead uses its own 120 s timeout
