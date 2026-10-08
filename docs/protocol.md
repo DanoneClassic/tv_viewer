@@ -72,7 +72,13 @@ R: STREAM_STARTED{mediaPort}
 either: STREAM_STOP / BYE
 ```
 - `protocolVersion` mismatch → `HELLO_ACK{status:"version_mismatch"}`, then `BYE`.
-- The receiver accepts **one** active session. A second sender gets `BYE{reason:"busy"}`.
+- The receiver accepts **one** active session. A second sender gets `BYE{reason:"busy"}`, but not at once: it is **parked** for a **reconnect grace of 500 ms**, counted from the moment its TCP connection is accepted (exactly 500 ms is still in time).
+  - While it is parked the receiver does not read from it; frames it sends are ignored and nothing reaches the session until it is admitted.
+  - If the active sender leaves within the grace (`BYE` or a dropped connection), the parked sender is admitted and proceeds as a fresh connection (handshaking: `HELLO` → `HELLO_ACK`).
+  - If the grace expires first, the parked sender gets `BYE{reason:"busy"}` and is closed.
+  - Only one sender can be parked. A **third** concurrent connection gets `BYE{reason:"busy"}` at once.
+  - The active sender's heartbeat and timeouts keep running while a sender is parked. If the receiver stops, the parked sender is closed without a reply.
+  - Reason: a Mac that sends `BYE` and reconnects immediately can have its new connection accepted before the receiver has seen the old one end. A Mac reconnecting right after `BYE` may therefore wait up to 500 ms before `HELLO_ACK`.
 - **Keepalive:** each side sends `PING` every 1 s. If no frame of any type arrives for **3 s**, the peer is considered gone.
 - **Handshake timeout:** 5 s without `HELLO` after connecting → close (receiver). The sender also waits at most 5 s for `HELLO_ACK` after sending `HELLO`, then fails with `timeout` and does not retry automatically. The wait for the PIN is exempt from timeouts. It lasts up to 120 s.
 
