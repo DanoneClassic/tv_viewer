@@ -25,8 +25,14 @@ class ScriptedChannel : ControlChannel {
     var closed = false
         private set
 
+    /** True once the server has started reading this sender's frames. */
+    @Volatile
+    var readFrom = false
+        private set
+
     /** Each frame is acknowledged only after the server's reader has queued it for the loop. */
     override fun incoming(): Flow<ControlDecodeResult> = flow {
+        readFrom = true
         for (frame in frames) {
             emit(frame)
             taken.send(Unit)
@@ -41,6 +47,11 @@ class ScriptedChannel : ControlChannel {
 
     override fun abort() {
         closed = true
+    }
+
+    /** Ends the incoming stream after the frames already delivered, as a peer's FIN would. */
+    fun hangUp() {
+        frames.close()
     }
 
     /** Returns once [message] is in the server's input queue, behind everything queued before. */

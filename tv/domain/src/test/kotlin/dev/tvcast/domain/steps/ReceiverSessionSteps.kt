@@ -6,6 +6,7 @@ import dev.tvcast.domain.HelloStatus
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.support.SessionHarness
+import dev.tvcast.domain.support.SessionHarness.Client
 import dev.tvcast.domain.support.SessionHarness.Companion.nameOf
 import io.cucumber.java.en.Given
 import io.cucumber.java.en.Then
@@ -65,9 +66,29 @@ class ReceiverSessionSteps {
         repeat(times) { tv.confirmWrongPin() }
     }
 
-    @When("a client B connects")
-    fun secondClientConnects() {
-        tv.on(SessionEvent.SecondClientConnected)
+    @When("a client {word} connects")
+    fun anotherClientConnects(name: String) {
+        tv.knock(name)
+    }
+
+    @Given("a client {word} connects at time {long} ms")
+    fun anotherClientConnectsAt(name: String, at: Long) {
+        tv.knock(name, at)
+    }
+
+    @When("sender A says BYE at time {long} ms")
+    fun senderASaysByeAt(at: Long) {
+        tv.bye(ByeReason.USER, at)
+    }
+
+    @When("sender A's connection drops at time {long} ms")
+    fun senderAConnectionDropsAt(at: Long) {
+        tv.on(SessionEvent.Disconnected, at)
+    }
+
+    @When("the receiver stops")
+    fun receiverStops() {
+        tv.stop()
     }
 
     @When("the sender disconnects")
@@ -139,9 +160,30 @@ class ReceiverSessionSteps {
         check(tv)
     }
 
-    @Then("client B receives BYE with reason busy")
-    fun clientBGetsBusy() {
-        assertThat(tv.effects).containsExactly(Effect.RejectSecondClient)
+    @Then("client {word} receives BYE with reason busy")
+    fun clientGetsBusy(name: String) {
+        assertThat(tv.clients[name]).isEqualTo(Client.BUSY)
+    }
+
+    @Then("client {word} is still waiting")
+    fun clientIsWaiting(name: String) {
+        assertThat(tv.clients[name]).isEqualTo(Client.WAITING)
+    }
+
+    @Then("client {word} is let in")
+    fun clientIsLetIn(name: String) {
+        assertThat(tv.clients[name]).isEqualTo(Client.LET_IN)
+        assertThat(tv.effects).doesNotContain(Effect.RejectParkedClient, Effect.RejectSecondClient)
+    }
+
+    @Then("client {word} is hung up on without a reply")
+    fun clientIsHungUpOn(name: String) {
+        assertThat(tv.clients[name]).isEqualTo(Client.HUNG_UP)
+    }
+
+    @Then("the session still serves sender A")
+    fun sessionStillServesSenderA() {
+        assertThat((tv.state as SessionState.Connected).senderId).isEqualTo(SessionHarness.KNOWN_SENDER)
     }
 
     @Then("a PING is sent")

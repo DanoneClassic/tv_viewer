@@ -54,6 +54,9 @@ class ServerFixture(
 
     inline fun <reified S : SessionState> awaitState(): S = awaitState { it is S } as S
 
+    /** Waits until a second sender is parked (receiver_session.feature, reconnect grace). */
+    fun awaitParked(): SessionState = awaitState { it.parkedSince != null }
+
     override fun close() = server.close()
 
     companion object {

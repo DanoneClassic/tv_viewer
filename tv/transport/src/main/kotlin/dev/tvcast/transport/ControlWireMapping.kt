@@ -42,7 +42,7 @@ fun Effect.toWireMessage(): ControlMessage? = when (this) {
     is Effect.SendPairResult -> ControlMessage.PairResult(ok, pairingToken, attemptsLeft)
     is Effect.SendStreamStarted -> ControlMessage.StreamStarted(mediaPort)
     is Effect.SendBye -> ControlMessage.Bye(reason.wire())
-    Effect.RejectSecondClient -> ControlMessage.Bye(ByeReason.BUSY.wire())
+    Effect.RejectSecondClient, Effect.RejectParkedClient -> ControlMessage.Bye(ByeReason.BUSY.wire())
     is Effect.SendPing -> ControlMessage.Ping(t)
     is Effect.SendPong -> ControlMessage.Pong(t)
     else -> null

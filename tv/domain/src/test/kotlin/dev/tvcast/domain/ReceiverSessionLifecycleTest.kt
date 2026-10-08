@@ -39,20 +39,21 @@ class ReceiverSessionLifecycleTest {
         assertThat(tv.effects).containsExactlyElementsOf(named(effects))
     }
 
+    /** A second sender first waits for the reconnect grace (ReceiverSessionReconnectGraceTest); a third does not. */
     @ParameterizedTest
     @ValueSource(strings = ["handshaking", "showingPin", "connected", "streaming"])
-    fun `a second sender is turned away as busy in every active state`(state: String) {
-        tv.toState(state)
+    fun `a third sender is turned away as busy at once in every active state`(state: String) {
+        tv.toState(state).knock("B")
         val before = tv.state
 
-        tv.on(SessionEvent.SecondClientConnected)
+        tv.knock("C")
 
         assertThat(tv.state).isEqualTo(before)
         assertThat(tv.effects).containsExactly(Effect.RejectSecondClient)
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["bye", "disconnected", "second", "hello", "proof", "start", "stop", "frame", "tick"])
+    @ValueSource(strings = ["bye", "disconnected", "second", "hello", "proof", "start", "stop", "frame", "tick", "stopped", "admitted"])
     fun `while advertising nothing but a new connection has any effect`(event: String) {
         val stray = mapOf(
             "bye" to SessionEvent.ByeReceived(ByeReason.USER),
@@ -64,6 +65,8 @@ class ReceiverSessionLifecycleTest {
             "stop" to SessionEvent.StreamStopReceived,
             "frame" to SessionEvent.FrameReceived,
             "tick" to SessionEvent.Tick,
+            "stopped" to SessionEvent.ReceiverStopped,
+            "admitted" to SessionEvent.ParkedClientAdmitted,
         ).getValue(event)
 
         tv.on(stray, at = 999_999)

@@ -73,6 +73,17 @@ class SessionHarness(
     var mediaRunningWith: StreamConfig? = null
         private set
 
+    /** What became of each extra sender that knocked while a session was active, by name. */
+    val clients = mutableMapOf<String, Client>()
+
+    enum class Client { WAITING, BUSY, LET_IN, HUNG_UP }
+
+    /** The extra sender whose connection is being reported right now ([knock]). */
+    private var arriving: String? = null
+
+    /** The extra sender the session asked to hold, until it is let in, turned away or dropped. */
+    private var parked: String? = null
+
     /**
      * Feeds [event] and plays the adapters for its effects, in order. An adapter that answers
      * with an event of its own (the media port, say) ends the batch and that event is fed next,
@@ -105,6 +116,14 @@ class SessionHarness(
             is Effect.StartMedia -> return startMedia(effect)
             Effect.StopMedia -> return stopMedia()
             is Effect.StoreTrust -> return storeTrust(effect)
+            Effect.AdmitParkedClient -> return admitParked()
+            else -> Unit
+        }
+        when (effect) {
+            Effect.ParkSecondClient -> park()
+            Effect.RejectSecondClient -> clients[checkNotNull(arriving)] = Client.BUSY
+            Effect.RejectParkedClient -> releaseParked(Client.BUSY)
+            Effect.DropParkedClient -> releaseParked(Client.HUNG_UP)
             else -> Unit
         }
         when (effect) {
@@ -134,6 +153,22 @@ class SessionHarness(
         if (Adapter.TRUST_STORE in failing) return SessionEvent.TrustStoreFailed
         trustStore.put(effect.senderId, effect.pairingToken)
         return null
+    }
+
+    private fun park() {
+        val name = checkNotNull(arriving) { "no sender is connecting" }
+        parked = name
+        clients[name] = Client.WAITING
+    }
+
+    private fun admitParked(): SessionEvent {
+        releaseParked(Client.LET_IN)
+        return SessionEvent.ParkedClientAdmitted
+    }
+
+    private fun releaseParked(outcome: Client) {
+        clients[checkNotNull(parked) { "no sender is waiting" }] = outcome
+        parked = null
     }
 
     private fun showPin(effect: Effect.ShowPin) {
@@ -178,6 +213,14 @@ class SessionHarness(
     fun bye(reason: ByeReason = ByeReason.USER, at: Long = now) = on(SessionEvent.ByeReceived(reason), at)
 
     fun tick(at: Long) = on(SessionEvent.Tick, at)
+
+    /** Another sender, [name], connects while this one's session is active. */
+    fun knock(name: String, at: Long = now): SessionHarness {
+        arriving = name
+        return on(SessionEvent.SecondClientConnected, at).also { arriving = null }
+    }
+
+    fun stop(at: Long = now) = on(SessionEvent.ReceiverStopped, at)
 
     // ---- reach a named state through real protocol steps ----
 

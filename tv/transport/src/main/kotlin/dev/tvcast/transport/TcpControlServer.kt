@@ -64,6 +64,9 @@ class TcpControlServer(
     /** The sender whose session is active; only the input loop (or close(), after joining it) touches it. */
     private var current: ControlChannel? = null
 
+    /** A sender the session parked while [current] was active; same thread rule as [current]. */
+    private var parked: ControlChannel? = null
+
     @Volatile
     private var listener: ServerSocket? = null
 
@@ -111,10 +114,9 @@ class TcpControlServer(
     }
 
     private fun endSession() {
-        val connection = current ?: return
+        current?.abort()
         current = null
-        connection.abort()
-        apply(SessionEvent.Disconnected)
+        apply(SessionEvent.ReceiverStopped)
     }
 
     private suspend fun runLoop() {
@@ -171,23 +173,22 @@ class TcpControlServer(
         }
     }
 
+    /** Whether a sender that connects while another is active waits or is refused is the session's decision. */
     private fun accept(connection: ControlChannel) {
-        if (current != null) return refuse(connection)
+        if (current == null) admit(connection) else apply(SessionEvent.SecondClientConnected, connection)
+    }
+
+    private fun admit(connection: ControlChannel) {
+        startReading(connection)
+        apply(SessionEvent.ClientConnected)
+    }
+
+    private fun startReading(connection: ControlChannel) {
         current = connection
         scope.launch {
             connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
             inputs.send(Input.Ended(connection))
         }
-        apply(SessionEvent.ClientConnected)
-    }
-
-    /**
-     * One session at a time: the session decides what the extra sender is told (BYE busy);
-     * its connection is closed either way and never read from.
-     */
-    private fun refuse(newcomer: ControlChannel) {
-        apply(SessionEvent.SecondClientConnected, newcomer)
-        newcomer.close()
     }
 
     /** The sender went away without us closing it (after our own close, [current] is already cleared). */
@@ -219,13 +220,17 @@ class TcpControlServer(
     }
 
     private fun execute(effect: Effect, newcomer: ControlChannel?): SessionEvent? {
-        val recipient = if (effect == Effect.RejectSecondClient) newcomer else current
+        val recipient = when (effect) {
+            Effect.RejectSecondClient -> newcomer
+            Effect.RejectParkedClient -> parked
+            else -> current
+        }
         effect.toWireMessage()?.let { message -> recipient?.send(message) }
-        return runLocally(effect)
+        return runLocally(effect, newcomer)
     }
 
     /** The effects that are not (only) a frame to the sender; returns the adapter's answer, if any. */
-    private fun runLocally(effect: Effect): SessionEvent? = when (effect) {
+    private fun runLocally(effect: Effect, newcomer: ControlChannel?): SessionEvent? = when (effect) {
         is Effect.StoreTrust -> answer(SessionEvent.TrustStoreFailed) {
             trustStore.put(effect.senderId, effect.pairingToken)
             null
@@ -239,7 +244,32 @@ class TcpControlServer(
             dropCurrent()
             null
         }
+        Effect.ParkSecondClient -> {
+            parked = newcomer
+            null
+        }
+        Effect.RejectSecondClient -> {
+            newcomer?.close()
+            null
+        }
+        Effect.RejectParkedClient -> {
+            parked?.close()
+            parked = null
+            null
+        }
+        Effect.DropParkedClient -> {
+            parked?.abort()
+            parked = null
+            null
+        }
+        Effect.AdmitParkedClient -> parked?.let { admitParked(it) }
         else -> null
+    }
+
+    private fun admitParked(connection: ControlChannel): SessionEvent {
+        parked = null
+        startReading(connection)
+        return SessionEvent.ParkedClientAdmitted
     }
 
     /** A throwing adapter must end the session, never the input loop: its exception becomes [failure]. */
@@ -262,10 +292,10 @@ class TcpControlServer(
         class Ended(val connection: ControlChannel) : Input
     }
 
-    private companion object {
-        const val BACKLOG = 4
+    companion object {
+        private const val BACKLOG = 4
 
         /** A few reads' worth of decoded frames; more only means a peer is flooding. */
-        const val INPUT_CAPACITY = 64
+        private const val INPUT_CAPACITY = 64
     }
 }

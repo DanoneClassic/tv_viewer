@@ -17,10 +17,22 @@ sealed class SessionState(
     /** This state after a frame from the peer arrived at [now]; only live sessions track it. */
     open fun heardFromPeer(now: Long): SessionState = this
 
+    /**
+     * When a second sender connected and was parked to wait for this session to end (the reconnect
+     * grace, [ReceiverSession.RECONNECT_GRACE_MILLIS]), or null when nobody waits. Only an active
+     * session can have one.
+     */
+    open val parkedSince: Long? get() = null
+
+    /** This state with [parkedSince] replaced; an idle receiver has nobody waiting. */
+    open fun withParked(since: Long?): SessionState = this
+
     data object Advertising : SessionState()
 
     /** TCP accepted at [since]; waiting for HELLO. */
-    data class Handshaking(val since: Long) : SessionState()
+    data class Handshaking(val since: Long, override val parkedSince: Long? = null) : SessionState() {
+        override fun withParked(since: Long?): SessionState = copy(parkedSince = since)
+    }
 
     /** Unknown sender [senderId] ([senderName], from its HELLO): [pin] is on screen since [since]. */
     data class ShowingPin(
@@ -30,15 +42,21 @@ sealed class SessionState(
         val nonce: Nonce,
         val attemptsLeft: Int,
         val since: Long,
-    ) : SessionState(teardown = listOf(Effect.HidePin))
+        override val parkedSince: Long? = null,
+    ) : SessionState(teardown = listOf(Effect.HidePin)) {
+        override fun withParked(since: Long?): SessionState = copy(parkedSince = since)
+    }
 
     /** [lastFrameAt]: last frame received (heartbeat); [lastPingSentAt]: our last PING (keepalive). */
     data class Connected(
         val senderId: String,
         val lastFrameAt: Long,
         val lastPingSentAt: Long,
+        override val parkedSince: Long? = null,
     ) : SessionState() {
         override fun heardFromPeer(now: Long): SessionState = copy(lastFrameAt = now)
+
+        override fun withParked(since: Long?): SessionState = copy(parkedSince = since)
     }
 
     data class Streaming(
@@ -46,8 +64,11 @@ sealed class SessionState(
         val config: StreamConfig,
         val lastFrameAt: Long,
         val lastPingSentAt: Long,
+        override val parkedSince: Long? = null,
     ) : SessionState(teardown = listOf(Effect.StopMedia)) {
         override fun heardFromPeer(now: Long): SessionState = copy(lastFrameAt = now)
+
+        override fun withParked(since: Long?): SessionState = copy(parkedSince = since)
     }
 }
 
@@ -114,8 +135,14 @@ sealed class SessionEvent(
     /** Periodic timer; the current time is the `now` passed to [ReceiverSession.transition]. */
     data object Tick : SessionEvent(fromPeer = false)
 
-    /** Another sender connected while a session is already active. */
+    /** Another sender connected while a session is already active; it is not read from. */
     data object SecondClientConnected : SessionEvent(fromPeer = false)
+
+    /** [Effect.AdmitParkedClient] made the parked sender the connected one; its frames are read from now on. */
+    data object ParkedClientAdmitted : SessionEvent(fromPeer = false)
+
+    /** The receiver itself is shutting down (e.g. the app stops serving): end everything, admit no one. */
+    data object ReceiverStopped : SessionEvent(fromPeer = false)
 
     /** The control connection was closed or broke. */
     data object Disconnected : SessionEvent(fromPeer = false)
@@ -145,8 +172,27 @@ sealed interface Effect {
 
     data class SendBye(val reason: ByeReason) : Effect
 
-    /** Send BYE{reason:"busy"} to the extra sender and close only its connection. */
+    /**
+     * Hold the sender that just connected ([SessionEvent.SecondClientConnected]) without reading
+     * from it, until the session lets it in, turns it away or drops it.
+     */
+    data object ParkSecondClient : Effect
+
+    /** Send BYE{reason:"busy"} to the sender that just connected and close only its connection. */
     data object RejectSecondClient : Effect
+
+    /** Send BYE{reason:"busy"} to the parked sender and close only its connection. */
+    data object RejectParkedClient : Effect
+
+    /**
+     * The parked sender becomes the connected one (the previous connection is already closed):
+     * start reading its frames, those it sent while waiting first. Answered by
+     * [SessionEvent.ParkedClientAdmitted].
+     */
+    data object AdmitParkedClient : Effect
+
+    /** Hang up on the parked sender without a word (the receiver is stopping). */
+    data object DropParkedClient : Effect
 
     data object CloseConnection : Effect
 

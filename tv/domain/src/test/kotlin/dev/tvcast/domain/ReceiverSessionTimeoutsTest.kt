@@ -89,9 +89,11 @@ class ReceiverSessionTimeoutsTest {
     @ParameterizedTest(name = "{0}")
     @CsvSource("connected", "streaming")
     fun `a second sender knocking does not keep the first session alive`(state: String) {
-        tv.toState(state, at = 0).on(SessionEvent.SecondClientConnected, at = 2_000).tick(3_001)
+        tv.toState(state, at = 0).knock("B", at = 2_000).tick(3_001)
 
-        assertThat(tv.state).isEqualTo(SessionState.Advertising)
+        // The first sender is dropped as silent; the one that knocked takes its place.
+        assertThat(tv.effects).contains(Effect.CloseConnection)
+        assertThat(tv.state).isEqualTo(SessionState.Handshaking(since = 3_001))
     }
 
     @Test

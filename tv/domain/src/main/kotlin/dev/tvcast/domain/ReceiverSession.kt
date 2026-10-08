@@ -7,8 +7,10 @@ import dev.tvcast.domain.SessionEvent.Disconnected
 import dev.tvcast.domain.SessionEvent.HelloReceived
 import dev.tvcast.domain.SessionEvent.MediaStarted
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
+import dev.tvcast.domain.SessionEvent.ParkedClientAdmitted
 import dev.tvcast.domain.SessionEvent.PingReceived
 import dev.tvcast.domain.SessionEvent.ProtocolErrorReceived
+import dev.tvcast.domain.SessionEvent.ReceiverStopped
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
 import dev.tvcast.domain.SessionEvent.StreamReconfigureReceived
@@ -29,8 +31,10 @@ import dev.tvcast.domain.SessionState.Streaming
  * feeds every control-channel event plus a periodic [SessionEvent.Tick] with a
  * monotonic `now` in ms, and executes the returned [Effect]s through its adapters.
  * Each state has its own small handler; events shared by all live states (BYE, disconnect,
- * second client, the sender's protocol errors, failures of the receiver's own adapters) are
- * handled once in [anyActive]. The adapters only translate; every decision is made here.
+ * the sender's protocol errors, failures of the receiver's own adapters) are handled once in
+ * [anyActive]. A second sender, which waits out the reconnect grace beside whatever the active
+ * session does, is handled around the states, in [transition]. The adapters only translate;
+ * every decision is made here.
  */
 class ReceiverSession(
     private val identity: ReceiverIdentity,
@@ -40,8 +44,48 @@ class ReceiverSession(
     private val tokens: TokenGenerator,
     private val verifier: PairingVerifier,
 ) {
-    fun transition(state: SessionState, event: SessionEvent, now: Long): Transition =
+    fun transition(state: SessionState, event: SessionEvent, now: Long): Transition = when (event) {
+        SecondClientConnected -> secondClient(state, now)
+        ParkedClientAdmitted -> Transition(state.withParked(null))
+        ReceiverStopped -> Transition(Advertising, state.teardown + dropParked(state))
+        else -> parkedAfter(state.parkedSince, event, active(state, event, now), now)
+    }
+
+    private fun active(state: SessionState, event: SessionEvent, now: Long): Transition =
         dispatch(if (event.fromPeer) state.heardFromPeer(now) else state, event, now)
+
+    /**
+     * One session at a time, but a sender that connects while another is active is parked rather
+     * than refused: see [RECONNECT_GRACE_MILLIS]. Only one waits; any further sender is refused.
+     */
+    private fun secondClient(state: SessionState, now: Long): Transition = when {
+        state == Advertising -> Transition(state)
+        state.parkedSince == null -> Transition(state.withParked(now), listOf(Effect.ParkSecondClient))
+        else -> Transition(state, listOf(Effect.RejectSecondClient))
+    }
+
+    private fun dropParked(state: SessionState): List<Effect> =
+        if (state.parkedSince == null) emptyList() else listOf(Effect.DropParkedClient)
+
+    /**
+     * What becomes of a sender parked since [parkedSince] once the active session has handled
+     * [event] ([result]): it is let in as a fresh connection when that session ended (so its
+     * handshake deadline starts now), turned away as busy by the first tick after the grace, and
+     * otherwise keeps waiting, whatever state the active session moved to.
+     *
+     * Letting it in only finishes when the adapter answers [ParkedClientAdmitted], so until then the
+     * new [Handshaking] keeps [parkedSince]: should the old session's teardown fail and cut the
+     * batch short, the failure ends that session again (closing the old connection, which is still
+     * the current one) and the parked sender is let in once more.
+     */
+    private fun parkedAfter(parkedSince: Long?, event: SessionEvent, result: Transition, now: Long): Transition = when {
+        parkedSince == null -> result
+        result.state == Advertising ->
+            Transition(Handshaking(since = now, parkedSince = parkedSince), result.effects + Effect.AdmitParkedClient)
+        event == Tick && isOverdue(parkedSince, RECONNECT_GRACE_MILLIS, now) ->
+            Transition(result.state.withParked(null), result.effects + Effect.RejectParkedClient)
+        else -> Transition(result.state.withParked(parkedSince), result.effects)
+    }
 
     private fun dispatch(state: SessionState, event: SessionEvent, now: Long): Transition = when (state) {
         Advertising -> advertising(event, now)
@@ -185,7 +229,6 @@ class ReceiverSession(
     private fun anyActive(state: SessionState, event: SessionEvent): Transition = when (event) {
         is ByeReceived -> Transition(Advertising, state.teardown + Effect.CloseConnection)
         Disconnected -> Transition(Advertising, state.teardown)
-        SecondClientConnected -> Transition(state, listOf(Effect.RejectSecondClient))
         is PingReceived -> Transition(state, listOf(Effect.SendPong(t = event.t)))
         ProtocolErrorReceived -> protocolError(state)
         // The protocol has no "internal error" reason; protocol_error is the closest one.
@@ -199,20 +242,30 @@ class ReceiverSession(
         state.teardown + Effect.SendBye(ByeReason.PROTOCOL_ERROR) + Effect.CloseConnection,
     )
 
-    private companion object {
+    companion object {
+        /**
+         * docs/protocol.md §2.3: how long a sender that connects while another is active waits for
+         * that one to leave before it hears BYE busy. A Mac that hangs up and reconnects sends its
+         * BYE (or FIN) first, yet the receiver can see the new connection before it has read that
+         * goodbye; event ordering alone must not tell a returning sender that the TV is busy. Far
+         * longer than reading a goodbye already on its way takes, even on a busy TV, and well under
+         * the sender's 5 s wait for HELLO_ACK.
+         */
+        const val RECONNECT_GRACE_MILLIS = 500L
+
         /** docs/protocol.md §2.4: 3 attempts per nonce. */
-        const val PAIRING_ATTEMPTS = 3
+        private const val PAIRING_ATTEMPTS = 3
 
         /** docs/protocol.md §2.3 "Handshake timeout". */
-        const val HANDSHAKE_TIMEOUT_MS = 5_000L
+        private const val HANDSHAKE_TIMEOUT_MS = 5_000L
 
         /** docs/protocol.md §2.3 "Keepalive": no frame of any type for 3 s. */
-        const val HEARTBEAT_TIMEOUT_MS = 3_000L
+        private const val HEARTBEAT_TIMEOUT_MS = 3_000L
 
         /** docs/protocol.md §2.3 "Keepalive": each side sends PING every 1 s. */
-        const val PING_INTERVAL_MS = 1_000L
+        private const val PING_INTERVAL_MS = 1_000L
 
         /** docs/protocol.md §2.3: the PIN wait lasts up to 120 s. */
-        const val PIN_WAIT_TIMEOUT_MS = 120_000L
+        private const val PIN_WAIT_TIMEOUT_MS = 120_000L
     }
 }
