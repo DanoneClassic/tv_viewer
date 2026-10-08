@@ -102,6 +102,12 @@ Feature: Receiver session state machine
       | connected | 0           | 501  | receives BYE with reason busy   |
       | streaming | 1000        | 1500 | is still waiting                |
       | streaming | 1000        | 1501 | receives BYE with reason busy   |
+      | showingPin | 0           | 499  | is still waiting |
+      | showingPin | 0           | 500  | is still waiting |
+      | showingPin | 0           | 501  | receives BYE with reason busy |
+      | handshaking | 0           | 499  | is still waiting |
+      | handshaking | 0           | 500  | is still waiting |
+      | handshaking | 0           | 501  | receives BYE with reason busy |
 
   @protocol-2.3
   Scenario Outline: a sender that reconnects while its previous session is ending is let in once it has ended
