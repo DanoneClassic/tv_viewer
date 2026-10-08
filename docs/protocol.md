@@ -73,7 +73,7 @@ either: STREAM_STOP / BYE
 ```
 - `protocolVersion` mismatch → `HELLO_ACK{status:"version_mismatch"}`, then `BYE`.
 - The receiver accepts **one** active session. A second sender gets `BYE{reason:"busy"}`, but not at once: it is **parked** for a **reconnect grace of 500 ms**, counted from the moment its TCP connection is accepted (exactly 500 ms is still in time).
-  - While it is parked the receiver does not read from it; frames it sends are ignored and nothing reaches the session until it is admitted.
+  - While it is parked the receiver does not read from it, so nothing reaches the session. Frames it sends stay unread in the socket: if it is admitted they are processed as the first frames of a fresh connection (so a `HELLO` sent at once is answered, no resend is needed), and if it is rejected or closed they are discarded.
   - If the active sender leaves within the grace (`BYE` or a dropped connection), the parked sender is admitted and proceeds as a fresh connection (handshaking: `HELLO` → `HELLO_ACK`).
   - If the grace expires first, the parked sender gets `BYE{reason:"busy"}` and is closed.
   - Only one sender can be parked. A **third** concurrent connection gets `BYE{reason:"busy"}` at once.
