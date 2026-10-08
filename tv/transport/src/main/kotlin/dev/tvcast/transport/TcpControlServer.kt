@@ -44,11 +44,6 @@ class TcpControlServer(
     private val clock: MonotonicClock = SystemMonotonicClock(),
     private val ticker: SessionTicker = SessionTicker(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    /**
-     * How long a sender that connects while another one is active waits before it is refused as
-     * busy (see [accept]). Measured on [clock] and checked on ticks.
-     */
-    private val newcomerGraceMs: Long = DEFAULT_NEWCOMER_GRACE_MS,
 ) {
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Advertising)
 
@@ -69,8 +64,8 @@ class TcpControlServer(
     /** The sender whose session is active; only the input loop (or close(), after joining it) touches it. */
     private var current: ControlChannel? = null
 
-    /** A sender that connected while [current] was active, and when; same thread rule as [current]. */
-    private var waiting: Newcomer? = null
+    /** A sender the session parked while [current] was active; same thread rule as [current]. */
+    private var parked: ControlChannel? = null
 
     @Volatile
     private var listener: ServerSocket? = null
@@ -119,39 +114,18 @@ class TcpControlServer(
     }
 
     private fun endSession() {
-        waiting?.connection?.abort()
-        waiting = null
-        val connection = current ?: return
+        current?.abort()
         current = null
-        connection.abort()
-        apply(SessionEvent.Disconnected)
+        apply(SessionEvent.ReceiverStopped)
     }
 
-    /** After every input, a waiting sender takes the place the previous one has just left. */
     private suspend fun runLoop() {
         while (true) {
             select {
-                ticks.onReceive { tick() }
+                ticks.onReceive { apply(SessionEvent.Tick) }
                 inputs.onReceive { handle(it) }
             }
-            admitWaiting()
         }
-    }
-
-    private fun tick() {
-        apply(SessionEvent.Tick)
-        val newcomer = waiting ?: return
-        // A tick that timed the active sender out has freed the place: admitWaiting() takes over.
-        if (current == null || clock.nowMs() - newcomer.since < newcomerGraceMs) return
-        waiting = null
-        refuse(newcomer.connection)
-    }
-
-    private fun admitWaiting() {
-        if (current != null) return
-        val newcomer = waiting ?: return
-        waiting = null
-        admit(newcomer.connection)
     }
 
     private fun acceptLoop(listener: ServerSocket) {
@@ -199,37 +173,22 @@ class TcpControlServer(
         }
     }
 
-    /**
-     * One session at a time, but a sender that connects while another is active is not refused
-     * at once: a Mac that stops and reconnects sends its BYE (or FIN) first, yet the new
-     * connection is accepted on another thread and can reach this loop before that goodbye has
-     * been read. So the newcomer waits [newcomerGraceMs] for the active sender to leave; only
-     * one waits, any further sender is refused straight away.
-     */
+    /** Whether a sender that connects while another is active waits or is refused is the session's decision. */
     private fun accept(connection: ControlChannel) {
-        when {
-            current == null -> admit(connection)
-            waiting == null -> waiting = Newcomer(connection, clock.nowMs())
-            else -> refuse(connection)
-        }
+        if (current == null) admit(connection) else apply(SessionEvent.SecondClientConnected, connection)
     }
 
     private fun admit(connection: ControlChannel) {
+        startReading(connection)
+        apply(SessionEvent.ClientConnected)
+    }
+
+    private fun startReading(connection: ControlChannel) {
         current = connection
         scope.launch {
             connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
             inputs.send(Input.Ended(connection))
         }
-        apply(SessionEvent.ClientConnected)
-    }
-
-    /**
-     * One session at a time: the session decides what the extra sender is told (BYE busy);
-     * its connection is closed either way and never read from.
-     */
-    private fun refuse(newcomer: ControlChannel) {
-        apply(SessionEvent.SecondClientConnected, newcomer)
-        newcomer.close()
     }
 
     /** The sender went away without us closing it (after our own close, [current] is already cleared). */
@@ -261,13 +220,17 @@ class TcpControlServer(
     }
 
     private fun execute(effect: Effect, newcomer: ControlChannel?): SessionEvent? {
-        val recipient = if (effect == Effect.RejectSecondClient) newcomer else current
+        val recipient = when (effect) {
+            Effect.RejectSecondClient -> newcomer
+            Effect.RejectParkedClient -> parked
+            else -> current
+        }
         effect.toWireMessage()?.let { message -> recipient?.send(message) }
-        return runLocally(effect)
+        return runLocally(effect, newcomer)
     }
 
     /** The effects that are not (only) a frame to the sender; returns the adapter's answer, if any. */
-    private fun runLocally(effect: Effect): SessionEvent? = when (effect) {
+    private fun runLocally(effect: Effect, newcomer: ControlChannel?): SessionEvent? = when (effect) {
         is Effect.StoreTrust -> answer(SessionEvent.TrustStoreFailed) {
             trustStore.put(effect.senderId, effect.pairingToken)
             null
@@ -281,7 +244,32 @@ class TcpControlServer(
             dropCurrent()
             null
         }
+        Effect.ParkSecondClient -> {
+            parked = newcomer
+            null
+        }
+        Effect.RejectSecondClient -> {
+            newcomer?.close()
+            null
+        }
+        Effect.RejectParkedClient -> {
+            parked?.close()
+            parked = null
+            null
+        }
+        Effect.DropParkedClient -> {
+            parked?.abort()
+            parked = null
+            null
+        }
+        Effect.AdmitParkedClient -> parked?.let { admitParked(it) }
         else -> null
+    }
+
+    private fun admitParked(connection: ControlChannel): SessionEvent {
+        parked = null
+        startReading(connection)
+        return SessionEvent.ParkedClientAdmitted
     }
 
     /** A throwing adapter must end the session, never the input loop: its exception becomes [failure]. */
@@ -304,15 +292,7 @@ class TcpControlServer(
         class Ended(val connection: ControlChannel) : Input
     }
 
-    private class Newcomer(val connection: ControlChannel, val since: Long)
-
     companion object {
-        /**
-         * Far longer than reading a goodbye already in the socket takes, even on a busy TV, and
-         * short enough that a sender that really is second hears BYE busy without a noticeable wait.
-         */
-        const val DEFAULT_NEWCOMER_GRACE_MS = 500L
-
         private const val BACKLOG = 4
 
         /** A few reads' worth of decoded frames; more only means a peer is flooding. */
