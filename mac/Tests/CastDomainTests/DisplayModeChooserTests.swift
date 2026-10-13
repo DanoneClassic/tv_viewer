@@ -7,7 +7,7 @@ import TestSupport
 func displayMode(_ text: String, id: Int32 = 0) throws -> DisplayModeOption {
     let parts = text.split(whereSeparator: { "x@/".contains($0) }).map(String.init)
     guard parts.count == 4, let width = Int(parts[0]), let height = Int(parts[1]),
-          let scale = Int(parts[2].dropLast()), let hz = Double(parts[3]) else { throw HarnessError.unknownState(text) }
+          let scale = Int(parts[2]), let hz = Double(parts[3]) else { throw HarnessError.unknownState(text) }
     return DisplayModeOption(
         id: id, size: Resolution(width: width, height: height),
         pixelSize: Resolution(width: width * scale, height: height * scale), refreshHz: hz)
