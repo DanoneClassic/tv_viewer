@@ -53,10 +53,15 @@ struct AudioMirroringStreamNoticeTests {
     }
 
     @Test func aStreamWithoutAudioNeverAnnouncesAnything() async {
-        let pipeline = FakeMirroringStream()
-
-        var iterator = pipeline.notices.makeAsyncIterator()
+        var iterator = SilentStream().notices.makeAsyncIterator()
 
         #expect(await iterator.next() == nil)
     }
+}
+
+/// A stream that keeps the default `notices`, as `MirroringPipeline` does.
+private struct SilentStream: MirroringStream {
+    func run() async throws {}
+    func forceKeyframe() async {}
+    func setBitrate(_ bitrate: Int) async throws {}
 }
