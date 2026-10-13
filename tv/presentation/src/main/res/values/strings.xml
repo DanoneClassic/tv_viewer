@@ -6,7 +6,10 @@
     <string name="streaming_hint">Mirroring your Mac</string>
     <string name="error_pairing_failed_title">Couldn\'t pair</string>
     <string name="error_pairing_failed_hint">Too many wrong codes</string>
-    <string name="error_retry_in">Try again in %1$d s</string>
+    <plurals name="error_retry_in">
+        <item quantity="one">Try again in %1$d second</item>
+        <item quantity="other">Try again in %1$d seconds</item>
+    </plurals>
     <string name="error_version_title">Versions don\'t match</string>
     <string name="error_version_hint">Update TV Cast on your Mac and on this TV</string>
     <string name="error_busy_title">Already in use</string>

@@ -1,3 +1,3 @@
 <resources>
-    <string name="app_name">TV Cast</string>
+    <string name="app_name" translatable="false">TV Cast</string>
 </resources>

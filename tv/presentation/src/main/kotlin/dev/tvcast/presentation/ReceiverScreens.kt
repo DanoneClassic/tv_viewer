@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,7 +128,7 @@ fun ErrorScreen(error: ReceiverUiState.Error) {
         Text(stringResource(hint), color = Muted, fontSize = 26.sp, modifier = Modifier.padding(top = 16.dp))
         if (error.retryInSeconds != null) {
             Text(
-                stringResource(R.string.error_retry_in, error.retryInSeconds),
+                LocalContext.current.resources.getQuantityString(R.plurals.error_retry_in, error.retryInSeconds, error.retryInSeconds),
                 color = Color.White,
                 fontSize = 32.sp,
                 modifier = Modifier.padding(top = 40.dp),
