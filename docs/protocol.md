@@ -88,6 +88,7 @@ either: STREAM_STOP / BYE
 - `nonce` is 16 random bytes, base64 (standard, padded).
 - `proof = base64( HMAC-SHA256( key = UTF8(PIN), message = nonceBytes ‖ UTF8(senderDeviceId) ) )`.
 - The receiver verifies the proof with a constant-time comparison and allows **3 attempts** per nonce.
+- **Back-off** (ADR-006). A pairing window fails when its 3 attempts run out; a PIN timeout or a sender disconnect is not a failure. The receiver keeps one receiver-wide counter `n` of consecutive failed windows (`senderId` is chosen by the sender, so it is not used). After the n-th failure it opens no new pairing window for `min(30 s · 2^(n−1), 15 min)` counted from that failure (30 s, 1 min, 2 min, 4 min, 8 min, then 15 min). While locked, an untrusted `HELLO` gets `BYE{reason:"pairing_failed"}` and the connection is closed: no `HELLO_ACK`, no PIN shown. A `HELLO` with a valid pairing token is never affected. `n` resets to 0 on a successful pairing and when the last failure is more than 1 h old. The counter lives in memory only; a receiver restart clears it.
 - On success the receiver issues `pairingToken` = 32 random bytes, base64. The receiver stores `(senderDeviceId → token)` and the sender stores `(receiverId → token)` in the Keychain. A later `HELLO` with a known token gets `status:"ok"` right away, like reconnecting an already paired iPad.
 
 ## 3. Media channel (UDP, sender → receiver only)
