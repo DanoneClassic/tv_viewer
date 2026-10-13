@@ -2,6 +2,7 @@ package dev.tvcast.tv
 
 import android.content.Context
 import android.net.nsd.NsdManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.view.Surface
 import dev.tvcast.domain.DisplayMode
@@ -13,6 +14,7 @@ import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
+import dev.tvcast.domain.StreamingHoldDriver
 import dev.tvcast.domain.TokenGenerator
 import dev.tvcast.platform.AndroidNsdRegistrar
 import dev.tvcast.platform.AudioTrackSink
@@ -20,14 +22,19 @@ import dev.tvcast.platform.MediaCodecVideoSink
 import dev.tvcast.platform.NsdAdvertiser
 import dev.tvcast.platform.PrefsTrustStore
 import dev.tvcast.platform.SharedPreferencesKeyValueStore
+import dev.tvcast.platform.WifiStreamingLock
 import dev.tvcast.protocol.PROTOCOL_VERSION
 import dev.tvcast.transport.JcaHmacSha256
 import dev.tvcast.transport.SecureRandomSource
 import dev.tvcast.transport.ServingControl
 import dev.tvcast.transport.TcpControlServer
 import dev.tvcast.transport.UdpMediaReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
@@ -81,6 +88,14 @@ class ReceiverRuntime(context: Context) : ServingControl {
         identity,
         model = Build.MODEL,
     )
+
+    /** The Wi-Fi radio stays out of power save while a stream runs (T8.5); every session end gives it back. */
+    private val wifiHold = StreamingHoldDriver(WifiStreamingLock(context.getSystemService(WifiManager::class.java)))
+
+    init {
+        // Lives as long as the process, like the server it follows.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch { server.state.collect(wifiHold::onState) }
+    }
 
     val sessionState: StateFlow<SessionState> get() = server.state
 
