@@ -2,6 +2,12 @@ package dev.tvcast.domain
 
 /** What the TV app reports to [ReceiverLifecycle]. */
 sealed interface LifecycleEvent {
+    /** The receiver's foreground service runs (started at boot, after an update, or by the app; ADR-007). */
+    data object ServiceStarted : LifecycleEvent
+
+    /** The receiver's service ends (the system or the person stopped it). */
+    data object ServiceStopped : LifecycleEvent
+
     /** The app is visible again (Android `onStart`). */
     data object CameToForeground : LifecycleEvent
 
@@ -22,21 +28,31 @@ enum class LifecycleEffect {
 
     /** Publish the service again, so it is announced on the current network. */
     READVERTISE,
+
+    /** Tell the receiver its app is shown ([ReceiverPresence.SHOWN]): a waiting sender is answered. */
+    REPORT_SHOWN,
+
+    /** Tell the receiver its app is hidden ([ReceiverPresence.NOT_SHOWN]): an active session ends with BYE user. */
+    REPORT_HIDDEN,
 }
 
 /** The next [lifecycle] and what gets there. */
 data class LifecycleStep(val lifecycle: ReceiverLifecycle, val effects: List<LifecycleEffect> = emptyList())
 
 /**
- * docs/architecture.md "Resilience (T7.3)" (specs/features/session/receiver_lifecycle.feature):
- * the receiver serves only while the app is in the foreground, and publishes its service again
- * when its network changes. A pure value: the app keeps the latest one and runs the effects.
+ * docs/architecture.md "Resilience (T7.3)" as changed by ADR-007
+ * (specs/features/session/receiver_lifecycle.feature): the receiver serves while its service runs,
+ * is told when the app is shown or hidden, and publishes its service again when its network
+ * changes. A pure value: the app keeps the latest one and runs the effects.
  *
- * Whether a session is streaming does not matter here: stopping hands that to [ReceiverSession]
- * (its `ReceiverStopped`), which says BYE user and undoes whatever the session had started.
+ * Whether a session is streaming does not matter here: hiding and stopping hand that to
+ * [ReceiverSession] (`ReceiverHidden`, `ReceiverStopped`), which says BYE user and undoes whatever
+ * the session had started.
  */
 data class ReceiverLifecycle(
     val serving: Boolean = false,
+    /** Whether the app is shown, as last reported. */
+    val shown: Boolean = false,
     /** The latest network report; null until the first one. */
     val network: Set<String>? = null,
     /**
@@ -46,20 +62,32 @@ data class ReceiverLifecycle(
     val advertisedOn: Set<String>? = null,
 ) {
     fun on(event: LifecycleEvent): LifecycleStep = when (event) {
+        LifecycleEvent.ServiceStarted -> started()
+        LifecycleEvent.ServiceStopped -> stopped()
         LifecycleEvent.CameToForeground -> cameToForeground()
         LifecycleEvent.LeftForeground -> leftForeground()
         is LifecycleEvent.NetworkChanged -> networkChanged(event.addresses)
     }
 
-    private fun cameToForeground(): LifecycleStep =
+    private fun started(): LifecycleStep =
         if (serving) {
             LifecycleStep(this)
         } else {
             LifecycleStep(copy(serving = true, advertisedOn = network), listOf(LifecycleEffect.START_SERVING))
         }
 
-    private fun leftForeground(): LifecycleStep =
+    private fun stopped(): LifecycleStep =
         if (serving) LifecycleStep(copy(serving = false), listOf(LifecycleEffect.STOP_SERVING)) else LifecycleStep(this)
+
+    /** The app may be opened before its service has reported in: it serves then, so the app is never shown idle and deaf. */
+    private fun cameToForeground(): LifecycleStep {
+        if (shown) return LifecycleStep(this)
+        val serve = started()
+        return LifecycleStep(serve.lifecycle.copy(shown = true), serve.effects + LifecycleEffect.REPORT_SHOWN)
+    }
+
+    private fun leftForeground(): LifecycleStep =
+        if (shown) LifecycleStep(copy(shown = false), listOf(LifecycleEffect.REPORT_HIDDEN)) else LifecycleStep(this)
 
     /**
      * Only a usable network that differs from the one the service was published on is worth a new

@@ -4,6 +4,7 @@ import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.ByeReason
 import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.Effect
+import dev.tvcast.domain.HelloIntent
 import dev.tvcast.domain.HelloStatus
 import dev.tvcast.domain.Nonce
 import dev.tvcast.domain.ReceiverIdentity
@@ -142,6 +143,22 @@ class ControlWireMappingTest {
                 "HELLO without token",
                 ControlMessage.Hello(2, "mac-2", "iMac", null),
                 SessionEvent.HelloReceived(2, "mac-2", "iMac", null),
+            ),
+            // ADR-007, docs/protocol.md §2.2: a missing intent (above) is "user", like an unknown one.
+            case(
+                "HELLO intent user",
+                ControlMessage.Hello(1, "mac-1", "MacBook", "tok", intent = "user"),
+                SessionEvent.HelloReceived(1, "mac-1", "MacBook", "tok", HelloIntent.USER),
+            ),
+            case(
+                "HELLO intent reconnect",
+                ControlMessage.Hello(1, "mac-1", "MacBook", "tok", intent = "reconnect"),
+                SessionEvent.HelloReceived(1, "mac-1", "MacBook", "tok", HelloIntent.RECONNECT),
+            ),
+            case(
+                "HELLO with an intent this receiver does not know counts as user",
+                ControlMessage.Hello(1, "mac-1", "MacBook", "tok", intent = "wake"),
+                SessionEvent.HelloReceived(1, "mac-1", "MacBook", "tok", HelloIntent.USER),
             ),
             case("PAIR_CONFIRM", ControlMessage.PairConfirm("cHJvb2Y="), SessionEvent.PairConfirmReceived("cHJvb2Y=")),
             case(

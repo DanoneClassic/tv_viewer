@@ -1,5 +1,7 @@
 package dev.tvcast.protocol
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /**
@@ -11,17 +13,20 @@ import kotlinx.serialization.Serializable
  * to/from [ControlMessage] in ControlFrameCodec/ControlFrameDecoder.
  */
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal class HelloDto(
     val protocolVersion: Int,
     val deviceId: String,
     val deviceName: String,
     val pairingToken: String? = null,
+    // ADR-007: optional, so it is left out rather than sent as null when there is none (older senders send none).
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val intent: String? = null,
 ) {
-    fun toMessage() = ControlMessage.Hello(protocolVersion, deviceId, deviceName, pairingToken)
+    fun toMessage() = ControlMessage.Hello(protocolVersion, deviceId, deviceName, pairingToken, intent)
 
     companion object {
-        fun from(m: ControlMessage.Hello) = HelloDto(m.protocolVersion, m.deviceId, m.deviceName, m.pairingToken)
+        fun from(m: ControlMessage.Hello) = HelloDto(m.protocolVersion, m.deviceId, m.deviceName, m.pairingToken, m.intent)
     }
 }
 

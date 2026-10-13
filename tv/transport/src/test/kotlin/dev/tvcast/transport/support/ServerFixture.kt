@@ -5,10 +5,12 @@ import dev.tvcast.domain.NonceGenerator
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
 import dev.tvcast.domain.ReceiverIdentity
+import dev.tvcast.domain.ReceiverPresence
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.TokenGenerator
 import dev.tvcast.protocol.PROTOCOL_VERSION
+import dev.tvcast.transport.ForegroundLauncher
 import dev.tvcast.transport.JcaHmacSha256
 import dev.tvcast.transport.MediaPipeline
 import dev.tvcast.transport.SecureRandomSource
@@ -28,6 +30,10 @@ class ServerFixture(
     /** What the server really drives; [media] unless a test brings the real UDP receiver. */
     pipeline: MediaPipeline = media,
     ticker: SessionTicker = SessionTicker(interval = 10.milliseconds),
+    /** Whether the TV app is shown when the server is built (ADR-007). */
+    presence: ReceiverPresence = ReceiverPresence.SHOWN,
+    /** How the server brings the app forward for a sender the user chose. */
+    foreground: ForegroundLauncher = ForegroundLauncher { false },
 ) : AutoCloseable {
     private val random = SecureRandomSource()
 
@@ -44,6 +50,8 @@ class ServerFixture(
         media = pipeline,
         clock = clock,
         ticker = ticker,
+        presence = presence,
+        foreground = foreground,
     )
 
     /** Where senders connect; a [restart] moves it to a fresh ephemeral port. */

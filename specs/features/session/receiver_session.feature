@@ -41,8 +41,9 @@ Feature: Receiver session state machine
     And the effect is <effect>
 
     Examples: framing errors close the session from the handshake through streaming
-      | state       | effect                                                |
-      | handshaking | BYE with reason protocol_error is sent                |
+      | state              | effect                                                |
+      | handshaking        | BYE with reason protocol_error is sent                |
+      | awaitingForeground | BYE with reason protocol_error is sent                |
       | showingPin  | BYE with reason protocol_error is sent, PIN is hidden |
       | connected   | BYE with reason protocol_error is sent                |
       | streaming   | BYE with reason protocol_error is sent, media stopped |
@@ -385,10 +386,11 @@ Feature: Receiver session state machine
     And no error is shown
 
     Examples: whatever the dead session was doing, it is undone and its connection closed
-      | state      | undone                                        |
-      | connected  | its connection is closed                      |
-      | streaming  | its media is stopped and its connection closed |
-      | showingPin | its PIN is hidden and its connection closed    |
+      | state              | undone                                         |
+      | connected          | its connection is closed                       |
+      | streaming          | its media is stopped and its connection closed |
+      | showingPin         | its PIN is hidden and its connection closed    |
+      | awaitingForeground | its connection is closed                       |
 
   @protocol-2.3
   Scenario Outline: the same sender back is served like any new connection
@@ -437,7 +439,19 @@ Feature: Receiver session state machine
     Then the session moves to state advertising
     And client B is hung up on without a reply
 
-  Rule: the receiver stopping (the TV app leaves the foreground, docs/architecture.md "Resilience (T7.3)")
+  # ADR-007: leaving the app ends the active session with BYE user (receiver_presence.feature), and like
+  # any end of a session it lets a waiting sender in; that sender's HELLO then meets the app hidden.
+  @adr-007 @protocol-2.3
+  Scenario: a waiting sender is let in when the person leaves the TV app
+    Given the receiver session is in state streaming with sender A already connected
+    And a client B connects at time 0 ms
+    When the person leaves the TV app
+    Then the effect is BYE with reason user is sent, media stopped, a waiting sender let in
+    And client B is let in
+    And the session moves to state handshaking
+    And no error is shown
+
+  Rule: the receiver stopping (its service ends, ADR-007; leaving the app is receiver_presence.feature)
     says goodbye to the active sender with BYE user, so it stops at once instead of waiting out the heartbeat
 
   @resilience
@@ -448,8 +462,9 @@ Feature: Receiver session state machine
     And the effect is <effect>
 
     Examples: stopping from the handshake through streaming
-      | state       | effect                                      |
-      | handshaking | BYE with reason user is sent                |
+      | state              | effect                                      |
+      | handshaking        | BYE with reason user is sent                |
+      | awaitingForeground | BYE with reason user is sent                |
       | showingPin  | BYE with reason user is sent, PIN is hidden |
       | connected   | BYE with reason user is sent                |
       | streaming   | BYE with reason user is sent, media stopped |
@@ -465,11 +480,12 @@ Feature: Receiver session state machine
     Then the session moves to state advertising
 
     Examples: BYE from every non-idle state, including while the PIN is shown
-      | state       | event                            |
-      | connected   | BYE with reason user is received |
-      | streaming   | BYE with reason user is received |
-      | handshaking | BYE with reason user is received |
-      | showingPin  | BYE with reason user is received |
+      | state              | event                            |
+      | connected          | BYE with reason user is received |
+      | streaming          | BYE with reason user is received |
+      | handshaking        | BYE with reason user is received |
+      | showingPin         | BYE with reason user is received |
+      | awaitingForeground | BYE with reason user is received |
 
   Rule: the control connection dropping (not a BYE) also returns any active state to advertising, without sending BYE
 
@@ -479,11 +495,12 @@ Feature: Receiver session state machine
     When the sender disconnects
     Then the session moves to state advertising
 
-    Examples: disconnect while connected, streaming, or showing the PIN
-      | state       |
-      | connected   |
-      | streaming   |
-      | showingPin  |
+    Examples: disconnect while connected, streaming, showing the PIN, or waiting for the app to come forward
+      | state              |
+      | connected          |
+      | streaming          |
+      | showingPin         |
+      | awaitingForeground |
 
   Rule: STREAM_STOP ends streaming and releases the media pipeline, without ending the session
 
@@ -504,8 +521,9 @@ Feature: Receiver session state machine
     And the effect is <effect>
 
     Examples: unknown types are not forward-compatible before HELLO/PAIR_CONFIRM finish
-      | state       | effect                                                |
-      | handshaking | BYE with reason protocol_error is sent                |
+      | state              | effect                                                |
+      | handshaking        | BYE with reason protocol_error is sent                |
+      | awaitingForeground | BYE with reason protocol_error is sent                |
       | showingPin  | BYE with reason protocol_error is sent, PIN is hidden |
 
   @protocol-2.2

@@ -1,6 +1,7 @@
 package dev.tvcast.presentation
 
 import dev.tvcast.domain.Nonce
+import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
@@ -29,6 +30,15 @@ class ReceiverViewModelTest {
         val vm = viewModel()
 
         session.value = SessionState.Handshaking(since = 0)
+
+        assertThat(vm.ui.value).isEqualTo(ReceiverUiState.Idle("Living Room TV"))
+    }
+
+    @Test
+    fun `a sender waiting for the app to come to the foreground still shows idle`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = viewModel()
+
+        session.value = SessionState.AwaitingForeground(SessionEvent.HelloReceived(1, "mac-1", "Mac", "tok"), since = 0)
 
         assertThat(vm.ui.value).isEqualTo(ReceiverUiState.Idle("Living Room TV"))
     }

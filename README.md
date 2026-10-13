@@ -87,14 +87,24 @@ allow "install unknown apps" for that file manager when asked. **TV Cast** then 
 
 ## First pairing
 
-1. Open **TV Cast** on the TV and leave it on the screen. It waits for a sender.
+1. Open **TV Cast** on the TV once. The first time, its screen asks for **Display over other apps**:
+   choose **Open Settings** and switch it on for TV Cast (on some TVs it is under Settings, Apps,
+   Special app access). This one-time permission lets the Mac open TV Cast on the TV by itself.
 2. Click the TV Cast icon in the Mac menu bar. The TV appears in the list; click it.
 3. The TV shows a 4-digit PIN. Type it into the Mac and press **Pair**.
 4. Choose **Start mirroring**. The picture and sound move to the TV.
 
 You enter the PIN once. The Mac stores a pairing token in the Keychain and later connects without a
 PIN. Three wrong PINs in a row close the window; repeated failures make the TV refuse new pairing
-for a growing time (30 seconds up to 15 minutes), and restarting the TV app clears that.
+for a growing time (30 seconds up to 15 minutes), and force-stopping the TV app clears that.
+
+## Later connects
+
+TV Cast keeps a small service running on the TV (also after a reboot or an update), so it does not
+have to be open: pick the TV on the Mac and TV Cast comes to the screen with the picture. Pressing
+Home on the TV ends mirroring, and the Mac does not reconnect on its own. Without the **Display over
+other apps** permission the Mac shows "Open TV Cast on the TV" instead; open the app and pick the TV
+again. The TV has to be on: TV Cast cannot wake a TV from standby.
 
 ## Troubleshooting
 
@@ -116,7 +126,15 @@ it again (this happens with ad-hoc builds whose signature changed).
 **Always Allow**, or build with a stable `SIGN_IDENTITY` as described above.
 
 **Pairing says the PIN is wrong or the TV refuses.** Type the PIN currently shown on the TV. After
-repeated failures the TV locks pairing for a while; wait it out or restart the TV app.
+repeated failures the TV locks pairing for a while; wait it out or force-stop the TV app.
+
+**The TV stopped appearing on the Mac until TV Cast is opened again.** Some TVs have a vendor task
+killer or "memory optimiser" that stops background services. Exclude TV Cast from it (or allow it to
+auto-start) in the TV's settings; otherwise open TV Cast once after the TV starts.
+
+**Picking the TV does not open TV Cast.** Check that **Display over other apps** is on for TV Cast
+(Settings, Apps, Special app access). If the TV has no such setting, open TV Cast first, then pick
+the TV on the Mac.
 
 **Picture stutters.** Prefer Ethernet for the TV and 5 GHz Wi-Fi for the Mac, and choose the
 **Low latency** or **Balanced** quality in the menu's Settings.

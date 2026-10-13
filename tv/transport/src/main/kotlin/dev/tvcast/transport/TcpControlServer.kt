@@ -3,6 +3,7 @@ package dev.tvcast.transport
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.PairingBackoff
 import dev.tvcast.domain.ReceiverNotice
+import dev.tvcast.domain.ReceiverPresence
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
@@ -54,6 +55,13 @@ class TcpControlServer(
     private val clock: MonotonicClock = SystemMonotonicClock(),
     private val ticker: SessionTicker = SessionTicker(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Whether the TV app is shown when the server is built (ADR-007). A receiver with no app screen
+     * of its own to bring forward (the CLI, most tests) is always shown.
+     */
+    presence: ReceiverPresence = ReceiverPresence.SHOWN,
+    /** Brings the app forward for a sender the user chose while the app is not shown. */
+    private val foreground: ForegroundLauncher = ForegroundLauncher { false },
 ) {
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Advertising)
 
@@ -82,6 +90,9 @@ class TcpControlServer(
      * kept here rather than in the per-session state. Same thread rule as [current].
      */
     private var backoff = PairingBackoff()
+
+    /** Whether the TV app is shown (ADR-007), receiver-wide like [backoff]. Same thread rule as [current]. */
+    private var presence = presence
 
     /**
      * The sockets, threads and queues of one period of serving, from [start] to [close]. The app
@@ -156,6 +167,18 @@ class TcpControlServer(
     }
 
     /**
+     * The TV app is now [presence] (ADR-007): hidden ends an active session with BYE user, shown
+     * answers a sender waiting for the app. Same single caller as [start] and [close] (the app's
+     * lifecycle driver), and it never blocks: while serving, the change is queued for the input loop;
+     * otherwise it is applied at once, so the next [start] serves with it.
+     */
+    fun setPresence(presence: ReceiverPresence) {
+        val event = if (presence == ReceiverPresence.SHOWN) SessionEvent.ReceiverShown else SessionEvent.ReceiverHidden
+        val serving = run
+        if (serving.loop != null && !serving.closed) serving.presences.trySend(event) else apply(event)
+    }
+
+    /**
      * The video path wants a keyframe (docs/protocol.md §4.3). Callable from any thread and never
      * blocks (it runs on the UDP receive thread): the request is queued for the input loop, which
      * is the only writer of the control channel, and is dropped if the queue is full or the server closed.
@@ -179,13 +202,21 @@ class TcpControlServer(
         while (running) {
             select {
                 serving.stops.onReceive {
+                    // Presence changes told before the stop still count: the next start serves with them.
+                    drainPresences(serving)
                     apply(SessionEvent.ReceiverStopped)
                     running = false
                 }
+                serving.presences.onReceive { apply(it) }
                 serving.ticks.onReceive { apply(SessionEvent.Tick) }
                 serving.inputs.onReceive { handle(it) }
             }
         }
+    }
+
+    /** Applies every presence change still queued, in order; the stop is served first, so some may wait. */
+    private fun drainPresences(serving: Run) {
+        while (true) apply(serving.presences.tryReceive().getOrNull() ?: return)
     }
 
     private fun acceptLoop(serving: Run, listener: ServerSocket) {
@@ -287,9 +318,10 @@ class TcpControlServer(
         var notice: ReceiverNotice? = null
         var next: SessionEvent? = event
         while (next != null) {
-            val transition = session.transition(state, next, clock.nowMs(), backoff)
+            val transition = session.transition(state, next, clock.nowMs(), backoff, presence)
             state = transition.state
             backoff = transition.backoff
+            presence = transition.presence
             transition.notice?.let { notice = it }
             next = executeUntilAnswered(transition.effects, newcomer)
         }
@@ -337,6 +369,12 @@ class TcpControlServer(
             dropCurrent()
             null
         }
+        Effect.BringToForeground -> answer(SessionEvent.ForegroundUnavailable) { broughtForward() }
+        else -> runOnSenders(effect, newcomer)
+    }
+
+    /** What becomes of a sender that connected beside the active one (docs/protocol.md §2.3 reconnect grace). */
+    private fun runOnSenders(effect: Effect, newcomer: ControlChannel?): SessionEvent? = when (effect) {
         Effect.ParkSecondClient -> {
             newcomer?.let(::park)
             null
@@ -358,6 +396,10 @@ class TcpControlServer(
         Effect.AdmitParkedClient -> parked?.let { admitParked(it) }
         else -> null
     }
+
+    /** Null when the app was asked to come forward; the app then reports itself shown. */
+    private fun broughtForward(): SessionEvent? =
+        if (foreground.bringToForeground()) null else SessionEvent.ForegroundUnavailable
 
     /** The period's RECEIVER_REPORT to the sender, and the same numbers (with our round trip) to the HUD. */
     private fun sendReport() {
@@ -419,6 +461,13 @@ class TcpControlServer(
 
         /** [close]'s request to end the session; served before anything else, and the loop's last input. */
         val stops = Channel<Unit>(Channel.CONFLATED)
+
+        /**
+         * [setPresence]'s changes, every one in order (they are rare): shown, hidden and shown again
+         * must end a session. Those still queued when [close] stops the loop are applied before the
+         * stop, so none is lost for the next start.
+         */
+        val presences = Channel<SessionEvent>(Channel.UNLIMITED)
 
         @Volatile
         var closed = false

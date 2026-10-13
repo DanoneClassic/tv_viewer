@@ -1,10 +1,12 @@
 package dev.tvcast.tv
 
 import android.content.Context
+import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.net.nsd.NsdManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.Settings
 import android.view.Surface
 import dev.tvcast.domain.announcedDisplayMode
 import dev.tvcast.domain.NonceGenerator
@@ -12,6 +14,7 @@ import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
 import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverNotice
+import dev.tvcast.domain.ReceiverPresence
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
@@ -29,6 +32,7 @@ import dev.tvcast.platform.avcDecoderTakes
 import dev.tvcast.platform.panelDisplayMode
 import dev.tvcast.protocol.PROTOCOL_VERSION
 import dev.tvcast.transport.JcaHmacSha256
+import dev.tvcast.transport.PermittedForegroundLauncher
 import dev.tvcast.transport.SecureRandomSource
 import dev.tvcast.transport.ServingControl
 import dev.tvcast.transport.TcpControlServer
@@ -45,6 +49,7 @@ import java.util.UUID
  * Composition root of the receiver: wires the control server, media receiver, trust list and mDNS
  * advertisement. One per process (see [TvCastApplication]): the control server, and with it the
  * ADR-006 pairing back-off, lives as long as the process, across every stop and start of serving.
+ * [ReceiverService] decides when it serves (ADR-007); the activity says whether it is shown.
  */
 class ReceiverRuntime(context: Context) : ServingControl {
     private val prefs = SharedPreferencesKeyValueStore(
@@ -87,6 +92,12 @@ class ReceiverRuntime(context: Context) : ServingControl {
         ),
         trustStore = trustStore,
         media = media,
+        // A process starts with no screen shown (after boot, from the service); the activity says when it is.
+        presence = ReceiverPresence.NOT_SHOWN,
+        foreground = PermittedForegroundLauncher(
+            isPermitted = { Settings.canDrawOverlays(context) },
+            start = { context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+        ),
     )
     private val advertiser = NsdAdvertiser(
         AndroidNsdRegistrar(context.getSystemService(NsdManager::class.java)),
@@ -125,6 +136,8 @@ class ReceiverRuntime(context: Context) : ServingControl {
     }
 
     override fun readvertise() = advertiser.refresh()
+
+    override fun presenceChanged(presence: ReceiverPresence) = server.setPresence(presence)
 
     /** What the decoder says its pictures measure (T8.2), null until it has said. */
     val decodedVideoSize: StateFlow<VideoSize?> get() = video.videoSize

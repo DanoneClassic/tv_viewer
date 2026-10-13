@@ -28,4 +28,8 @@
     <string name="hud_stalls">Рывки %1$s</string>
     <string name="hud_max_gap">Макс. пауза %1$s мс</string>
     <string name="hud_waiting">Измерение…</string>
+    <string name="autostart_title">Открытие с Mac</string>
+    <string name="autostart_hint">Один раз разрешите «Поверх других приложений», и TV Cast откроется, когда вы выберете этот телевизор на Mac.</string>
+    <string name="autostart_open">Открыть настройки</string>
+    <string name="autostart_later">Не сейчас</string>
 </resources>

@@ -4,6 +4,7 @@ import dev.tvcast.domain.SessionEvent.AdapterFailure
 import dev.tvcast.domain.SessionEvent.ByeReceived
 import dev.tvcast.domain.SessionEvent.ClientConnected
 import dev.tvcast.domain.SessionEvent.Disconnected
+import dev.tvcast.domain.SessionEvent.ForegroundUnavailable
 import dev.tvcast.domain.SessionEvent.HelloReceived
 import dev.tvcast.domain.SessionEvent.KeyframeRequested
 import dev.tvcast.domain.SessionEvent.MediaStarted
@@ -13,6 +14,8 @@ import dev.tvcast.domain.SessionEvent.ParkedHelloRead
 import dev.tvcast.domain.SessionEvent.PingReceived
 import dev.tvcast.domain.SessionEvent.PongReceived
 import dev.tvcast.domain.SessionEvent.ProtocolErrorReceived
+import dev.tvcast.domain.SessionEvent.ReceiverHidden
+import dev.tvcast.domain.SessionEvent.ReceiverShown
 import dev.tvcast.domain.SessionEvent.ReceiverStopped
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
 import dev.tvcast.domain.SessionEvent.StreamStartReceived
@@ -21,6 +24,7 @@ import dev.tvcast.domain.SessionEvent.StreamStopReceived
 import dev.tvcast.domain.SessionEvent.Tick
 import dev.tvcast.domain.SessionEvent.UnknownMessageReceived
 import dev.tvcast.domain.SessionState.Advertising
+import dev.tvcast.domain.SessionState.AwaitingForeground
 import dev.tvcast.domain.SessionState.Connected
 import dev.tvcast.domain.SessionState.Handshaking
 import dev.tvcast.domain.SessionState.ShowingPin
@@ -52,27 +56,30 @@ class ReceiverSession(
      * [backoff] is the receiver-wide pairing back-off (docs/protocol.md §2.4) as the previous
      * transition left it (a fresh receiver starts from `PairingBackoff()`); the caller keeps
      * [Transition.backoff] for the next call, across sessions. It has no default, so no caller can
-     * drop it by accident.
+     * drop it by accident. [presence] is whether the TV app is shown (ADR-007), kept the same way
+     * through [Transition.presence].
      */
     fun transition(
         state: SessionState,
         event: SessionEvent,
         now: Long,
         backoff: PairingBackoff,
+        presence: ReceiverPresence,
     ): Transition {
         val current = backoff.asOf(now)
+        val presenceAfter = presence.after(event)
         val next = when (event) {
             SecondClientConnected -> secondClient(state, now)
             ParkedClientAdmitted -> Next(state.withParked(null))
             is ParkedHelloRead -> sameSenderBack(state, event.senderId, now)
             ReceiverStopped -> stopped(state)
             else -> {
-                val ended = active(state, event, now, current)
+                val ended = active(state, event, now, current, presenceAfter)
                 parkedAfter(state.parkedSince, event, ended, now).copy(wasLost = isLost(state, event, ended.state))
             }
         }
         val backoffAfter = next.backoff ?: current
-        return Transition(next.state, next.effects, backoffAfter, noticeOf(next, backoffAfter, now))
+        return Transition(next.state, next.effects, backoffAfter, noticeOf(next, backoffAfter, now), presenceAfter)
     }
 
     /** The error to show the person for [next], if it is one (the wire reasons map to the TV's error screens). */
@@ -85,9 +92,9 @@ class ReceiverSession(
         else -> null
     }
 
-    /** A live session that ended on its own account: not by the sender's goodbye, and not by us stopping. */
+    /** A live session that ended on its own account: not by the sender's goodbye, and not by us stopping or hiding. */
     private fun isLost(before: SessionState, event: SessionEvent, after: SessionState): Boolean =
-        (before is Connected || before is Streaming) && after == Advertising && event !is ByeReceived
+        (before is Connected || before is Streaming) && after == Advertising && event !is ByeReceived && event != ReceiverHidden
 
     /**
      * What a handler decided: like [Transition], but [backoff] is null unless the handler settled a
@@ -101,8 +108,16 @@ class ReceiverSession(
         val wasLost: Boolean = false,
     )
 
-    private fun active(state: SessionState, event: SessionEvent, now: Long, backoff: PairingBackoff): Next =
-        dispatch(if (event.fromPeer) state.heardFromPeer(now) else state, event, now, backoff)
+    private fun active(
+        state: SessionState,
+        event: SessionEvent,
+        now: Long,
+        backoff: PairingBackoff,
+        presence: ReceiverPresence,
+    ): Next = dispatch(if (event.fromPeer) state.heardFromPeer(now) else state, event, Context(now, backoff, presence))
+
+    /** What every state handler may need besides the state and the event. */
+    private data class Context(val now: Long, val backoff: PairingBackoff, val presence: ReceiverPresence)
 
     /**
      * One session at a time, but a sender that connects while another is active is parked rather
@@ -130,6 +145,7 @@ class ReceiverSession(
         is ShowingPin -> state.senderId
         is Connected -> state.senderId
         is Streaming -> state.senderId
+        is AwaitingForeground -> state.hello.senderId
         Advertising, is Handshaking -> null
     }
 
@@ -167,13 +183,14 @@ class ReceiverSession(
         else -> result.copy(state = result.state.withParked(parkedSince))
     }
 
-    private fun dispatch(state: SessionState, event: SessionEvent, now: Long, backoff: PairingBackoff): Next =
+    private fun dispatch(state: SessionState, event: SessionEvent, at: Context): Next =
         when (state) {
-            Advertising -> advertising(event, now)
-            is Handshaking -> handshaking(state, event, now, backoff)
-            is ShowingPin -> showingPin(state, event, now, backoff)
-            is Connected -> connected(state, event, now)
-            is Streaming -> streaming(state, event, now)
+            Advertising -> advertising(event, at.now)
+            is Handshaking -> handshaking(state, event, at)
+            is AwaitingForeground -> awaitingForeground(state, event, at)
+            is ShowingPin -> showingPin(state, event, at.now, at.backoff)
+            is Connected -> connected(state, event, at.now)
+            is Streaming -> streaming(state, event, at.now)
         }
 
     private fun advertising(event: SessionEvent, now: Long): Next = when (event) {
@@ -183,13 +200,39 @@ class ReceiverSession(
         else -> Next(Advertising)
     }
 
-    private fun handshaking(state: Handshaking, event: SessionEvent, now: Long, backoff: PairingBackoff): Next =
+    private fun handshaking(state: Handshaking, event: SessionEvent, at: Context): Next =
         when (event) {
-            is HelloReceived -> hello(event, now, backoff)
+            is HelloReceived -> helloAsShown(event, at)
             UnknownMessageReceived -> protocolError(state)
-            Tick -> closeAfter(state, state.since, HANDSHAKE_TIMEOUT_MS, now)
+            Tick -> closeAfter(state, state.since, HANDSHAKE_TIMEOUT_MS, at.now)
+            // Nothing was started yet; its HELLO, when it comes, meets the app hidden.
+            ReceiverHidden -> Next(state)
             else -> anyActive(state, event)
         }
+
+    /** ADR-007: only a shown app answers a HELLO; a hidden one is brought forward for the user, never for a retry. */
+    private fun helloAsShown(received: HelloReceived, at: Context): Next = when (at.presence.answer(received.intent)) {
+        HelloAnswer.HANDSHAKE -> hello(received, at.now, at.backoff)
+        HelloAnswer.BRING_TO_FOREGROUND -> Next(AwaitingForeground(received, since = at.now), listOf(Effect.BringToForeground))
+        HelloAnswer.NOT_NOW -> notNow()
+    }
+
+    /**
+     * The sender waits for the app to come forward: shown in time, its HELLO is answered as usual;
+     * not shown within [FOREGROUND_WAIT_MS], or not allowed to come forward, it hears BYE user.
+     */
+    private fun awaitingForeground(state: AwaitingForeground, event: SessionEvent, at: Context): Next =
+        when (event) {
+            ReceiverShown -> hello(state.hello, at.now, at.backoff)
+            ForegroundUnavailable -> notNow()
+            Tick -> if (isOverdue(state.since, FOREGROUND_WAIT_MS, at.now)) notNow() else Next(state)
+            UnknownMessageReceived -> protocolError(state)
+            ReceiverHidden -> Next(state)
+            else -> anyActive(state, event)
+        }
+
+    /** BYE user to a sender the TV cannot serve now (its app is not shown); nothing was started for it. */
+    private fun notNow(): Next = Next(Advertising, listOf(Effect.SendBye(ByeReason.USER), Effect.CloseConnection))
 
     private fun hello(hello: HelloReceived, now: Long, backoff: PairingBackoff): Next = when {
         hello.protocolVersion != identity.protocolVersion -> versionMismatch()
@@ -340,6 +383,8 @@ class ReceiverSession(
     /** Events every non-advertising state handles the same way. */
     private fun anyActive(state: SessionState, event: SessionEvent): Next = when (event) {
         is ByeReceived -> Next(Advertising, state.teardown + Effect.CloseConnection)
+        // ADR-007: the person left the app; the session ends as when the receiver stops, but the receiver keeps serving.
+        ReceiverHidden -> Next(Advertising, state.teardown + Effect.SendBye(ByeReason.USER) + Effect.CloseConnection)
         Disconnected -> Next(Advertising, state.teardown)
         is PingReceived -> Next(state, listOf(Effect.SendPong(t = event.t)))
         ProtocolErrorReceived -> protocolError(state)
@@ -364,6 +409,9 @@ class ReceiverSession(
          * the sender's 5 s wait for HELLO_ACK.
          */
         const val RECONNECT_GRACE_MILLIS = 500L
+
+        /** ADR-007: how long a sender waits for the app to come to the foreground before it hears BYE user. */
+        private const val FOREGROUND_WAIT_MS = 3_000L
 
         /** docs/protocol.md §2.3 "Handshake timeout". */
         private const val HANDSHAKE_TIMEOUT_MS = 5_000L

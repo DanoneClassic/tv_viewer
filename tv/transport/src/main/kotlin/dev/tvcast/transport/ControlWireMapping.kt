@@ -4,6 +4,7 @@ import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.ByeReason
 import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.Effect
+import dev.tvcast.domain.HelloIntent
 import dev.tvcast.domain.HelloStatus
 import dev.tvcast.domain.Nonce
 import dev.tvcast.domain.ReceiverIdentity
@@ -26,7 +27,7 @@ fun ControlDecodeResult.toSessionEvent(): SessionEvent = when (this) {
  * event for (reports, …) still count as life signs for the heartbeat.
  */
 fun ControlMessage.toSessionEvent(): SessionEvent = when (this) {
-    is ControlMessage.Hello -> SessionEvent.HelloReceived(protocolVersion, deviceId, deviceName, pairingToken)
+    is ControlMessage.Hello -> SessionEvent.HelloReceived(protocolVersion, deviceId, deviceName, pairingToken, helloIntentOf(intent))
     is ControlMessage.PairConfirm -> SessionEvent.PairConfirmReceived(proof)
     is ControlMessage.StreamStart -> SessionEvent.StreamStartReceived(StreamConfig(video.toDomain(), audio?.toDomain()))
     is ControlMessage.StreamStop -> SessionEvent.StreamStopReceived
@@ -91,3 +92,13 @@ private fun byeReasonOf(wire: String): ByeReason =
 private fun ControlMessage.VideoConfig.toDomain() = VideoConfig(codec, width, height, fps, bitrate)
 
 private fun ControlMessage.AudioConfig.toDomain() = AudioConfig(codec, sampleRate, channels)
+
+/**
+ * ADR-007, docs/protocol.md §2.2: only an explicit "reconnect" is an automatic retry. A missing intent
+ * (an older sender) is "user", and so is a value this receiver does not know yet: a sender's later
+ * reason to connect is still the person asking for this TV more often than not.
+ */
+private fun helloIntentOf(intent: String?): HelloIntent =
+    if (intent == RECONNECT_INTENT) HelloIntent.RECONNECT else HelloIntent.USER
+
+private const val RECONNECT_INTENT = "reconnect"

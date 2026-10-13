@@ -2,11 +2,12 @@ package dev.tvcast.transport
 
 import dev.tvcast.domain.LifecycleEffect
 import dev.tvcast.domain.LifecycleEvent
+import dev.tvcast.domain.ReceiverPresence
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.util.concurrent.Executor
 
-/** docs/architecture.md "Resilience (T7.3)": the app's lifecycle reports, turned into serving calls. */
+/** docs/architecture.md "Resilience (T7.3)" and ADR-007: the service's and the app's lifecycle reports, turned into serving calls. */
 class ReceiverLifecycleDriverTest {
 
     private val receiver = RecordingReceiver()
@@ -14,18 +15,29 @@ class ReceiverLifecycleDriverTest {
     private val driver = ReceiverLifecycleDriver(receiver, queued)
 
     @Test
-    fun `coming to the foreground starts serving and leaving it stops serving`() {
-        driver.report(LifecycleEvent.CameToForeground)
-        driver.report(LifecycleEvent.LeftForeground)
+    fun `the service starting starts serving and its end stops serving`() {
+        driver.report(LifecycleEvent.ServiceStarted)
+        driver.report(LifecycleEvent.ServiceStopped)
         queued.runAll()
 
         assertThat(receiver.calls).containsExactly("start", "stop")
     }
 
+    /** ADR-007: leaving the app no longer stops serving; the receiver is only told. */
+    @Test
+    fun `the app coming to and leaving the foreground tells the receiver it is shown and hidden`() {
+        driver.report(LifecycleEvent.ServiceStarted)
+        driver.report(LifecycleEvent.CameToForeground)
+        driver.report(LifecycleEvent.LeftForeground)
+        queued.runAll()
+
+        assertThat(receiver.calls).containsExactly("start", "SHOWN", "NOT_SHOWN")
+    }
+
     @Test
     fun `a new network while serving advertises the service again`() {
         driver.report(LifecycleEvent.NetworkChanged(setOf("192.168.1.20")))
-        driver.report(LifecycleEvent.CameToForeground)
+        driver.report(LifecycleEvent.ServiceStarted)
         driver.report(LifecycleEvent.NetworkChanged(setOf("10.0.0.5")))
         queued.runAll()
 
@@ -35,7 +47,7 @@ class ReceiverLifecycleDriverTest {
     /** Called on the main thread (onStart/onStop) and the network callback's thread: the slow work runs elsewhere. */
     @Test
     fun `reporting returns at once and the work runs on the driver's executor`() {
-        driver.report(LifecycleEvent.CameToForeground)
+        driver.report(LifecycleEvent.ServiceStarted)
 
         assertThat(receiver.calls).isEmpty()
         queued.runAll()
@@ -45,9 +57,9 @@ class ReceiverLifecycleDriverTest {
     @Test
     fun `a call that fails does not keep the next reports from being served`() {
         receiver.failNextStart = true
-        driver.report(LifecycleEvent.CameToForeground)
-        driver.report(LifecycleEvent.LeftForeground)
-        driver.report(LifecycleEvent.CameToForeground)
+        driver.report(LifecycleEvent.ServiceStarted)
+        driver.report(LifecycleEvent.ServiceStopped)
+        driver.report(LifecycleEvent.ServiceStarted)
 
         queued.runAll()
 
@@ -61,7 +73,7 @@ class ReceiverLifecycleDriverTest {
         val reporting = ReceiverLifecycleDriver(receiver, queued) { effect, error -> failures += effect to error }
         receiver.failNextStart = true
 
-        reporting.report(LifecycleEvent.CameToForeground)
+        reporting.report(LifecycleEvent.ServiceStarted)
         queued.runAll()
 
         assertThat(failures).hasSize(1)
@@ -74,8 +86,10 @@ class ReceiverLifecycleDriverTest {
         val failures = mutableListOf<LifecycleEffect>()
         val reporting = ReceiverLifecycleDriver(receiver, queued) { effect, _ -> failures += effect }
 
+        reporting.report(LifecycleEvent.ServiceStarted)
         reporting.report(LifecycleEvent.CameToForeground)
         reporting.report(LifecycleEvent.LeftForeground)
+        reporting.report(LifecycleEvent.ServiceStopped)
         queued.runAll()
 
         assertThat(failures).isEmpty()
@@ -99,6 +113,10 @@ class ReceiverLifecycleDriverTest {
 
         override fun readvertise() {
             calls += "readvertise"
+        }
+
+        override fun presenceChanged(presence: ReceiverPresence) {
+            calls += presence.name
         }
     }
 
