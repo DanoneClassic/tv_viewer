@@ -9,6 +9,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The playback thread (docs/architecture.md, "Threads"): one dedicated thread per stream takes
@@ -119,6 +120,43 @@ class AudioPlaybackTest {
 
         assertThat(output.releases).isEqualTo(1)
         assertThat(output.writerThreads).hasSize(1)
+    }
+
+    @Test
+    fun `a dead output's throwing write ends playback, so no more chunks are taken, and stop still releases it`() {
+        nextOutput = { FakePcmOutput(failingWrite = 0) }
+        val taken = AtomicInteger()
+        val source = PcmSource { taken.incrementAndGet(); ByteArray(960) }
+        playback.start(audio, source)
+        val output = outputs.single()
+        eventually { output.writerThreads.isNotEmpty() }
+
+        // A loop that survived the failure would keep writing and come back for more.
+        output.makeRoom(10)
+        playback.stop()
+
+        assertThat(taken.get()).isEqualTo(1)
+        assertThat(output.writerThreads).hasSize(1)
+        assertThat(output.releases).isEqualTo(1)
+    }
+
+    @Test
+    fun `a playback thread setup that fails keeps playing at normal priority and stop still releases the output`() {
+        val failingSetup = AudioPlayback(
+            open = { FakePcmOutput().also { outputs += it } },
+            onPlaybackThread = { throw SecurityException("no audio priority") },
+        )
+        try {
+            failingSetup.start(audio, NumberedSource())
+            val output = outputs.single()
+
+            output.makeRoom(2)
+
+            eventually { output.written.size == 2 }
+        } finally {
+            failingSetup.stop()
+        }
+        assertThat(outputs.single().releases).isEqualTo(1)
     }
 
     @Test
