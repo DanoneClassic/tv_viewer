@@ -293,3 +293,65 @@ private var helloWithToken: HelloRequest {
         #expect(sut.state == .idle)
     }
 }
+
+/// The state name the feature uses, with the retry phase spelled out.
+func retryLabel(_ state: SenderState) -> String {
+    guard let phase = reconnection(state)?.phase else { return stateLabel(state) }
+    switch phase {
+    case .waiting: return "reconnecting(waiting)"
+    case .connecting: return "reconnecting(connecting)"
+    case .handshaking: return "reconnecting(handshaking)"
+    case .asleep: return "reconnecting(asleep)"
+    }
+}
+
+/// specs/features/session/sender_reconnect.feature "the answer to an attempt's HELLO".
+@Suite struct SenderSessionRetryAnswerFeatureTests {
+    private static let answers: [String: SenderEvent] = [
+        "HELLO_ACK with status ok": .helloAckReceived(Fixture.ack(.ok)),
+        "HELLO_ACK with status pairing_required": .helloAckReceived(Fixture.ack(.pairingRequired, nonce: Fixture.nonce)),
+        "HELLO_ACK with status version_mismatch": .helloAckReceived(Fixture.ack(.versionMismatch)),
+        "BYE with reason busy": .byeReceived(.busy),
+        "BYE with reason user": .byeReceived(.user),
+        "BYE with reason timeout": .byeReceived(.timeout),
+        "BYE with reason protocol_error": .byeReceived(.protocolError),
+        "BYE with reason version_mismatch": .byeReceived(.versionMismatch),
+        "BYE with reason pairing_failed": .byeReceived(.pairingFailed),
+        "the connection drops": .disconnected,
+    ]
+
+    private static let effects: [String: [SenderEffect]] = [
+        "none": [],
+        "the connection is closed": [.closeConnection],
+        "BYE user is sent, the connection is closed": [.sendBye(.user), .closeConnection],
+        "BYE version_mismatch is sent, the connection is closed, an error is shown":
+            [.sendBye(.versionMismatch), .closeConnection, .reportFailure(.versionMismatch)],
+    ]
+
+    @Test(arguments: try ExamplesTable.load(feature: "session/sender_reconnect", outline: "the answer to an attempt's HELLO"))
+    func anAttemptAnswerEndsAsTheFeatureSays(row: ExampleRow) throws {
+        var harness = try lostHarness()
+        harness.tick(at: 500)
+        harness.send(.connectionEstablished)
+        harness.clock.set(ms: 1_000)
+        let answer = try #require(Self.answers[try row.string("answer")], "unknown answer in the feature")
+
+        let effects = harness.send(answer)
+
+        let nextState = try row.string("nextState")
+        #expect(retryLabel(harness.session.state) == nextState)
+        #expect(effects == (try expectedEffects(try row.string("effects"), endingIn: nextState)))
+    }
+
+    private static let failures: [String: SessionFailure] = [
+        "failed(version_mismatch)": .versionMismatch, "failed(pairing_failed)": .pairingFailed,
+    ]
+
+    /// The effects the feature names; "an error is shown" reports the failure of the next state.
+    private func expectedEffects(_ named: String, endingIn nextState: String) throws -> [SenderEffect] {
+        if let effects = Self.effects[named] { return effects }
+        #expect(named == "the connection is closed, an error is shown", "unknown effects in the feature")
+        let failure = try #require(Self.failures[nextState], "\(nextState) is not a failure")
+        return [.closeConnection, .reportFailure(failure)]
+    }
+}

@@ -1,6 +1,7 @@
 import CastDomain
 import Foundation
 import Testing
+import TestSupport
 
 private let wifi = NetworkPath(isSatisfied: true, interfaces: ["en0"])
 private let ethernet = NetworkPath(isSatisfied: true, interfaces: ["en1"])
@@ -72,5 +73,30 @@ private let offline = NetworkPath(isSatisfied: false, interfaces: [])
 
         #expect(!early)
         #expect(due)
+    }
+}
+
+/// specs/features/session/sender_reconnect.feature "the path monitor's updates and the 1 s debounce".
+@Suite struct NetworkChangeDetectorFeatureTests {
+    /// "100:en1+en0" is the path reported at 100 ms over en1 then en0; "off" is unsatisfied.
+    private func update(_ text: Substring) throws -> (Int64, NetworkPath) {
+        let parts = text.split(separator: ":")
+        let time = try #require(Int64(parts[0]), "bad time in \(text)")
+        let interfaces = parts[1] == "off" ? [] : parts[1].split(separator: "+").map(String.init)
+        return (time, NetworkPath(isSatisfied: parts[1] != "off", interfaces: interfaces))
+    }
+
+    @Test(arguments: try ExamplesTable.load(
+        feature: "session/sender_reconnect", outline: "the path monitor's updates and the 1 s debounce"))
+    func changesSettleAsTheFeatureSays(row: ExampleRow) throws {
+        var detector = NetworkChangeDetector()
+        for text in try row.string("paths").split(separator: " ") {
+            let (time, path) = try update(text)
+            detector.observe(path, at: time)
+        }
+
+        let changed = detector.settle(at: Int64(try row.int("checkMs")))
+
+        #expect(changed == (try row.string("changed") == "yes"))
     }
 }

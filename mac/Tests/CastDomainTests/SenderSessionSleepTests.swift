@@ -111,3 +111,39 @@ import TestSupport
         #expect(harness.label == "idle")
     }
 }
+
+/// specs/features/session/sender_reconnect.feature "sleep and wake".
+@Suite struct SenderSessionSleepFeatureTests {
+    private static let events: [String: SenderEvent] = [
+        "the Mac goes to sleep": .systemWillSleep,
+        "the Mac wakes up": .systemDidWake,
+        "60 s pass": .tick,
+    ]
+
+    private func harness(in state: String) throws -> SessionHarness {
+        switch state {
+        case "reconnecting(waiting)":
+            return try lostHarness()
+        case "reconnecting(asleep)":
+            var harness = pairedHarness()
+            try harness.drive(to: "streaming")
+            harness.send(.systemWillSleep)
+            return harness
+        default:
+            var harness = pairedHarness()
+            try harness.drive(to: state)
+            return harness
+        }
+    }
+
+    @Test(arguments: try ExamplesTable.load(feature: "session/sender_reconnect", outline: "sleep and wake"))
+    func sleepAndWakeMoveTheSessionAsTheFeatureSays(row: ExampleRow) throws {
+        var harness = try harness(in: try row.string("state"))
+        let event = try #require(Self.events[try row.string("event")], "unknown event in the feature")
+        harness.clock.set(ms: 60_000)
+
+        harness.send(event)
+
+        #expect(retryLabel(harness.session.state) == (try row.string("nextState")))
+    }
+}

@@ -1,6 +1,7 @@
 import CastDomain
 import Foundation
 import Testing
+import TestSupport
 
 /// docs/architecture.md "Resilience (T7.3)": retry after 0.5 s, then 1, 2, 4, 8 s, then every
 /// 10 s, for at most 2 minutes in total.
@@ -70,5 +71,53 @@ import Testing
     ])
     func aByeDuringARetryStopsItOnlyForAVerdict(reason: ByeReason, keepsRetrying: Bool) {
         #expect(ReconnectPolicy.keepsRetrying(afterAttemptBye: reason) == keepsRetrying)
+    }
+}
+
+private let reconnectFeature = "session/sender_reconnect"
+
+/// The schedule and the losses as specs/features/session/sender_reconnect.feature states them.
+@Suite struct ReconnectPolicyFeatureTests {
+    private let policy = ReconnectPolicy.standard
+
+    @Test(arguments: try ExamplesTable.load(
+        feature: reconnectFeature, outline: "when each attempt is due if every attempt fails at once"))
+    func eachAttemptIsDueAsTheFeatureSays(row: ExampleRow) throws {
+        var due: Int64? = 0
+        for failed in 0..<(try row.int("attempt")) {
+            guard let now = due else { break }
+            due = policy.nextAttemptAt(failedAttempts: failed, now: now, lostAt: 0)
+        }
+
+        #expect(due.map(String.init) ?? "none" == (try row.string("dueMs")))
+    }
+
+    @Test(arguments: try ExamplesTable.load(
+        feature: reconnectFeature, outline: "an attempt due exactly at the end of the window still runs"))
+    func theWindowEndsAsTheFeatureSays(row: ExampleRow) throws {
+        let due = policy.nextAttemptAt(failedAttempts: 9, now: Int64(try row.int("failedAtMs")), lostAt: 0)
+
+        #expect(due.map { "due at \($0)" } ?? "none" == (try row.string("next")))
+    }
+
+    private static let losses: [String: LinkLoss] = [
+        "heartbeat timeout": .heartbeatTimeout,
+        "connection dropped": .connectionDropped,
+        "network change": .networkChanged,
+        "BYE with reason user": .bye(.user),
+        "BYE with reason timeout": .bye(.timeout),
+        "BYE with reason protocol_error": .bye(.protocolError),
+        "BYE with reason busy": .bye(.busy),
+        "BYE with reason version_mismatch": .bye(.versionMismatch),
+        "BYE with reason pairing_failed": .bye(.pairingFailed),
+        "mirroring failure": .mirroringFailed,
+        "malformed frame": .malformedFrame,
+    ]
+
+    @Test(arguments: try ExamplesTable.load(feature: reconnectFeature, outline: "which ends of a live session start a retry"))
+    func lossesAreRetriedAsTheFeatureSays(row: ExampleRow) throws {
+        let loss = try #require(Self.losses[try row.string("loss")], "unknown loss in the feature")
+
+        #expect(ReconnectPolicy.retries(after: loss) == (try row.string("retried") == "yes"))
     }
 }
