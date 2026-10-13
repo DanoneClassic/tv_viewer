@@ -10,7 +10,17 @@ enum Composition {
     /// Session timers (handshake timeout, PING, heartbeat) are driven by this tick.
     private static let tickInterval = Duration.milliseconds(500)
 
-    static func makeViewModel() -> MenuBarViewModel {
+    /// What the menu bar window shows: the connection and the settings.
+    struct Models {
+        let menu: MenuBarViewModel
+        let settings: SettingsViewModel
+    }
+
+    static func makeModels() -> Models {
+        let settings = StreamSettings(store: UserDefaultsPreferencesStore())
+        let displays = SystemDisplayList()
+        // One object answers both "what size is the stream planned from" and "what is captured".
+        let display = PreferredCaptureDisplay(settings: settings, displays: displays)
         let keychain = KeychainTrustStore()
         let session = SenderSession(
             identity: SenderIdentity(
@@ -26,13 +36,15 @@ enum Composition {
             session: session,
             connector: NWControlConnector(),
             trustSaver: keychain,
-            mirroring: MacMirroringFactory(),
-            // docs/protocol.md §5.2: lowLatency is the default profile; there is no profile picker yet.
-            autoStart: StreamAutoStart(profile: .lowLatency, display: MainCaptureDisplay()))
+            mirroring: MacMirroringFactory(display: display),
+            // docs/protocol.md §5.2: lowLatency is the default profile until the user picks another.
+            autoStart: StreamAutoStart(settings: settings, display: display))
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
         Task { await tick(driver) }
-        return viewModel
+        return Models(
+            menu: viewModel,
+            settings: SettingsViewModel(settings: settings, displays: displays, launchAtLogin: SMAppLaunchAtLogin()))
     }
 
     private static func tick(_ driver: SessionDriver) async {
