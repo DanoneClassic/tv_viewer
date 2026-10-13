@@ -1,7 +1,11 @@
 package dev.tvcast.presentation
 
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,21 +18,49 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.Text
 
 private val Near = Color(0xFF0B0B0D)
 private val Soft = Color(0xFF1C1C22)
 private val Muted = Color(0xFF8E8E93)
 
-/** Picks the screen for [state]; all logic is in [ReceiverViewModel]. */
+/**
+ * Picks the screen for [state]; all logic is in [ReceiverViewModel].
+ *
+ * The video surface is always there, under every other screen, so the decoder already has it when
+ * the first keyframe of a stream arrives; while streaming nothing covers it.
+ */
 @Composable
-fun ReceiverScreen(state: ReceiverUiState) {
-    when (state) {
-        is ReceiverUiState.Idle -> IdleScreen(state.deviceName)
-        is ReceiverUiState.Pairing -> PairingScreen(state.pin, state.senderName)
-        ReceiverUiState.Connected -> CalmScreen(stringResource(R.string.connected_title), hint = null)
-        ReceiverUiState.Streaming -> Column(Modifier.fillMaxSize().background(Color.Black)) {}
+fun ReceiverScreen(state: ReceiverUiState, onVideoSurface: (Surface?) -> Unit = {}) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        VideoSurface(onVideoSurface)
+        when (state) {
+            is ReceiverUiState.Idle -> IdleScreen(state.deviceName)
+            is ReceiverUiState.Pairing -> PairingScreen(state.pin, state.senderName)
+            ReceiverUiState.Connected -> CalmScreen(stringResource(R.string.connected_title), hint = null)
+            ReceiverUiState.Streaming -> Unit
+        }
     }
+}
+
+/** A full-screen SurfaceView; [onSurface] gets its surface, and null before it is destroyed. */
+@Composable
+private fun VideoSurface(onSurface: (Surface?) -> Unit) {
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            SurfaceView(context).apply {
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) = onSurface(holder.surface)
+
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
+                    override fun surfaceDestroyed(holder: SurfaceHolder) = onSurface(null)
+                })
+            }
+        },
+    )
 }
 
 @Composable
