@@ -78,6 +78,119 @@ Feature: Receiver session state machine
       | 0                   | 3            |
       | 1                   | 2            |
 
+  Rule: repeated failed pairing windows lock pairing receiver-wide (docs/protocol.md §2.4 "Back-off", ADR-006).
+    A window fails when its 3rd wrong proof is spent; a PIN timeout, BYE, disconnect or protocol error is not a
+    failure. After the n-th consecutive failure no new pairing window opens for min(30 s · 2^(n−1), 15 min)
+    from that failure, and exactly at the end of the lock it is still locked. While locked, an untrusted HELLO
+    gets BYE pairing_failed and is closed: no HELLO_ACK, no PIN. A HELLO with a valid pairing token is never
+    affected. The count resets on a successful pairing and when the last failure is more than 1 h old.
+
+  # The earlier windows fail 20 minutes apart: longer than the 15 min cap, so each of them can open, and
+  # shorter than 1 h, so the count never resets on its own. Every HELLO comes on a fresh connection.
+  @protocol-2.4
+  Scenario Outline: the n-th consecutive failed window locks pairing for min(30 s · 2^(n−1), 15 min)
+    Given <failures> pairing windows have failed in a row, 20 minutes apart
+    When an unpaired sender says HELLO <elapsed> ms after the last failure
+    Then pairing is <outcome>
+
+    Examples: 30 s, doubling with every further failure; exactly at the end of the lock is still locked
+      | failures | elapsed | outcome |
+      | 1        | 0       | refused |
+      | 1        | 29999   | refused |
+      | 1        | 30000   | refused |
+      | 1        | 30001   | offered |
+      | 2        | 30001   | refused |
+      | 2        | 60000   | refused |
+      | 2        | 60001   | offered |
+      | 3        | 120000  | refused |
+      | 3        | 120001  | offered |
+      | 4        | 240000  | refused |
+      | 4        | 240001  | offered |
+      | 5        | 480000  | refused |
+      | 5        | 480001  | offered |
+
+    Examples: capped at 15 min from the 6th failure on (30 s · 2^5 would be 16 min)
+      | failures | elapsed | outcome |
+      | 6        | 900000  | refused |
+      | 6        | 900001  | offered |
+      | 7        | 900000  | refused |
+      | 7        | 900001  | offered |
+
+  @protocol-2.4
+  Scenario: a HELLO refused during the lock neither counts as a failure nor extends the lock
+    Given 1 pairing window has failed in a row, 20 minutes apart
+    When an unpaired sender says HELLO 10000 ms after the last failure
+    Then pairing is refused
+    When an unpaired sender says HELLO 30001 ms after the last failure
+    Then pairing is offered
+    When that pairing window fails as well
+    Then pairing stays locked for 60000 ms after the last failure
+
+  @protocol-2.4
+  Scenario Outline: a pairing window that ends before its 3 attempts run out is not a failure
+    Given 1 pairing window has failed in a row, 20 minutes apart
+    And an unpaired sender says HELLO 30001 ms after the last failure
+    When that pairing window ends because <ending>
+    And an unpaired sender says HELLO right away
+    Then pairing is offered
+    When that pairing window fails as well
+    Then pairing stays locked for 60000 ms after the last failure
+
+    Examples: timeout, goodbye, a dropped connection, a protocol error, and attempts only partly spent
+      | ending                                        |
+      | the PIN wait times out                        |
+      | the sender says BYE                           |
+      | the sender disconnects                        |
+      | the sender sends a malformed frame            |
+      | 2 wrong PINs are followed by a disconnect     |
+
+  @protocol-2.4
+  Scenario Outline: a successful pairing resets the count
+    Given <failures> pairing windows have failed in a row, 20 minutes apart
+    And an unpaired sender says HELLO 1200000 ms after the last failure
+    When it pairs with the correct PIN after <wrong> wrong PINs
+    And BYE with reason user is received occurs
+    And an unpaired sender says HELLO right away
+    And that pairing window fails as well
+    Then pairing stays locked for 30000 ms after the last failure
+
+    Examples: success on the first try, and after 2 wrong PINs in the same window
+      | failures | wrong |
+      | 1        | 0     |
+      | 3        | 2     |
+
+  @protocol-2.4
+  Scenario Outline: the count resets when the last failure is more than 1 h old
+    Given 2 pairing windows have failed in a row, 20 minutes apart
+    When an unpaired sender says HELLO <gap> ms after the last failure
+    And that pairing window fails as well
+    Then pairing stays locked for <lock> ms after the last failure
+
+    Examples: exactly 1 h still counts (3rd failure: 2 min); 1 ms later the count starts over (30 s)
+      | gap     | lock   |
+      | 3600000 | 120000 |
+      | 3600001 | 30000  |
+
+  @protocol-2.4
+  Scenario Outline: a HELLO with a valid pairing token is never locked out
+    Given 1 pairing window has failed in a row, 20 minutes apart
+    When <sender> says HELLO <elapsed> ms after the last failure
+    Then <outcome>
+
+    Examples: only a token the receiver issued gets past the lock
+      | sender                                      | elapsed | outcome                            |
+      | a paired sender with its valid pairingToken | 0       | the sender is connected without a PIN |
+      | a paired sender with its valid pairingToken | 30000   | the sender is connected without a PIN |
+      | a paired sender with a wrong pairingToken   | 0       | pairing is refused                 |
+      | a paired sender with a wrong pairingToken   | 30001   | pairing is offered                 |
+
+  @protocol-2.4
+  Scenario: a paired sender connecting during the lock does not lift it
+    Given 1 pairing window has failed in a row, 20 minutes apart
+    When a paired sender with its valid pairingToken says HELLO 0 ms after the last failure
+    And BYE with reason user is received occurs
+    Then pairing stays locked for 30000 ms after the last failure
+
   Rule: the receiver accepts one active session; a sender that connects while another is active waits up to
     500 ms (the reconnect grace) for the active one to leave, and only then is turned away as busy
     (docs/protocol.md §2.3). A Mac that hangs up and reconnects at once sends its BYE (or FIN) first, but the
