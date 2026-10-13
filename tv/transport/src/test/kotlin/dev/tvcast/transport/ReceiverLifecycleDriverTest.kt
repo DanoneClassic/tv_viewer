@@ -1,5 +1,6 @@
 package dev.tvcast.transport
 
+import dev.tvcast.domain.LifecycleEffect
 import dev.tvcast.domain.LifecycleEvent
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -51,6 +52,33 @@ class ReceiverLifecycleDriverTest {
         queued.runAll()
 
         assertThat(receiver.calls).containsExactly("start", "stop", "start")
+    }
+
+    /** A swallowed failure (say, the control port still taken) must still be diagnosable. */
+    @Test
+    fun `a call that fails is reported with the effect it was running`() {
+        val failures = mutableListOf<Pair<LifecycleEffect, Exception>>()
+        val reporting = ReceiverLifecycleDriver(receiver, queued) { effect, error -> failures += effect to error }
+        receiver.failNextStart = true
+
+        reporting.report(LifecycleEvent.CameToForeground)
+        queued.runAll()
+
+        assertThat(failures).hasSize(1)
+        assertThat(failures.single().first).isEqualTo(LifecycleEffect.START_SERVING)
+        assertThat(failures.single().second).isInstanceOf(java.net.BindException::class.java)
+    }
+
+    @Test
+    fun `calls that succeed report no failure`() {
+        val failures = mutableListOf<LifecycleEffect>()
+        val reporting = ReceiverLifecycleDriver(receiver, queued) { effect, _ -> failures += effect }
+
+        reporting.report(LifecycleEvent.CameToForeground)
+        reporting.report(LifecycleEvent.LeftForeground)
+        queued.runAll()
+
+        assertThat(failures).isEmpty()
     }
 
     private class RecordingReceiver : ServingControl {
