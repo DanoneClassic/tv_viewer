@@ -186,6 +186,8 @@ public struct SenderSession: Sendable {
         switch event {
         case .pingReceived(let t):
             return Transition(current, [.sendPong(t: t)])
+        case .pongReceived(let t):
+            return pong(current, link, sentAt: t, now, rebuild)
         case .tick:
             return keepalive(current, link, now, rebuild)
         case .mirroringFailed:
@@ -228,6 +230,19 @@ public struct SenderSession: Sendable {
         let closing = current.teardown + [.closeConnection]
         guard let failure = SessionFailure(bye: reason) else { return Transition(.idle, closing) }
         return failed(failure, closing)
+    }
+
+    /// docs/protocol.md §4.10: a usable PONG updates the smoothed round trip and reports it.
+    private func pong(
+        _ current: SenderState,
+        _ link: LiveLink,
+        sentAt: Int64,
+        _ now: Int64,
+        _ rebuild: (LiveLink) -> SenderState
+    ) -> Transition {
+        let updated = link.ponged(sentAt: sentAt, now: now)
+        guard updated != link, let rounded = updated.roundTrip.roundedMs else { return Transition(current) }
+        return Transition(rebuild(updated), [.reportRoundTrip(milliseconds: rounded)])
     }
 
     /// Drop a silent receiver, otherwise PING once a second.
