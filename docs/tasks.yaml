@@ -617,6 +617,26 @@
         "T7.3"
       ],
       "status": "todo"
+    },
+    {
+      "id": "T8.7",
+      "title": "mac \"Match TV\" display mode (AirPlay-style): while mirroring, switch the captured display to a mode with the TV's aspect ratio (CGConfigureDisplayWithDisplayMode, `.forSession`), restore it on stop/failure/sleep/quit; setting on by default; letterbox (T8.2) stays the fallback",
+      "agent": "mac-engineer",
+      "tier": "L",
+      "deps": [
+        "T8.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.8",
+      "title": "tv: a parked newcomer whose HELLO has the active sender's `deviceId` replaces the dead active session at once (docs/protocol.md §2.3 \"Same sender back\")",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T8.6"
+      ],
+      "status": "todo"
     }
   ]
 }
