@@ -10,7 +10,7 @@ public enum MediaSenderError: Error, Equatable, Sendable {
 /// How the media channel is opened (docs/protocol.md §3).
 enum UDPMediaSetup {
     static func parameters() -> NWParameters {
-        let parameters = NWParameters.udp
+        let parameters = NWParameters(dtls: nil, udp: NWProtocolUDP.Options())
         // Wi-Fi WMM video access category: queued ahead of best-effort traffic.
         parameters.serviceClass = .interactiveVideo
         parameters.includePeerToPeer = false
