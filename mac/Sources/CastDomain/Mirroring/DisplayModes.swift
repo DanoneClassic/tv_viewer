@@ -35,8 +35,9 @@ public enum DisplayModeChooser {
     static let aspectToleranceNumerator = 5
     static let aspectToleranceDenominator = 1_000
 
-    /// Among the modes with the TV's aspect ratio: HiDPI first, then the largest pixel size not
-    /// above min(TV, limit), then the current refresh rate. nil: keep the current mode.
+    /// Among the modes with the TV's aspect ratio: the largest pixel size not above min(TV, limit),
+    /// then, between modes with the same pixels, the larger desktop (1920×1080 at 1x, not "looks
+    /// like 960×540" HiDPI), then the current refresh rate. nil: keep the current mode.
     public static func choose(
         from modes: [DisplayModeOption], current: DisplayModeOption?, tv: Resolution, limit: Resolution
     ) -> DisplayModeOption? {
@@ -58,12 +59,12 @@ public enum DisplayModeChooser {
 
     /// Whether `lhs` is a worse choice than `rhs`.
     private static func ranks(_ lhs: DisplayModeOption, below rhs: DisplayModeOption, current: DisplayModeOption?) -> Bool {
-        (lhs.isHiDPI ? 1 : 0, area(lhs), sameRefresh(lhs, current) ? 1 : 0)
-            < (rhs.isHiDPI ? 1 : 0, area(rhs), sameRefresh(rhs, current) ? 1 : 0)
+        (area(lhs.pixelSize), area(lhs.size), sameRefresh(lhs, current) ? 1 : 0)
+            < (area(rhs.pixelSize), area(rhs.size), sameRefresh(rhs, current) ? 1 : 0)
     }
 
-    private static func area(_ mode: DisplayModeOption) -> Int {
-        mode.pixelSize.width * mode.pixelSize.height
+    private static func area(_ size: Resolution) -> Int {
+        size.width * size.height
     }
 
     private static func sameRefresh(_ mode: DisplayModeOption, _ current: DisplayModeOption?) -> Bool {
