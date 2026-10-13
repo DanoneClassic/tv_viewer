@@ -167,9 +167,6 @@ public struct SenderSession: Sendable {
             return Transition(current, [.applyReceiverReport(report)])
         case .reconfigureRequested(let video):
             return Transition(.streaming(link, StreamStart(video: video, audio: config.audio)), [.sendStreamReconfigure(video)])
-        case .mirroringFailed:
-            // The protocol has no "internal error" BYE reason; protocol_error is the closest one.
-            return failed(.mirroring, current.teardown + [.sendBye(.protocolError), .closeConnection])
         default:
             return live(current, link, event, now) { .streaming($0, config) }
         }
@@ -189,6 +186,9 @@ public struct SenderSession: Sendable {
             return Transition(current, [.sendPong(t: t)])
         case .tick:
             return keepalive(current, link, now, rebuild)
+        case .mirroringFailed:
+            // The protocol has no "internal error" BYE reason; protocol_error is the closest one.
+            return failed(.mirroring, current.teardown + [.sendBye(.protocolError), .closeConnection])
         default:
             return anyConnected(current, event)
         }
