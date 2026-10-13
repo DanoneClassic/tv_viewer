@@ -403,11 +403,11 @@
       "deps": [
         "CP-A"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T4.5",
-      "title": "Receiver reports + keyframe requests wired end-to-end; `BitrateController` → `STREAM_RECONFIGURE`. `RECEIVER_REPORT.lateFrames` = late + stale frames (update docs/protocol.md)",
+      "title": "Receiver reports + keyframe requests wired end-to-end; `BitrateController` → `STREAM_RECONFIGURE`. `RECEIVER_REPORT.lateFrames` = late + stale frames (update docs/protocol.md). Suppress KEYFRAME_REQUEST while there is no video surface (declined-no-surface ≠ lost frame); one immediate request when the surface appears",
       "agent": "mac-engineer",
       "tier": "M",
       "deps": [
