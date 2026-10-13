@@ -1,7 +1,7 @@
 import CastDomain
 import Foundation
 
-/// User-facing strings. The text lives in mac/Resources/<lang>.lproj/Localizable.strings, which the
+/// User-facing strings. The text lives in mac/Resources/<lang>.lproj/Localizable.strings (+ .stringsdict), which the
 /// app bundle carries; views look it up by these keys and never write literals.
 public enum L10n {
     public static let allKeys = [
@@ -17,7 +17,11 @@ public enum L10n {
         "failure.protocolError", "failure.busy", "failure.mirroring",
     ]
 
-    /// The string for `key` in the user's language, with `%@` / `%d` filled from `arguments`.
+    /// Keys whose text depends on a count; they live in Localizable.stringsdict (one/few/many/other
+    /// in Russian), not in Localizable.strings.
+    public static let pluralKeys = ["pin.attempts"]
+
+    /// The string for `key` in the user's language, with `%@` / `%ld` filled from `arguments`.
     public static func string(_ key: String, _ arguments: CVarArg...) -> String {
         String(format: NSLocalizedString(key, comment: ""), arguments: arguments)
     }

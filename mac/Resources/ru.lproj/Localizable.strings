@@ -6,7 +6,6 @@
 "status.connected" = "Подключено к %@";
 "pin.title" = "Введите PIN, показанный на %@";
 "pin.placeholder" = "0000";
-"pin.attempts" = "Осталось попыток: %d";
 "pin.rejected" = "PIN состоит из 4 цифр.";
 "pin.checking" = "Проверяем…";
 "pin.submit" = "Связать";
@@ -22,8 +21,8 @@
 "failure.protocolError" = "Телевизор прислал неожиданный ответ.";
 "failure.busy" = "Телевизор занят другим Mac.";
 "failure.mirroring" = "Трансляция неожиданно остановилась.";
-"menu.addTV" = "Добавить ТВ…";
-"status.streaming" = "Экран на %@";
+"menu.addTV" = "Добавить телевизор…";
+"status.streaming" = "Трансляция на %@";
 "status.noAudio" = "Звук пропал. Изображение продолжается.";
 "action.startMirroring" = "Начать трансляцию";
 "action.stop" = "Остановить";
@@ -35,8 +34,8 @@
 "settings.profile.quality" = "Лучшее качество";
 "settings.audio" = "Передавать звук";
 "settings.display" = "Экран Mac";
-"settings.display.item" = "Экран %d (%d×%d)";
-"settings.display.main" = "Основной экран (%d×%d)";
+"settings.display.item" = "Экран %ld (%ld×%ld)";
+"settings.display.main" = "Основной экран (%ld×%ld)";
 "settings.launchAtLogin" = "Открывать при входе";
 "settings.launchAtLogin.failed" = "Не удалось изменить. Проверьте Системные настройки, Основные, Объекты входа.";
 "settings.appliesNext" = "Изменения вступят в силу при следующем запуске трансляции.";

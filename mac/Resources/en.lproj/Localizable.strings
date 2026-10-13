@@ -6,7 +6,6 @@
 "status.connected" = "Connected to %@";
 "pin.title" = "Enter the PIN shown on %@";
 "pin.placeholder" = "0000";
-"pin.attempts" = "Attempts left: %d";
 "pin.rejected" = "The PIN is 4 digits.";
 "pin.checking" = "Checking…";
 "pin.submit" = "Pair";
@@ -35,8 +34,8 @@
 "settings.profile.quality" = "Best quality";
 "settings.audio" = "Mirror sound";
 "settings.display" = "Mac display";
-"settings.display.item" = "Display %d (%d×%d)";
-"settings.display.main" = "Main display (%d×%d)";
+"settings.display.item" = "Display %ld (%ld×%ld)";
+"settings.display.main" = "Main display (%ld×%ld)";
 "settings.launchAtLogin" = "Open at login";
 "settings.launchAtLogin.failed" = "Could not change this. Check System Settings, General, Login Items.";
 "settings.appliesNext" = "Changes apply the next time mirroring starts.";
