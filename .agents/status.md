@@ -4,7 +4,7 @@
 
 ## Текущая точка
 - Тег `cp-A` (CP-A пройден вручную на эмуляторе). В свежем клоне: `git fetch origin tag cp-A`, иначе `make next` выдаёт CP-A.
-- T7.5, T4.4, T4.1–T4.3, T4.5, T4.6 смержены (M4 код готов, ждёт CP-B на Mac+эмуляторе). Mac-код T4.1–T4.3 не компилировался: чек-лист в `.agents/mac-check-M4.md`. В облаке теперь есть Android SDK (/opt/android-sdk) и Swift 6.1.2 для Linux (/opt/swift), ставятся в начале сессии; Gradle через init-script с зеркалом Google Maven Central.
+- T7.5, T4.4, T4.1–T4.6, T5.1, T5.2 смержены. Код M4 и M5 готов; CP-B и CP-C ждут Mac+эмулятор (в облаке нет KVM). Mac-код T4.1–T4.3 не компилировался: чек-лист в `.agents/mac-check-M4.md`. В облаке теперь есть Android SDK (/opt/android-sdk) и Swift 6.1.2 для Linux (/opt/swift), ставятся в начале сессии; Gradle через init-script с зеркалом Google Maven Central.
 
 ## Облачная среда (Linux)
 - Нет Mac и Android SDK. Невозможно: все Swift-задачи (T4.1, T4.2, T4.3, T4.5-Mac, Muter), Android-модули (:platform :presentation :app), эмулятор, чекпойнты CP-B+.

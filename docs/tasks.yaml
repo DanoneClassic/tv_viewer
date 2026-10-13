@@ -444,7 +444,7 @@
       "deps": [
         "CP-B"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T5.2",
@@ -454,7 +454,7 @@
       "deps": [
         "CP-B"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "CP-C",
