@@ -40,7 +40,8 @@ enum Composition {
             // docs/protocol.md §5.2: lowLatency is the default profile until the user picks another.
             autoStart: StreamAutoStart(settings: settings, display: display),
             power: WorkspacePowerEvents(),
-            network: PathMonitorEvents())
+            network: PathMonitorEvents(),
+            log: OSLogSessionLog())
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
         Task { await tick(driver) }
