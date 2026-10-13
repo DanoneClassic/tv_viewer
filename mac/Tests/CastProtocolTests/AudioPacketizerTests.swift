@@ -53,7 +53,7 @@ private func decode(_ datagrams: [Data]) throws -> [MediaPacket] {
     /// number of buffers received.
     @Test func timestampsFollowTheCaptureClockInSamples() throws {
         var packetizer = AudioPacketizer()
-        _ = try packetizer.datagrams(planar: planar(240), presentationTimeUs: 1_000_000)
+        _ = packetizer.datagrams(planar: planar(240), presentationTimeUs: 1_000_000)
 
         // 5 ms later: the next 240 frames follow without a hole.
         let next = try decode(packetizer.datagrams(planar: planar(240), presentationTimeUs: 1_005_000))
@@ -65,7 +65,7 @@ private func decode(_ datagrams: [Data]) throws -> [MediaPacket] {
     /// receiver's clock stays right.
     @Test func aHoleInTheCaptureIsFilledWithSilentPackets() throws {
         var packetizer = AudioPacketizer()
-        _ = try packetizer.datagrams(planar: planar(240), presentationTimeUs: 0)
+        _ = packetizer.datagrams(planar: planar(240), presentationTimeUs: 0)
 
         let packets = try decode(packetizer.datagrams(planar: planar(240), presentationTimeUs: 20_000))
 
@@ -78,14 +78,14 @@ private func decode(_ datagrams: [Data]) throws -> [MediaPacket] {
     @Test func aBufferWithTheWrongChannelCountProducesNothing() throws {
         var packetizer = AudioPacketizer()
 
-        let datagrams = try packetizer.datagrams(planar: [[Float](repeating: 0.1, count: 240)], presentationTimeUs: 0)
+        let datagrams = packetizer.datagrams(planar: [[Float](repeating: 0.1, count: 240)], presentationTimeUs: 0)
 
         #expect(datagrams.isEmpty)
     }
 
     @Test func theTimestampWrapsLikeTheHeaderField() throws {
         var packetizer = AudioPacketizer()
-        _ = try packetizer.datagrams(planar: planar(240), presentationTimeUs: 0)
+        _ = packetizer.datagrams(planar: planar(240), presentationTimeUs: 0)
 
         // 2^32 / 48000 s = 89478.485 s; a restart (hole beyond 100 ms) lands the index there.
         let micros: Int64 = 89_478_485_333_333 + 5_000
