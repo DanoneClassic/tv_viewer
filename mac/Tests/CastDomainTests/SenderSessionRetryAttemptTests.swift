@@ -76,3 +76,68 @@ private var helloWithToken: HelloRequest {
         #expect(harness.tick(at: 500) == [.openConnection(.service(name: "Bedroom"))])
     }
 }
+
+/// Every attempt that does not get through waits for the next one, until the 2 minutes are up.
+@Suite struct SenderSessionRetryFailureTests {
+    @Test(arguments: [SenderEvent.connectionFailed, .disconnected])
+    func anAttemptThatCannotConnectWaitsForTheNext(event: SenderEvent) throws {
+        var harness = try lostHarness()
+        harness.tick(at: 500)
+        harness.clock.set(ms: 700)
+
+        #expect(harness.send(event) == [])
+        #expect(harness.retryPhase == .waiting(untilMs: 1_700))
+    }
+
+    @Test func anAttemptDroppedDuringTheHandshakeWaitsForTheNext() throws {
+        var harness = try lostHarness()
+        harness.tick(at: 500)
+        harness.send(.connectionEstablished)
+        harness.clock.set(ms: 900)
+
+        #expect(harness.send(.disconnected) == [])
+        #expect(harness.retryPhase == .waiting(untilMs: 1_900))
+    }
+
+    /// docs/protocol.md §2.3: at most 5 s for HELLO_ACK; exactly 5 s is still in time.
+    @Test func anUnansweredHelloIsGivenUpAfterFiveSeconds() throws {
+        var harness = try lostHarness()
+        harness.tick(at: 500)
+        harness.clock.set(ms: 620)
+        harness.send(.connectionEstablished)
+
+        #expect(harness.tick(at: 5_620) == [])
+        #expect(harness.tick(at: 5_621) == [.closeConnection])
+        #expect(harness.retryPhase == .waiting(untilMs: 6_621))
+    }
+
+    /// The loss stood for a failure (the connection dropped): after the last attempt it is shown.
+    @Test func afterTwoMinutesOfFailedAttemptsTheLossIsShown() throws {
+        var harness = try lostHarness()
+        var opened = 0
+        var last: [SenderEffect] = []
+        while case .waiting(let due)? = harness.retryPhase {
+            if harness.tick(at: due) == [.openConnection(Fixture.tv.endpoint)] { opened += 1 }
+            last = harness.send(.connectionFailed)
+        }
+
+        #expect(opened == 16)
+        #expect(harness.label == "failed(connection)")
+        #expect(last == [.reportFailure(.connection)])
+    }
+
+    /// The TV said BYE user (its app went to the background): no failure to show, the menu is idle.
+    @Test func aTvThatLeftOnPurposeEndsIdleAfterTheLastAttempt() throws {
+        var harness = pairedHarness()
+        try harness.drive(to: "ready")
+        harness.send(.byeReceived(.user))
+        var last: [SenderEffect] = []
+        while case .waiting(let due)? = harness.retryPhase {
+            harness.tick(at: due)
+            last = harness.send(.connectionFailed)
+        }
+
+        #expect(harness.label == "idle")
+        #expect(last == [])
+    }
+}
