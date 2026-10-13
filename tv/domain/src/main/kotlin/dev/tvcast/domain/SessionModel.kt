@@ -151,7 +151,10 @@ sealed class SessionEvent(
     /** [Effect.AdmitParkedClient] made the parked sender the connected one; its frames are read from now on. */
     data object ParkedClientAdmitted : SessionEvent(fromPeer = false)
 
-    /** The receiver itself is shutting down (e.g. the app stops serving): end everything, admit no one. */
+    /**
+     * The receiver itself stops serving (the app left the foreground or is shutting down): the
+     * active sender hears BYE user, everything the session started is undone, and no one is admitted.
+     */
     data object ReceiverStopped : SessionEvent(fromPeer = false)
 
     /**
