@@ -16,9 +16,11 @@ TXT record:
 | `id` | `8c7e…` (UUID, lowercase) | stable receiver id (persisted on the TV) |
 | `nm` | `Living Room TV` | human name |
 | `md` | `Sony BRAVIA` | model (optional) |
-| `res` | `3840x2160` | max display resolution |
+| `res` | `3840x2160` | display mode the receiver announces (see below) |
 | `vc` | `h264,hevc` | supported video codecs |
 | `ac` | `pcm` | supported audio codecs |
+
+**Announced display mode** (`res` here and `HELLO_ACK.display`; T8.2): the panel's **physical** mode (not the UI size), if its hardware H.264 decoder accepts that size; otherwise the largest of 2160/1440/1080/720 lines with the panel's shape and an even width that the decoder accepts; otherwise 1280x720. A panel that reports no size is announced as 1920x1080, one that reports no refresh rate as 60 Hz (rounded to whole Hz).
 
 The sender also supports **manual entry** `host:port`, which is used when mDNS is blocked and on the emulator.
 
