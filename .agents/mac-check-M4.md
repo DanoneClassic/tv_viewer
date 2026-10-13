@@ -112,5 +112,10 @@ Known limits: display rows say "Display N (WxH)", not the monitor's name (`NSScr
 - `SMAppLaunchAtLogin.swift:20`: `setEnabled(false)` while `.requiresApproval` returns early and never unregisters the pending item.
 - `SettingsViewModel` reads `isEnabled` only at init/after a change; refresh on appear to catch changes made in System Settings.
 - `PreferredCaptureDisplay.pixelSize()` and `captureDisplayId()` read settings separately; a hot-plug between them can disagree — consider one snapshot.
-- `settings.display.*` strings: `%ld` instead of `%d` for Swift `Int`.
 - `SystemDisplayListTests.swift:9` skips without a display; run with one attached.
+
+## T6.3 localization (check on the Mac)
+1. `Localizable.stringsdict` is only parsed on Linux, never resolved. In the bundled app (`make mac-app`) enter a wrong PIN and look at "attempts left" in both languages: en "2 attempts left" / "1 attempt left"; ru "Осталось 3 попытки", "Осталось 2 попытки", "Осталась 1 попытка" (switch with System Settings, General, Language, or `-AppleLanguages (ru)`). Check that `bundle.sh` copies the `.stringsdict` files next to `Localizable.strings` and that `L10n.string("pin.attempts", n)` (an `Int`, `%ld`) picks the plural form.
+2. `settings.display.*` now use `%ld`; confirm "Display 2 (2560×1440)" renders with real sizes.
+3. Wording changes in ru: "Добавить телевизор…" (was "ТВ"), "Трансляция на %@" (was "Экран на %@"). Terminology: ru "телевизор" and "трансляция" everywhere, "Связать" for pairing on both sides. Check that the longer strings fit the 300 pt menu width.
+4. "Displays" (`menu.devices`) still names the TV list; see item 6 of the T6.1 list.
