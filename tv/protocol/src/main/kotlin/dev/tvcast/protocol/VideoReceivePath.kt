@@ -18,7 +18,8 @@ data class VideoReport(val received: Long, val lost: Long, val lateFrames: Long)
  * The receiver's video path from one UDP datagram to the decoder (docs/protocol.md §3.1, §4
  * rules 1-5): decode the header, count the packet for loss, reassemble, and let the
  * [DecodabilityGate] admit the frame, losses first. A frame the [sink] declines is a lost
- * frame too, so the gate closes until the next keyframe.
+ * frame too, so the gate closes until the next keyframe, unless the sink has no surface to render to
+ * (docs/protocol.md §4.9): then nothing is judged and nothing is requested until a surface appears.
  *
  * Datagrams that are not video (audio, malformed) are ignored here.
  *
@@ -41,14 +42,17 @@ class VideoReceivePath(
         val packet = (MediaPacket.decode(datagram) as? MediaDecodeResult.Ok)?.packet ?: return false
         if (packet.header.stream != Stream.VIDEO) return false
         loss.onPacket(packet.header.sequence)
-        val admitted = gate.admit(reassembler.accept(packet, nowMs), nowMs)
+        val outcome = reassembler.accept(packet, nowMs)
+        // Nothing can be shown, so nothing is decided: onSurfaceAvailable closes the gate when that changes.
+        if (!sink.canRender) return false
+        val admitted = gate.admit(outcome, nowMs)
         val frame = admitted.frame ?: return admitted.sendKeyframeRequest
-        val declinedRequest = !sink.offer(frame) && gate.onFrameLost(nowMs)
+        val declinedRequest = !sink.offer(frame) && sink.canRender && gate.onFrameLost(nowMs)
         return admitted.sendKeyframeRequest || declinedRequest
     }
 
     /** A video surface appeared (docs/protocol.md §4.9); true when KEYFRAME_REQUEST should be sent now. */
-    fun onSurfaceAvailable(nowMs: Long): Boolean = false
+    fun onSurfaceAvailable(nowMs: Long): Boolean = gate.onFrameLost(nowMs)
 
     /** The counts since the previous report; the next report starts from zero. */
     fun takeReport(): VideoReport {
