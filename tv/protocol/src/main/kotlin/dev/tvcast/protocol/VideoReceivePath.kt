@@ -14,8 +14,18 @@ fun interface VideoFrameSink {
 /** The video side of RECEIVER_REPORT (docs/protocol.md §2.2), since the previous report. */
 data class VideoReport(val received: Long, val lost: Long, val lateFrames: Long)
 
-/** What was measured on the video path since the previous call to [VideoReceivePath.takeMeasurements]. */
-data class VideoMeasurements(val jitterMs: Long)
+/**
+ * What was measured on the video path since the previous call to [VideoReceivePath.takeMeasurements]
+ * (docs/protocol.md §4.8, §4.10): [jitterMs] and [decodeMs] go into RECEIVER_REPORT; with the
+ * [renderedFrames] and video [bytes] received over [windowMs] they feed the debug HUD.
+ */
+data class VideoMeasurements(
+    val jitterMs: Long,
+    val decodeMs: Long,
+    val renderedFrames: Long,
+    val bytes: Long,
+    val windowMs: Long,
+)
 
 /**
  * The receiver's video path from one UDP datagram to the decoder (docs/protocol.md §3.1, §4
@@ -32,11 +42,18 @@ class VideoReceivePath(
     private val sink: VideoFrameSink,
     staleLimitMs: Long = FrameReassembler.DEFAULT_STALE_LIMIT_MS,
     keyframeRequestIntervalMs: Long = KeyframeRequestLimiter.DEFAULT_MIN_INTERVAL_MS,
+    /** Where the decoder reports when frames were rendered (see [RenderTimings]); thread-safe, unlike the rest. */
+    private val timings: RenderTimings = RenderTimings(),
 ) {
     private val loss = LossTracker()
     private val reassembler = FrameReassembler(staleLimitMs)
     private val gate = DecodabilityGate(KeyframeRequestLimiter(keyframeRequestIntervalMs))
     private val jitter = JitterMeter()
+
+    /** Video bytes received in the current measurement window, which began at [windowStartMs] (null until the first one). */
+    private var bytes = 0L
+    private var windowStartMs: Long? = null
+    private var lastDatagramMs = 0L
 
     /** Late and stale frames already reported. */
     private var reportedDiscards = 0L
@@ -45,6 +62,7 @@ class VideoReceivePath(
     fun onDatagram(datagram: ByteArray, nowMs: Long): Boolean {
         val packet = (MediaPacket.decode(datagram) as? MediaDecodeResult.Ok)?.packet ?: return false
         if (packet.header.stream != Stream.VIDEO) return false
+        countBytes(datagram.size, nowMs)
         loss.onPacket(packet.header.sequence)
         val outcome = reassembler.accept(packet, nowMs)
         outcome.completed?.let { jitter.onFrame(it.timestamp, nowMs) }
@@ -68,6 +86,27 @@ class VideoReceivePath(
         return report
     }
 
-    /** The measurements since the previous call; the next ones start from zero. */
-    fun takeMeasurements(): VideoMeasurements = VideoMeasurements(jitter.take())
+    /**
+     * The measurements since the previous call, which ends their window at [nowMs] (by default the
+     * last video datagram); the next ones start from zero.
+     */
+    fun takeMeasurements(nowMs: Long = lastDatagramMs): VideoMeasurements {
+        val rendered = timings.take()
+        val measurements = VideoMeasurements(
+            jitterMs = jitter.take(),
+            decodeMs = rendered.decodeMs,
+            renderedFrames = rendered.frames,
+            bytes = bytes,
+            windowMs = windowStartMs?.let { nowMs - it } ?: 0,
+        )
+        bytes = 0
+        windowStartMs = nowMs
+        return measurements
+    }
+
+    private fun countBytes(size: Int, nowMs: Long) {
+        bytes += size
+        lastDatagramMs = nowMs
+        if (windowStartMs == null) windowStartMs = nowMs
+    }
 }
