@@ -74,3 +74,23 @@ Feature: Loss tracking
       | sequences                 | received | lost  | note                                                        |
       | 0,30000,60000,0           | 4        | 65533 | 0 again after the ring went round is fresh, not a repeat    |
       | 100,30000,60000,200,100   | 5        | 65633 | 100 was skipped in the latest lap, so its late arrival is fresh |
+
+  Rule: each RECEIVER_REPORT counts only what arrived since the previous report
+
+  @protocol-2.2
+  Scenario Outline: taking a report starts the next one from zero but keeps the sequence history
+    Given a loss tracker for the video stream
+    And packets with sequence <before> have arrived in that order
+    When a receiver report is taken
+    And packets with sequence <after> arrive in order
+    Then the report has received <firstReceived> and lost <firstLost>
+    And the next report has received <received> and lost <lost>
+
+    Examples: counts restart at every report
+      | before | after | firstReceived | firstLost | received | lost | note                                                       |
+      | 0,1,2  | 3,4   | 3             | 0         | 2        | 0    | received restarts from zero                                |
+      | 0,2    | 3     | 2             | 1         | 1        | 0    | lost restarts from zero                                    |
+      | 0,1,2  | 4     | 3             | 0         | 1        | 1    | a gap across the boundary is counted once, in the new report |
+      | 0,2    | 1     | 2             | 1         | 1        | 0    | a late fill is received now; its loss stays in the old one |
+      | 0,1    | 1     | 2             | 0         | 0        | 0    | a duplicate across the boundary is still a duplicate       |
+      | 0,1    |       | 2             | 0         | 0        | 0    | an idle interval reports nothing                           |
