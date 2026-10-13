@@ -10,6 +10,7 @@ import dev.tvcast.domain.PairingBackoff
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
 import dev.tvcast.domain.ReceiverIdentity
+import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
@@ -59,6 +60,10 @@ class SessionHarness(
     var backoff: PairingBackoff = PairingBackoff()
         private set
 
+    /** What the TV tells the user about the most recent event's chain (an error, say), or null. */
+    var notice: ReceiverNotice? = null
+        private set
+
     /** The PIN currently displayed on the TV, or null. */
     var pinOnScreen: String? = null
         private set
@@ -97,14 +102,17 @@ class SessionHarness(
     fun on(event: SessionEvent, at: Long = now): SessionHarness {
         now = at
         val chain = mutableListOf<Effect>()
+        var told: ReceiverNotice? = null
         var next: SessionEvent? = event
         while (next != null) {
             val transition = session.transition(state, next, at, backoff)
             state = transition.state
             backoff = transition.backoff
+            transition.notice?.let { told = it }
             next = performUntilAnswered(transition.effects, chain)
         }
         effects = chain
+        notice = told
         return this
     }
 
