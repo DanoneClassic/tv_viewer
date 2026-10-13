@@ -11,7 +11,8 @@ import Testing
 
     @Test func theFirstSampleSeedsTheEstimate() {
         var estimator = RoundTripEstimator()
-        #expect(estimator.record(sentAt: 1_000, now: 1_024))
+        let accepted = estimator.record(sentAt: 1_000, now: 1_024)
+        #expect(accepted)
         #expect(estimator.smoothedMs == 24)
         #expect(estimator.roundedMs == 24)
     }
@@ -44,13 +45,15 @@ import Testing
     @Test func ignoresAPongFromTheFuture() {
         var estimator = RoundTripEstimator()
         estimator.record(sentAt: 1_000, now: 1_020)
-        #expect(!estimator.record(sentAt: 2_001, now: 2_000))
+        let accepted = estimator.record(sentAt: 2_001, now: 2_000)
+        #expect(!accepted)
         #expect(estimator.smoothedMs == 20)
     }
 
     @Test func acceptsAPongAnsweredInTheSameMillisecond() {
         var estimator = RoundTripEstimator()
-        #expect(estimator.record(sentAt: 1_000, now: 1_000))
+        let accepted = estimator.record(sentAt: 1_000, now: 1_000)
+        #expect(accepted)
         #expect(estimator.smoothedMs == 0)
     }
 
@@ -59,7 +62,8 @@ import Testing
     func ignoresAPongNotNewerThanTheLastOne(sentAt: Int64, now: Int64) {
         var estimator = RoundTripEstimator()
         estimator.record(sentAt: 1_000, now: 1_020)
-        #expect(!estimator.record(sentAt: sentAt, now: now))
+        let accepted = estimator.record(sentAt: sentAt, now: now)
+        #expect(!accepted)
         #expect(estimator.smoothedMs == 20)
     }
 
