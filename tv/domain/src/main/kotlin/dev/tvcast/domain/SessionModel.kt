@@ -148,6 +148,13 @@ sealed class SessionEvent(
     /** Another sender connected while a session is already active; it is not read from. */
     data object SecondClientConnected : SessionEvent(fromPeer = false)
 
+    /**
+     * The parked sender's first frame, the only one read while it waits, is a HELLO from
+     * [senderId] (docs/protocol.md §2.3 "Same sender back", T8.8). The frame itself is still the
+     * parked sender's first frame once it is let in.
+     */
+    data class ParkedHelloRead(val senderId: String) : SessionEvent(fromPeer = false)
+
     /** [Effect.AdmitParkedClient] made the parked sender the connected one; its frames are read from now on. */
     data object ParkedClientAdmitted : SessionEvent(fromPeer = false)
 

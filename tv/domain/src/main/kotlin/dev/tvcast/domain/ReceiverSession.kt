@@ -9,6 +9,7 @@ import dev.tvcast.domain.SessionEvent.KeyframeRequested
 import dev.tvcast.domain.SessionEvent.MediaStarted
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
 import dev.tvcast.domain.SessionEvent.ParkedClientAdmitted
+import dev.tvcast.domain.SessionEvent.ParkedHelloRead
 import dev.tvcast.domain.SessionEvent.PingReceived
 import dev.tvcast.domain.SessionEvent.PongReceived
 import dev.tvcast.domain.SessionEvent.ProtocolErrorReceived
@@ -63,6 +64,7 @@ class ReceiverSession(
         val next = when (event) {
             SecondClientConnected -> secondClient(state, now)
             ParkedClientAdmitted -> Next(state.withParked(null))
+            is ParkedHelloRead -> sameSenderBack(state, event.senderId, now)
             ReceiverStopped -> stopped(state)
             else -> {
                 val ended = active(state, event, now, current)
@@ -110,6 +112,25 @@ class ReceiverSession(
         state == Advertising -> Next(state)
         state.parkedSince == null -> Next(state.withParked(now), listOf(Effect.ParkSecondClient))
         else -> Next(state, listOf(Effect.RejectSecondClient))
+    }
+
+    /**
+     * docs/protocol.md §2.3 "Same sender back": a waiting sender that says HELLO as the very sender
+     * the active session serves is that sender come back, and the active session its dead
+     * connection. It ends at once, as a dropped connection would but without a word to anyone (no
+     * BYE to a connection nobody reads, no error on screen), and the waiting sender is let in.
+     * Anyone else keeps waiting out the grace.
+     */
+    private fun sameSenderBack(state: SessionState, senderId: String, now: Long): Next {
+        if (state.parkedSince == null || senderOf(state) != senderId) return Next(state)
+        return parkedAfter(state.parkedSince, ParkedHelloRead(senderId), closed(state), now)
+    }
+
+    private fun senderOf(state: SessionState): String? = when (state) {
+        is ShowingPin -> state.senderId
+        is Connected -> state.senderId
+        is Streaming -> state.senderId
+        Advertising, is Handshaking -> null
     }
 
     /**
