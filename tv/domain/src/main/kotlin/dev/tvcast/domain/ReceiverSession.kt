@@ -64,7 +64,7 @@ class ReceiverSession(
             ReceiverStopped -> Transition(Advertising, state.teardown + dropParked(state))
             else -> parkedAfter(state.parkedSince, event, active(state, event, now, current), now)
         }
-        // Only a PAIR_CONFIRM on the PIN screen settles a pairing window, so only it moves the back-off.
+        // Only a PAIR_CONFIRM on the PIN screen (a proof, right or wrong) moves the back-off.
         return if (state is ShowingPin && event is PairConfirmReceived) result else result.copy(backoff = current)
     }
 
@@ -133,7 +133,7 @@ class ReceiverSession(
         isTrusted(hello.senderId, hello.pairingToken) ->
             Transition(connectedAt(hello.senderId, now), listOf(Effect.SendHelloAck(HelloStatus.OK, identity)))
         backoff.isLocked(now) -> pairingLocked()
-        else -> startPairing(hello, now)
+        else -> startPairing(hello, now, backoff.attemptsLeft)
     }
 
     /**
@@ -157,11 +157,12 @@ class ReceiverSession(
         return constantTimeEquals(stored.encodeToByteArray(), (presented ?: return false).encodeToByteArray())
     }
 
-    private fun startPairing(hello: HelloReceived, now: Long): Transition {
+    /** A new window, with only the [attemptsLeft] that earlier windows did not spend (docs/protocol.md §2.4). */
+    private fun startPairing(hello: HelloReceived, now: Long, attemptsLeft: Int): Transition {
         val pin = pins.next()
         val nonce = nonces.next()
         return Transition(
-            ShowingPin(hello.senderId, hello.senderName, pin, nonce, attemptsLeft = PAIRING_ATTEMPTS, since = now),
+            ShowingPin(hello.senderId, hello.senderName, pin, nonce, attemptsLeft = attemptsLeft, since = now),
             listOf(
                 Effect.SendHelloAck(HelloStatus.PAIRING_REQUIRED, identity, nonce),
                 Effect.ShowPin(pin, hello.senderName),
@@ -177,12 +178,17 @@ class ReceiverSession(
             else -> anyActive(state, event)
         }
 
-    /** Settles the window on its last attempt: a success resets the back-off, running out counts as a failure. */
+    /**
+     * A success resets the back-off; a wrong proof is counted receiver-wide, and the one that uses up
+     * the window's last attempt is a failure.
+     */
     private fun pairConfirm(state: ShowingPin, proof: String, now: Long, backoff: PairingBackoff): Transition {
         if (verifier.verify(state.pin, state.nonce, state.senderId, proof)) return paired(state, now)
         val attemptsLeft = state.attemptsLeft - 1
         val result = Effect.SendPairResult(ok = false, pairingToken = null, attemptsLeft = attemptsLeft)
-        if (attemptsLeft > 0) return Transition(state.copy(attemptsLeft = attemptsLeft), listOf(result), backoff)
+        if (attemptsLeft > 0) {
+            return Transition(state.copy(attemptsLeft = attemptsLeft), listOf(result), backoff.wrongProof(now))
+        }
         return Transition(
             Advertising,
             listOf(result, Effect.HidePin, Effect.SendBye(ByeReason.PAIRING_FAILED), Effect.CloseConnection),
@@ -284,9 +290,6 @@ class ReceiverSession(
          * the sender's 5 s wait for HELLO_ACK.
          */
         const val RECONNECT_GRACE_MILLIS = 500L
-
-        /** docs/protocol.md §2.4: 3 attempts per nonce. */
-        private const val PAIRING_ATTEMPTS = 3
 
         /** docs/protocol.md §2.3 "Handshake timeout". */
         private const val HANDSHAKE_TIMEOUT_MS = 5_000L
