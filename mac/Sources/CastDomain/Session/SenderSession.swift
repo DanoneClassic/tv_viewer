@@ -90,12 +90,13 @@ public struct SenderSession: Sendable {
         }
     }
 
-    func hello(for tv: TVDevice) -> HelloRequest {
+    func hello(for tv: TVDevice, intent: HelloIntent = .user) -> HelloRequest {
         HelloRequest(
             protocolVersion: identity.protocolVersion,
             deviceId: identity.deviceId,
             deviceName: identity.deviceName,
-            pairingToken: trustStore.pairingToken(forReceiver: tv.id)
+            pairingToken: trustStore.pairingToken(forReceiver: tv.id),
+            intent: intent
         )
     }
 
@@ -109,6 +110,8 @@ public struct SenderSession: Sendable {
         switch event {
         case .helloAckReceived(let ack):
             return helloAck(current, ack, tv, now)
+        case .byeReceived(.user):
+            return failed(.tvAppNotOpen, [.closeConnection])
         case .tick:
             return failIfOverdue(current, since: helloSentAt, limitMs: Self.handshakeTimeoutMs, now)
         default:

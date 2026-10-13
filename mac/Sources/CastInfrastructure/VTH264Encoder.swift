@@ -53,7 +53,8 @@ public final class VTH264Encoder: VideoEncoder, @unchecked Sendable {
     }
 
     public func encode(_ frame: CapturedFrame<PixelBufferImage>, forceKeyframe: Bool) async throws -> EncodedFrame? {
-        try await withCheckedThrowingContinuation { continuation in
+        PixelBufferColour.tagBT709(frame.image.pixelBuffer)
+        return try await withCheckedThrowingContinuation { continuation in
             let reply = EncodeReply(continuation)
             let submitted: Result<Void, VideoEncoderError> = lock.withLock {
                 guard let session else { return .failure(.invalidated) }

@@ -14,6 +14,8 @@ enum Composition {
     struct Models {
         let menu: MenuBarViewModel
         let settings: SettingsViewModel
+        /// Puts the Mac display mode back on quit (T8.7).
+        let displayMatch: DisplayModeMatcher
     }
 
     static func makeModels() -> Models {
@@ -21,6 +23,7 @@ enum Composition {
         let displays = SystemDisplayList()
         // One object answers both "what size is the stream planned from" and "what is captured".
         let display = PreferredCaptureDisplay(settings: settings, displays: displays)
+        let displayMatch = DisplayModeMatcher(modes: CGDisplayModes(), displayId: { display.displayIdToSwitch() })
         let keychain = KeychainTrustStore()
         let session = SenderSession(
             identity: SenderIdentity(
@@ -38,15 +41,19 @@ enum Composition {
             trustSaver: keychain,
             mirroring: MacMirroringFactory(display: display),
             // docs/protocol.md §5.2: lowLatency is the default profile until the user picks another.
-            autoStart: StreamAutoStart(settings: settings, display: display),
+            autoStart: StreamAutoStart(settings: settings, display: display, matcher: displayMatch),
             power: WorkspacePowerEvents(),
-            network: PathMonitorEvents())
+            network: PathMonitorEvents(),
+            log: OSLogSessionLog(),
+            activity: ProcessActivityAssertion(),
+            displayMatch: displayMatch)
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
         Task { await tick(driver) }
         return Models(
             menu: viewModel,
-            settings: SettingsViewModel(settings: settings, displays: displays, launchAtLogin: SMAppLaunchAtLogin()))
+            settings: SettingsViewModel(settings: settings, displays: displays, launchAtLogin: SMAppLaunchAtLogin()),
+            displayMatch: displayMatch)
     }
 
     private static func tick(_ driver: SessionDriver) async {

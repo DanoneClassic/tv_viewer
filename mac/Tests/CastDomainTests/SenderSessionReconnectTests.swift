@@ -20,7 +20,7 @@ func reconnection(_ state: SenderState) -> Reconnection? {
     @Test(arguments: [
         ("streaming", SenderEvent.disconnected, [SenderEffect.stopMirroring]),
         ("ready", .disconnected, []),
-        ("streaming", .byeReceived(.user), [.stopMirroring, .closeConnection]),
+        ("streaming", .byeReceived(.timeout), [.stopMirroring, .closeConnection]),
         ("ready", .byeReceived(.timeout), [.closeConnection]),
         ("streaming", .byeReceived(.protocolError), [.stopMirroring, .closeConnection]),
     ])
@@ -66,6 +66,18 @@ func reconnection(_ state: SenderState) -> Reconnection? {
         harness.send(event)
 
         #expect(harness.label == label)
+    }
+
+    /// ADR-007: BYE user means the person at the TV left the app; the Mac goes idle at once.
+    @Test(arguments: ["ready", "streaming"])
+    func aTvThatSaysByeUserIsNotRetried(stateName: String) throws {
+        var harness = pairedHarness()
+        try harness.drive(to: stateName)
+
+        let effects = harness.send(.byeReceived(.user))
+
+        #expect(harness.label == "idle")
+        #expect(effects == (stateName == "streaming" ? [.stopMirroring] : []) + [.closeConnection])
     }
 
     @Test func aTvThatWasNeverPairedIsNotRetried() throws {

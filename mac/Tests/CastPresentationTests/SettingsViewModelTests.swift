@@ -62,6 +62,23 @@ private let external = DisplayOption(id: 7, size: Resolution(width: 3840, height
         #expect(rig.store.load().audioEnabled == enabled)
     }
 
+    // MARK: match TV (T8.7)
+
+    @Test(arguments: [true, false])
+    func theMatchTvSwitchIsShownAndSaved(enabled: Bool) {
+        let rig = Rig(saved: StreamPreferences(profile: .lowLatency, audioEnabled: true, displayId: nil, matchTV: !enabled))
+        #expect(rig.viewModel.matchTV == !enabled)
+
+        rig.viewModel.setMatchTV(enabled)
+
+        #expect(rig.viewModel.matchTV == enabled)
+        #expect(rig.store.load().matchTV == enabled)
+    }
+
+    @Test func theMatchTvRowHasItsOwnString() {
+        #expect(L10n.allKeys.contains("settings.matchTV"))
+    }
+
     @Test func profileAndSoundChangesDoNotDisturbEachOther() {
         let rig = Rig()
 

@@ -620,7 +620,7 @@
     },
     {
       "id": "T8.7",
-      "title": "mac \"Match TV\" display mode (AirPlay-style): while mirroring, switch the captured display to a mode with the TV's aspect ratio (CGConfigureDisplayWithDisplayMode, `.forSession`), restore it on stop/failure/sleep/quit; setting on by default; letterbox (T8.2) stays the fallback",
+      "title": "mac \"Match TV\" display mode (AirPlay-style): while mirroring, switch the captured display to a mode with the TV's aspect ratio (CGConfigureDisplayWithDisplayMode, `.forAppOnly`), restore it on stop/failure/sleep/quit; setting on by default; letterbox (T8.2) stays the fallback",
       "agent": "mac-engineer",
       "tier": "L",
       "deps": [

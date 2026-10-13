@@ -33,6 +33,7 @@ Feature: Sender session state machine
       | state        | event                                          | nextState              | effect                     |
       | connecting   | the TCP connection fails                       | failed(connection)     | an error is shown          |
       | handshaking  | HELLO_ACK with status version_mismatch is received | failed(version_mismatch) | BYE is sent, an error is shown |
+      | handshaking  | BYE with reason user is received               | failed(tv_app_not_open) | the connection is closed, an error is shown |
 
     Examples: streaming ends
       | state      | event                                              | nextState              | effect                  |
