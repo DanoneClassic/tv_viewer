@@ -15,17 +15,20 @@ public final class SessionDriver: Sendable {
     private let inbound: AsyncStream<SenderEvent>.Continuation
 
     /// Without `mirroring`, the stream effects reach no pipeline (the session still runs).
+    /// Without `autoStart`, a connected session waits for `startRequested`.
     public init(
         session: SenderSession,
         connector: any ControlConnector,
         trustSaver: any TrustSaver,
-        mirroring: (any MirroringFactory)? = nil
+        mirroring: (any MirroringFactory)? = nil,
+        autoStart: StreamAutoStart? = nil
     ) {
         let (events, inbound) = AsyncStream.makeStream(of: SenderEvent.self)
         let (updates, outbound) = AsyncStream.makeStream(of: SessionUpdate.self)
         let worker = SessionWorker(
             session: session, connector: connector, trustSaver: trustSaver,
-            media: MirroringRunner(factory: mirroring, inbound: inbound), inbound: inbound, outbound: outbound
+            media: MirroringRunner(factory: mirroring, inbound: inbound), autoStart: autoStart,
+            inbound: inbound, outbound: outbound
         )
         Task {
             for await event in events { await worker.process(event) }
@@ -47,6 +50,7 @@ private actor SessionWorker {
     private let connector: any ControlConnector
     private let trustSaver: any TrustSaver
     private let media: MirroringRunner
+    private let autoStart: StreamAutoStart?
     private let inbound: AsyncStream<SenderEvent>.Continuation
     private let outbound: AsyncStream<SessionUpdate>.Continuation
     private var connection: (any ControlConnection)?
@@ -59,6 +63,7 @@ private actor SessionWorker {
         connector: any ControlConnector,
         trustSaver: any TrustSaver,
         media: MirroringRunner,
+        autoStart: StreamAutoStart?,
         inbound: AsyncStream<SenderEvent>.Continuation,
         outbound: AsyncStream<SessionUpdate>.Continuation
     ) {
@@ -66,17 +71,20 @@ private actor SessionWorker {
         self.connector = connector
         self.trustSaver = trustSaver
         self.media = media
+        self.autoStart = autoStart
         self.inbound = inbound
         self.outbound = outbound
     }
 
     func process(_ event: SenderEvent) async {
+        let previous = session.state
         let effects = session.handle(event)
         for effect in effects {
             await perform(effect)
             await media.perform(effect, receiver: endpoint)
         }
         outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
+        if let next = autoStart?.event(from: previous, to: session.state) { inbound.yield(next) }
     }
 
     private func perform(_ effect: SenderEffect) async {
