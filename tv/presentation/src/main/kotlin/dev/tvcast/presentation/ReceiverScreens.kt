@@ -39,7 +39,7 @@ fun ReceiverScreen(state: ReceiverUiState, onVideoSurface: (Surface?) -> Unit = 
             is ReceiverUiState.Idle -> IdleScreen(state.deviceName)
             is ReceiverUiState.Pairing -> PairingScreen(state.pin, state.senderName)
             ReceiverUiState.Connected -> CalmScreen(stringResource(R.string.connected_title), hint = null)
-            ReceiverUiState.Streaming -> Unit
+            is ReceiverUiState.Streaming, is ReceiverUiState.Error -> Unit
         }
     }
 }
