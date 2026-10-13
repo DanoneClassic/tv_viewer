@@ -26,6 +26,9 @@ import dev.tvcast.domain.LifecycleEvent
 class ReceiverService : Service() {
     private val app: TvCastApplication get() = application as TvCastApplication
 
+    /** Whether this instance told the driver it started; only then may its end stop serving (the activity may serve meanwhile). */
+    private var reportedStart = false
+
     override fun onCreate() {
         super.onCreate()
         try {
@@ -37,12 +40,13 @@ class ReceiverService : Service() {
             return
         }
         app.lifecycle.report(LifecycleEvent.ServiceStarted)
+        reportedStart = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
-        app.lifecycle.report(LifecycleEvent.ServiceStopped)
+        if (reportedStart) app.lifecycle.report(LifecycleEvent.ServiceStopped)
         super.onDestroy()
     }
 
