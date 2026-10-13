@@ -39,6 +39,11 @@ public final class InMemoryTrustStore: TrustStore, @unchecked Sendable {
     public func save(token: String, forReceiver receiverId: String) {
         lock.withLock { tokens[receiverId] = token }
     }
+
+    /// The user removed the pairing (e.g. in Keychain Access).
+    public func remove(forReceiver receiverId: String) {
+        _ = lock.withLock { tokens.removeValue(forKey: receiverId) }
+    }
 }
 
 /// A deterministic stand-in for the HMAC proof (docs/protocol.md §2.4). The real signer lives

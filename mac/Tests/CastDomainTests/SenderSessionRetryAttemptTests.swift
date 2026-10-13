@@ -141,3 +141,73 @@ private var helloWithToken: HelloRequest {
         #expect(last == [])
     }
 }
+
+/// What the TV answers a retry decides whether it goes on: a retry never asks for a PIN.
+@Suite struct SenderSessionRetryAnswerTests {
+    /// A retry that reached the TV and said HELLO at 500 ms.
+    private func handshakingRetry() throws -> SessionHarness {
+        var harness = try lostHarness()
+        harness.tick(at: 500)
+        harness.send(.connectionEstablished)
+        return harness
+    }
+
+    /// The TV forgot this Mac: the retry ends quietly and the TV leaves its PIN screen.
+    @Test func aTvThatWantsAPinStopsTheRetryWithoutAPrompt() throws {
+        var harness = try handshakingRetry()
+
+        let effects = harness.send(.helloAckReceived(Fixture.ack(.pairingRequired, nonce: Fixture.nonce)))
+
+        #expect(harness.label == "idle")
+        #expect(effects == [.sendBye(.user), .closeConnection])
+    }
+
+    @Test func aVersionMismatchStopsTheRetryAndIsShown() throws {
+        var harness = try handshakingRetry()
+
+        let effects = harness.send(.helloAckReceived(Fixture.ack(.versionMismatch)))
+
+        #expect(harness.label == "failed(version_mismatch)")
+        #expect(effects == [.sendBye(.versionMismatch), .closeConnection, .reportFailure(.versionMismatch)])
+    }
+
+    @Test(arguments: [ByeReason.busy, .user, .timeout, .protocolError])
+    func aByeThatIsNoVerdictWaitsForTheNextAttempt(reason: ByeReason) throws {
+        var harness = try handshakingRetry()
+        harness.clock.set(ms: 1_000)
+
+        #expect(harness.send(.byeReceived(reason)) == [.closeConnection])
+        #expect(harness.retryPhase == .waiting(untilMs: 2_000))
+    }
+
+    @Test(arguments: [(ByeReason.versionMismatch, SessionFailure.versionMismatch), (.pairingFailed, .pairingFailed)])
+    func aVerdictByeStopsTheRetryAndIsShown(reason: ByeReason, failure: SessionFailure) throws {
+        var harness = try handshakingRetry()
+
+        let effects = harness.send(.byeReceived(reason))
+
+        #expect(harness.session.state == .failed(failure))
+        #expect(effects == [.closeConnection, .reportFailure(failure)])
+    }
+
+    @Test(arguments: [SenderEvent.protocolErrorReceived, .unknownMessageReceived])
+    func aMalformedHandshakeStopsTheRetry(event: SenderEvent) throws {
+        var harness = try handshakingRetry()
+
+        let effects = harness.send(event)
+
+        #expect(harness.label == "failed(protocol_error)")
+        #expect(effects == [.sendBye(.protocolError), .closeConnection, .reportFailure(.protocolError)])
+    }
+
+    /// The pairing was removed while waiting: no attempt without a token, the loss is shown.
+    @Test func aRemovedTokenEndsTheRetryAtItsNextAttempt() throws {
+        var harness = try lostHarness()
+        harness.trustStore.remove(forReceiver: Fixture.tv.id)
+
+        let effects = harness.tick(at: 500)
+
+        #expect(harness.label == "failed(connection)")
+        #expect(effects == [.reportFailure(.connection)])
+    }
+}
