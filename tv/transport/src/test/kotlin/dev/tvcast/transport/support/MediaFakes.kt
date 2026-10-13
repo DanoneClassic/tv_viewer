@@ -16,6 +16,7 @@ class RecordingVideoSink(
     private val declined: Set<Long> = emptySet(),
     private val throwing: Set<Long> = emptySet(),
     private val failOnStart: Boolean = false,
+    private val failOnStop: Boolean = false,
 ) : VideoSink {
     /** Whether there is a surface to render to; declined frames are then not losses (docs/protocol.md §4.9). */
     @Volatile
@@ -47,6 +48,7 @@ class RecordingVideoSink(
 
     override fun stop() {
         stops++
+        if (failOnStop) throw IllegalStateException("decoder already broken")
     }
 }
 
@@ -71,4 +73,10 @@ class MediaSender(private val port: Int) : AutoCloseable {
     }
 
     override fun close() = socket.close()
+}
+
+/** One audio packet on the wire (docs/protocol.md §3.1, §3.3): 5 ms of PCM at sample index [timestamp]. */
+fun audioDatagram(sequence: Int, timestamp: Long, pcm: ByteArray = ByteArray(960)): ByteArray {
+    val header = MediaPacketHeader(Stream.AUDIO, false, false, sequence and 0xFFFF, sequence.toLong(), timestamp, 0, 1)
+    return MediaPacket(header, pcm).encode()
 }

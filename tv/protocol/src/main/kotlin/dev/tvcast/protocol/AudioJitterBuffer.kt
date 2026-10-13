@@ -14,6 +14,10 @@ package dev.tvcast.protocol
  * packet type [T] so it makes no assumption about how audio payloads are
  * represented; callers (:transport / :platform) supply the fixed-size PCM
  * chunks described in docs/protocol.md §3.3.
+ *
+ * Not thread-safe, by design: it has exactly one owner, [AudioReceivePath],
+ * which in turn is only reached through :transport's AudioPlayoutBuffer and
+ * its single lock (the UDP receive thread pushes, the playback thread pulls).
  */
 class AudioJitterBuffer<T>(
     private val packetDurationMs: Int,
@@ -57,11 +61,14 @@ class AudioJitterBuffer<T>(
     }
 
     /**
-     * Pulls the next packet for playback, or `null` for silence. An empty
-     * pull while playing is an underrun: playback stops and [targetDepthMs]
-     * must be reached again (via [push]) before it resumes.
+     * Pulls the next packet for playback, or `null` for silence. Until
+     * playback has started, every pull is silence and the queue is kept, so
+     * it can fill up to [targetDepthMs]. An empty pull while playing is an
+     * underrun: playback stops and [targetDepthMs] must be reached again (via
+     * [push]) before it resumes.
      */
     fun pull(): T? {
+        if (!isPlaying) return null
         val packet = queue.removeFirstOrNull()
         if (packet == null) {
             isPlaying = false

@@ -1,8 +1,12 @@
 package dev.tvcast.transport
 
+import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
+import dev.tvcast.protocol.AudioReceivePath
+import dev.tvcast.protocol.MediaPacket
 import dev.tvcast.protocol.ReassembledFrame
+import dev.tvcast.protocol.Stream
 import dev.tvcast.protocol.VideoFrameSink
 import dev.tvcast.protocol.VideoReceivePath
 import dev.tvcast.protocol.VideoReport
@@ -23,17 +27,22 @@ interface VideoSink : VideoFrameSink {
 
 /**
  * Receives the UDP media of one stream (docs/protocol.md §3) and feeds decodable video frames to
- * [video]. Every decision is [VideoReceivePath]'s; this class only owns the socket and its thread.
+ * [video] and, when the stream has audio this receiver plays, the audio to [audio]. Every decision
+ * is [VideoReceivePath]'s or [AudioReceivePath]'s; this class only owns the socket and its thread
+ * and routes each datagram by its stream, so audio (lost or not) never touches the video path,
+ * its keyframe gate or its report (docs/protocol.md §4.8 counts video only).
  *
  * One dedicated thread blocks in `receive()` and runs each datagram straight through the path to
  * the decoder, so nothing queues up behind a slow consumer: [VideoSink.offer] must not block, and
- * neither may [onKeyframeRequest] (both run on that thread).
+ * neither may [onKeyframeRequest] (both run on that thread). Audio datagrams only go into the
+ * stream's [AudioPlayoutBuffer]; the speaker's own playback thread takes them out.
  *
  * [start] and [stop] are single-threaded: only one caller (the control server's input loop) may
  * use them, never concurrently. [takeReport] may be called from any thread.
  */
 class UdpMediaReceiver(
     private val video: VideoSink,
+    private val audio: AudioSink? = null,
     private val onKeyframeRequest: () -> Unit = {},
     private val port: Int = 0,
     private val address: InetAddress? = null,
@@ -55,9 +64,10 @@ class UdpMediaReceiver(
             bound.close()
             throw e
         }
+        val playout = config.audio?.let(::startAudio)
         val path = VideoReceivePath(DecoderSink())
-        val receiveThread = thread(name = "tvcast-media-receive", isDaemon = true) { receiveLoop(bound, path) }
-        running = Running(bound, receiveThread, path)
+        val receiveThread = thread(name = "tvcast-media-receive", isDaemon = true) { receiveLoop(bound, path, playout) }
+        running = Running(bound, receiveThread, path, playout)
         return bound.localPort
     }
 
@@ -67,8 +77,32 @@ class UdpMediaReceiver(
         running = null
         stream.socket.close()
         stream.receiveThread.join()
-        video.stop()
+        try {
+            video.stop()
+        } finally {
+            if (stream.playout != null) audio?.stop()
+        }
     }
+
+    /**
+     * The jitter buffer for [config]'s audio, or null when there is none to play: no speaker, a
+     * format other than docs/protocol.md §3.3's, or a speaker that cannot start. The video goes
+     * on either way.
+     */
+    private fun startAudio(config: AudioConfig): AudioPlayoutBuffer? {
+        val speaker = audio ?: return null
+        if (!isPlayable(config)) return null
+        val playout = AudioPlayoutBuffer()
+        return try {
+            speaker.start(config, playout)
+            playout
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun isPlayable(config: AudioConfig): Boolean = config.codec == PCM &&
+        config.sampleRate == AudioReceivePath.SAMPLE_RATE && config.channels == AudioReceivePath.CHANNELS
 
     /**
      * The RECEIVER_REPORT counts since the previous call (docs/protocol.md §2.2), or null when no
@@ -96,7 +130,7 @@ class UdpMediaReceiver(
         false
     }
 
-    private fun receiveLoop(socket: DatagramSocket, path: VideoReceivePath) {
+    private fun receiveLoop(socket: DatagramSocket, path: VideoReceivePath, playout: AudioPlayoutBuffer?) {
         val buffer = ByteArray(MAX_DATAGRAM)
         val packet = DatagramPacket(buffer, buffer.size)
         while (true) {
@@ -108,6 +142,10 @@ class UdpMediaReceiver(
                 return
             }
             val datagram = buffer.copyOf(packet.length)
+            if (MediaPacket.streamOf(datagram) == Stream.AUDIO) {
+                playout?.offer(datagram)
+                continue
+            }
             val keyframeRequest = synchronized(path) { path.onDatagram(datagram, clock.nowMs()) }
             if (keyframeRequest) requestKeyframe()
         }
@@ -129,10 +167,16 @@ class UdpMediaReceiver(
         override fun offer(frame: ReassembledFrame): Boolean = offerToDecoder(frame)
     }
 
-    private class Running(val socket: DatagramSocket, val receiveThread: Thread, val path: VideoReceivePath)
+    private class Running(
+        val socket: DatagramSocket,
+        val receiveThread: Thread,
+        val path: VideoReceivePath,
+        val playout: AudioPlayoutBuffer?,
+    )
 
     private companion object {
         const val RECEIVE_BUFFER_BYTES = 1 shl 20
+        const val PCM = "pcm"
 
         /** Larger than any valid datagram (1200 bytes), so an oversized one is not silently cut to size. */
         const val MAX_DATAGRAM = 2048

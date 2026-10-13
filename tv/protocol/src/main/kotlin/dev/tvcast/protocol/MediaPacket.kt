@@ -79,6 +79,17 @@ class MediaPacket(val header: MediaPacketHeader, val payload: ByteArray) {
 
         private fun streamFor(wireCode: Int): Stream? = Stream.entries.firstOrNull { it.wireCode == wireCode }
 
+        /**
+         * The stream [bytes] belongs to, read from the first header byte only, or null when it is
+         * no media datagram of this version. Lets the receive loop route a datagram to the video
+         * or the audio path, which then decodes and validates it once.
+         */
+        fun streamOf(bytes: ByteArray): Stream? {
+            if (bytes.size < HEADER_SIZE) return null
+            if ((bytes[0].toInt() shr 4) and 0xF != PROTOCOL_VERSION) return null
+            return streamFor(bytes[0].toInt() and 0xF)
+        }
+
         fun decode(bytes: ByteArray): MediaDecodeResult {
             if (bytes.size < HEADER_SIZE) return MediaDecodeResult.Error(MediaDecodeError.TRUNCATED)
 
