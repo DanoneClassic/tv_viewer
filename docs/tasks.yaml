@@ -520,7 +520,7 @@
     },
     {
       "id": "T7.2",
-      "title": "ADR + implementation: media / control encryption keyed from the pairing token (AES-GCM, ChaCha20)",
+      "title": "ADR-008 + implementation: protocol v2 — P-256 ECDH, PIN bound to the transcript, token proof, sealed control frames and AES-GCM media (`specs/vectors/secure_channel.json`)",
       "agent": "mac-engineer + tv-engineer",
       "tier": "L",
       "deps": [

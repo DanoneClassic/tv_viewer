@@ -92,7 +92,7 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | id | task | agent | tier | deps |
 |---|---|---|---|---|
 | T7.1 | Latency metrics: PING RTT, frame age at render, debug HUD on the TV (DPAD long-press) | tv-engineer + mac-engineer | M | CP-D |
-| T7.2 | ADR + implementation: media / control encryption keyed from the pairing token (AES-GCM, ChaCha20) | mac-engineer + tv-engineer | **L** | CP-D |
+| T7.2 | ADR-008 + implementation: protocol v2 — P-256 ECDH, PIN bound to the transcript, token proof, sealed control frames and AES-GCM media (`specs/vectors/secure_channel.json`) | mac-engineer + tv-engineer | **L** | CP-D |
 | T7.3 | Resilience: Wi-Fi change, Mac sleep/wake, TV app backgrounded → clean stop and fast reconnect | mac-engineer + tv-engineer | **L** | CP-D |
 | T7.5 | ADR + implementation: back-off after repeated failed pairing windows (each reconnect currently grants 3 more PIN attempts) | tv-engineer | **L** | T2.4 |
 | T7.4 | Packaging: ad-hoc signed `TVCast.app` + `.dmg`; release `.apk`; README for install | tools-engineer | S | CP-D |
