@@ -114,6 +114,24 @@ struct SessionDriverMirroringTests {
         #expect(rig.factory?.streams.count == 1)
     }
 
+    /// docs/protocol.md §5.1: a report that changes the bitrate becomes STREAM_RECONFIGURE plus an
+    /// encoder update on the running stream; a report that changes nothing sends nothing.
+    @Test func aLossyReceiverReportLowersTheRunningStreamsBitrate() async {
+        var rig = MirroringRig()
+        await rig.startStreaming()
+        _ = await rig.stream?.nextAction()
+        let lowered = StreamConfig(
+            codec: "h264", resolution: Fixture.video.resolution, fps: 60, bitrate: 9_600_000, maxBitrate: 12_000_000)
+
+        await rig.receive(.receiverReportReceived(ReceiverReport(received: 100, lost: 0, lateFrames: 0)))
+        await rig.receive(.receiverReportReceived(ReceiverReport(received: 90, lost: 10, lateFrames: 0)))
+        await rig.next { $0.event == .reconfigureRequested(lowered) }
+
+        #expect(await rig.stream?.nextAction() == .bitrateSet(9_600_000))
+        #expect(rig.connector.connections[0].sent.filter(\.isReconfigure) == [.sendStreamReconfigure(lowered)])
+        #expect(rig.factory?.streams.count == 1)
+    }
+
     @Test func aFailingStreamFailsTheSession() async {
         var rig = MirroringRig()
         await rig.startStreaming()
@@ -146,5 +164,12 @@ struct SessionDriverMirroringTests {
         let update = await rig.next { $0.event == .mirroringFailed }
 
         #expect(update?.state == .failed(.mirroring))
+    }
+}
+
+private extension SenderEffect {
+    var isReconfigure: Bool {
+        if case .sendStreamReconfigure = self { return true }
+        return false
     }
 }
