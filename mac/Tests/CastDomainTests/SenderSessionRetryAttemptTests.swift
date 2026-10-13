@@ -126,19 +126,20 @@ private var helloWithToken: HelloRequest {
         #expect(last == [.reportFailure(.connection)])
     }
 
-    /// The TV said BYE user (its app went to the background): no failure to show, the menu is idle.
-    @Test func aTvThatLeftOnPurposeEndsIdleAfterTheLastAttempt() throws {
+    /// After the last attempt the failure the loss stood for is shown (BYE user no longer starts a
+    /// retry, ADR-007, so it is no longer the example here).
+    @Test func aRetryAfterByeTimeoutShowsTheTimeoutAfterTheLastAttempt() throws {
         var harness = pairedHarness()
         try harness.drive(to: "ready")
-        harness.send(.byeReceived(.user))
+        harness.send(.byeReceived(.timeout))
         var last: [SenderEffect] = []
         while case .waiting(let due)? = harness.retryPhase {
             harness.tick(at: due)
             last = harness.send(.connectionFailed)
         }
 
-        #expect(harness.label == "idle")
-        #expect(last == [])
+        #expect(harness.label == "failed(timeout)")
+        #expect(last == [.reportFailure(.timeout)])
     }
 }
 

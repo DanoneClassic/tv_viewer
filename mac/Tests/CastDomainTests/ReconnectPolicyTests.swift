@@ -48,12 +48,13 @@ import TestSupport
         (LinkLoss.heartbeatTimeout, true),
         (.connectionDropped, true),
         (.networkChanged, true),
-        (.bye(.user), true),
         (.bye(.timeout), true),
         (.bye(.protocolError), true),
         (.bye(.busy), false),
         (.bye(.versionMismatch), false),
         (.bye(.pairingFailed), false),
+        // ADR-007: the person at the TV chose to stop.
+        (.bye(.user), false),
         // This Mac's own failures: trying the TV again would fail the same way.
         (.mirroringFailed, false),
         (.malformedFrame, false),

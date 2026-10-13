@@ -44,7 +44,7 @@ Feature: Sender reconnect after a lost session
       | 110000     | due at 120000 |
       | 110001     | none          |
 
-  Rule: only losses the user did not cause are retried; a verdict about this Mac is not
+  Rule: only losses nobody chose are retried; a verdict about this Mac, or the person at the TV leaving, is not
 
   @resilience
   Scenario Outline: which ends of a live session start a retry
@@ -57,9 +57,12 @@ Feature: Sender reconnect after a lost session
       | heartbeat timeout          | yes     |
       | connection dropped         | yes     |
       | network change             | yes     |
-      | BYE with reason user       | yes     |
       | BYE with reason timeout    | yes     |
       | BYE with reason protocol_error | yes |
+
+    Examples: the person at the TV left the app (ADR-007: BYE user is a choice, not a loss)
+      | loss                            | retried |
+      | BYE with reason user            | no      |
 
     Examples: an answer about this Mac, or this Mac's own failure
       | loss                            | retried |
