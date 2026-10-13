@@ -362,6 +362,12 @@ class TcpControlServer(
             dropCurrent()
             null
         }
+        Effect.BringToForeground -> answer(SessionEvent.ForegroundUnavailable) { broughtForward() }
+        else -> runOnSenders(effect, newcomer)
+    }
+
+    /** What becomes of a sender that connected beside the active one (docs/protocol.md §2.3 reconnect grace). */
+    private fun runOnSenders(effect: Effect, newcomer: ControlChannel?): SessionEvent? = when (effect) {
         Effect.ParkSecondClient -> {
             newcomer?.let(::park)
             null
@@ -381,7 +387,6 @@ class TcpControlServer(
             null
         }
         Effect.AdmitParkedClient -> parked?.let { admitParked(it) }
-        Effect.BringToForeground -> answer(SessionEvent.ForegroundUnavailable) { broughtForward() }
         else -> null
     }
 
