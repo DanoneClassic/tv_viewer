@@ -2,6 +2,8 @@ package dev.tvcast.protocol
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 /**
  * What the video decoder adapter does with each frame the gate admits: it is configured from the
@@ -105,6 +107,17 @@ class VideoDecoderPolicyTest {
         val step = policy.onFrame(keyframe(2, config, timestamp = 1000 + 90_000)) as DecoderStep.Configure
 
         assertThat(step.input.presentationTimeUs).isEqualTo(1_000_000)
+    }
+
+    @ParameterizedTest(name = "{0}x{1} -> {2} bytes")
+    @CsvSource(
+        "1920, 1080, 3110400",  // one raw 4:2:0 frame: no access unit of this stream is bigger
+        "1280, 720, 1382400",
+        "3840, 2160, 8388608",  // capped at 8 MiB
+        "16, 16, 65536",        // at least 64 KiB, headers included
+    )
+    fun `the decoder's input buffers hold one raw frame of the stream, within bounds`(width: Int, height: Int, bytes: Int) {
+        assertThat(DecoderFormat(width, height, config).maxInputBytes).isEqualTo(bytes)
     }
 
     @Test
