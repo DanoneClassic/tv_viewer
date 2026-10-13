@@ -6,6 +6,7 @@ import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.Nonce
 import dev.tvcast.domain.NonceGenerator
+import dev.tvcast.domain.PairingBackoff
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
 import dev.tvcast.domain.ReceiverIdentity
@@ -54,6 +55,10 @@ class SessionHarness(
     var now: Long = 0
         private set
 
+    /** The receiver-wide pairing back-off, kept across sessions the way the control server keeps it. */
+    var backoff: PairingBackoff = PairingBackoff()
+        private set
+
     /** The PIN currently displayed on the TV, or null. */
     var pinOnScreen: String? = null
         private set
@@ -94,8 +99,9 @@ class SessionHarness(
         val chain = mutableListOf<Effect>()
         var next: SessionEvent? = event
         while (next != null) {
-            val transition = session.transition(state, next, at)
+            val transition = session.transition(state, next, at, backoff)
             state = transition.state
+            backoff = transition.backoff
             next = performUntilAnswered(transition.effects, chain)
         }
         effects = chain

@@ -1,6 +1,7 @@
 package dev.tvcast.transport
 
 import dev.tvcast.domain.Effect
+import dev.tvcast.domain.PairingBackoff
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
@@ -51,6 +52,12 @@ class TcpControlServer(
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + io)
+
+    /**
+     * The receiver-wide pairing back-off (docs/protocol.md §2.4): it outlives every session, so it is
+     * kept here rather than in the per-session state. Same thread rule as [current].
+     */
+    private var backoff = PairingBackoff()
 
     /**
      * Bounded: a reader that gets ahead of the loop suspends, stops reading its socket, and TCP
@@ -207,8 +214,9 @@ class TcpControlServer(
         var state = mutableState.value
         var next: SessionEvent? = event
         while (next != null) {
-            val transition = session.transition(state, next, clock.nowMs())
+            val transition = session.transition(state, next, clock.nowMs(), backoff)
             state = transition.state
+            backoff = transition.backoff
             next = executeUntilAnswered(transition.effects, newcomer)
         }
         mutableState.value = state
