@@ -480,6 +480,39 @@ Feature: Receiver session state machine
       | 1000      | a PING is sent     |
       | 1001      | a PING is sent     |
 
+  Rule: while streaming the receiver sends RECEIVER_REPORT once a second, measured from the stream start (docs/protocol.md §4.8)
+
+  @protocol-2.2
+  Scenario Outline: a report is due one second after the stream started
+    Given the receiver session is in state streaming with the last received frame at time 0 ms
+    When the current time reaches <elapsedMs> ms with no frame received
+    Then <outcome>
+
+    Examples: 999/1000/1001 ms since the stream started
+      | elapsedMs | outcome                       |
+      | 999       | no RECEIVER_REPORT is sent    |
+      | 1000      | a RECEIVER_REPORT is sent     |
+      | 1001      | a RECEIVER_REPORT is sent     |
+
+  @protocol-2.2
+  Scenario: no report is sent outside a stream
+    Given the receiver session is in state connected
+    When the current time reaches 1000 ms with no frame received
+    Then no RECEIVER_REPORT is sent
+
+  Rule: the video path's keyframe requests reach the sender only while streaming (docs/protocol.md §4.3, §4.9)
+
+  @protocol-4.3
+  Scenario Outline: the video path asks for a keyframe
+    Given the receiver session is in state <state>
+    When the video path asks for a keyframe occurs
+    Then <outcome>
+
+    Examples: a request outside a stream has nothing to ask of
+      | state     | outcome                     |
+      | streaming | a KEYFRAME_REQUEST is sent  |
+      | connected | no effect is produced       |
+
   Rule: a PING from the sender is answered by a PONG echoing the same t, in every active state (docs/protocol.md §2.3 "Keepalive")
 
   @protocol-2.3
