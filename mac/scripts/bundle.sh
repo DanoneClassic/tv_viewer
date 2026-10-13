@@ -1,74 +1,42 @@
 #!/bin/bash
+# Builds build/TVCast.app (LSUIElement menu bar app) from the SwiftPM executable and signs it.
+#
+# SIGN_IDENTITY (default "-" = ad-hoc). An ad-hoc signature changes with every build, so macOS
+# asks for the Keychain item again after each rebuild. For a stable signature create a local
+# self-signed "Code Signing" certificate in Keychain Access and run:
+#   SIGN_IDENTITY="TV Cast Local" make mac-app
+# VERSION (default 0.1.0) is stamped into CFBundleShortVersionString.
 set -euo pipefail
 
-# Resolve repo root from script location
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+VERSION="${VERSION:-0.1.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
-echo "Building TVCast app..."
+echo "Building TVCast app $VERSION (sign: $SIGN_IDENTITY)..."
 swift build -c release --package-path "$ROOT/mac"
-
-# Get bin path
 BIN_PATH=$(swift build -c release --package-path "$ROOT/mac" --show-bin-path)
 
-# Create app bundle directories
 APP_DIR="$ROOT/build/TVCast.app"
-mkdir -p "$APP_DIR/Contents/MacOS"
-mkdir -p "$APP_DIR/Contents/Resources"
+rm -rf "$APP_DIR"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
-# Copy binary
 cp "$BIN_PATH/TVCastApp" "$APP_DIR/Contents/MacOS/TVCast"
-
 # Localized strings (en is the development language; ru is the second)
 cp -R "$ROOT/mac/Resources/"*.lproj "$APP_DIR/Contents/Resources/"
 
-# Create Info.plist
-cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>en</string>
-    <key>CFBundleLocalizations</key>
-    <array>
-        <string>en</string>
-        <string>ru</string>
-    </array>
-    <key>CFBundleExecutable</key>
-    <string>TVCast</string>
-    <key>CFBundleIdentifier</key>
-    <string>dev.tvcast.mac</string>
-    <key>CFBundleName</key>
-    <string>TV Cast</string>
-    <key>CFBundleDisplayName</key>
-    <string>TV Cast</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>TV Cast finds and connects to TVs on your local network.</string>
-    <key>NSBonjourServices</key>
-    <array>
-        <string>_tvcast._tcp</string>
-    </array>
-    <key>NSScreenCaptureUsageDescription</key>
-    <string>TV Cast mirrors your screen to the TV.</string>
-</dict>
-</plist>
-EOF
+PLIST="$APP_DIR/Contents/Info.plist"
+cp "$ROOT/mac/Resources/Info.plist" "$PLIST"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
 
-# Lint plist
-plutil -lint "$APP_DIR/Contents/Info.plist"
+plutil -lint "$PLIST"
+(cd "$ROOT" && python3 -m tools.packaging check-plist "$PLIST")
 
-# Codesign
-codesign --force --sign - "$APP_DIR"
+# No entitlements: the app is not sandboxed and not notarized. Screen Recording and Local Network
+# are runtime (TCC) permissions granted by the user, not entitlements.
+codesign --force --sign "$SIGN_IDENTITY" "$APP_DIR"
+codesign --verify --strict "$APP_DIR"
 
 echo "✓ TVCast.app built and signed at $APP_DIR"
