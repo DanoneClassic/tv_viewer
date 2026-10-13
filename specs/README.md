@@ -22,6 +22,8 @@ The executable specification shared by `mac/` and `tv/`. See the `gherkin-specs`
 | §4.3 Decodability | `features/receiver/keyframe_requests.feature` |
 | §4.4 Loss accounting | `features/receiver/loss_tracking.feature` |
 | §4.5 Stale limit | `features/receiver/frame_reassembly.feature` |
+| §4.1-4.5 together on the receiver (datagram to decoder, loss-first gate order) | `features/receiver/video_receive_path.feature` |
+| §2.2 `RECEIVER_REPORT` counts (since the previous report) | `features/receiver/loss_tracking.feature`, `features/receiver/video_receive_path.feature` |
 | §4.6 Audio jitter buffer | `features/receiver/audio_jitter_buffer.feature` |
 | §5.1 Adaptive bitrate (AIMD) | `features/sender/bitrate_control.feature` |
 | §5.3 Resolution negotiation | `features/sender/stream_config.feature` |

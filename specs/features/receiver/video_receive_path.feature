@@ -1,0 +1,98 @@
+Feature: Video receive path
+  docs/protocol.md §3.1 and §4 rules 1-5 applied together on the receiver: every UDP datagram is
+  decoded, counted for loss, reassembled and judged by the decodability gate before a frame reaches
+  the decoder. The decoder is fed only frames it can decode, and KEYFRAME_REQUEST is asked for when
+  the picture cannot continue.
+
+  Datagram notation, one comma-separated token per datagram, in arrival order:
+    10K     frame 10, a keyframe (KEYFRAME|CODEC_CONFIG), one fragment
+    11      frame 11, a P-frame, one fragment
+    12.0/2  fragment 0 of 2 of frame 12 (a P-frame)
+    ~       a video datagram lost on the way: it uses up a sequence number but never arrives
+    dup     the previous datagram again, byte for byte (same sequence number)
+    audio   an audio datagram (stream 1)
+    junk    a 5-byte datagram, shorter than a media header
+    +150ms  no datagram: the receiver's clock moves on by 150 ms
+  Video datagrams carry sequence numbers 0, 1, 2, … in the order they were sent. The clock starts at 0 ms.
+
+  Rule: only decodable video frames reach the decoder, and losses are judged before the frame that revealed them
+
+  @protocol-4.3
+  Scenario Outline: datagrams in, frames for the decoder out
+    Given a video receive path
+    When datagrams <datagrams> arrive
+    Then the frames handed to the decoder are <decoded>
+    And <requests> KEYFRAME_REQUEST is sent
+
+    Examples: a clean stream decodes every frame
+      | datagrams      | decoded | requests | note                                                    |
+      | 1K,2,3         | [1,2,3] | 0        | starts at a keyframe, nothing lost                     |
+      | 1K,2.0/2,2.1/2 | [1,2]   | 0        | a fragmented frame is decoded once complete            |
+
+    Examples: nothing can be decoded before the first keyframe
+      | datagrams | decoded | requests | note                                                    |
+      | 2,3       | []      | 1        | P-frames first: dropped, one request (rate-limited)     |
+      | 2,3K,4    | [3,4]   | 1        | the keyframe opens the gate                             |
+
+    Examples: loss-first order around a keyframe
+      | datagrams        | decoded | requests | note                                                           |
+      | 1K,2.0/2,3K,4    | [1,3,4] | 1        | the keyframe that made frame 2 late still reopens the gate      |
+      | 1K,2.0/2,3,4     | [1]     | 1        | a P-frame after a late frame is dropped                         |
+      | 1K,~,3,4K        | [1,4]   | 1        | frame 2 never arrived: frame 3 is dropped until keyframe 4      |
+
+    Examples: datagrams that are not video frames change nothing
+      | datagrams      | decoded | requests | note                                                    |
+      | 1K,dup,2       | [1,2]   | 0        | a repeated datagram does not deliver its frame twice    |
+      | 1K,audio,2     | [1,2]   | 0        | audio is not part of the video path                     |
+      | 1K,junk,2      | [1,2]   | 0        | a malformed datagram is dropped                         |
+
+    Examples: requests are rate-limited to one per 250 ms while the gate stays closed
+      | datagrams          | decoded | requests | note                                       |
+      | 1K,~,3,+249ms,4    | [1]     | 1        | 249 ms after the first request: none        |
+      | 1K,~,3,+250ms,4    | [1]     | 2        | 250 ms after the first request: again       |
+
+  Rule: a frame the decoder cannot take breaks the picture like a lost frame
+
+  @protocol-4.3
+  Scenario Outline: the decoder declines a frame
+    Given a video receive path
+    And the decoder declines frame <declined>
+    When datagrams <datagrams> arrive
+    Then the decoder has taken <taken>
+    And <requests> KEYFRAME_REQUEST is sent
+
+    Examples: frames after a declined one wait for the next keyframe
+      | declined | datagrams   | taken   | requests | note                                          |
+      | 2        | 1K,2,3,4K,5 | [1,4,5] | 1        | 3 is never offered; keyframe 4 recovers        |
+      | 1        | 1K,2,3K     | [3]     | 1        | a declined keyframe leaves the gate closed     |
+
+  Rule: RECEIVER_REPORT counts video packets and late or stale frames since the previous report
+
+  @protocol-2.2
+  Scenario Outline: what one report counts
+    Given a video receive path
+    When datagrams <datagrams> arrive
+    Then the receiver report has received <received>, lost <lost> and lateFrames <lateFrames>
+
+    Examples: packets and frames counted
+      | datagrams              | received | lost | lateFrames | note                                         |
+      | 1K,2,3                 | 3        | 0    | 0          | every packet received                        |
+      | 1K,~,3                 | 2        | 1    | 0          | a lost packet                                |
+      | 1K,dup,2               | 2        | 0    | 0          | a repeated packet is received once           |
+      | 1K,audio,junk,2        | 2        | 0    | 0          | only video packets count                     |
+      | 1K,2.0/2,3             | 3        | 0    | 1          | frame 2 made late by frame 3                 |
+      | 1K,2.0/2,+101ms,3.0/2  | 3        | 0    | 1          | frame 2 went stale after 100 ms              |
+
+  @protocol-2.2
+  Scenario Outline: the next report starts from zero
+    Given a video receive path
+    And datagrams <before> have arrived
+    And a receiver report has been taken
+    When datagrams <after> arrive
+    Then the receiver report has received <received>, lost <lost> and lateFrames <lateFrames>
+
+    Examples: only what arrived after the previous report
+      | before     | after | received | lost | lateFrames |
+      | 1K,2.0/2,3 | 4,5   | 2        | 0    | 0          |
+      | 1K,~,3     | 4     | 1        | 0    | 0          |
+      | 1K,2.0/2   | 3     | 1        | 0    | 1          |
