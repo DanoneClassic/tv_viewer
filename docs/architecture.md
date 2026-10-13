@@ -93,6 +93,21 @@ advertising ─client→ handshaking ─known token→ connected ─STREAM_START
 any ─BYE / timeout→ advertising
 ```
 
+## Resilience (T7.3)
+
+No wire change; these are policies on top of `BYE` and the heartbeat.
+
+**Mac (sender)**
+- **Auto-reconnect.** When a live session (`ready` or `streaming`) ends for a reason the user did not cause — heartbeat timeout, connection dropped, network path change, a `BYE` from the TV — the sender retries the same TV with a trusted token only (never shows a PIN prompt on its own): after 0.5 s, then 1, 2, 4, 8 s, then every 10 s, for at most **2 minutes** in total. A successful handshake auto-starts streaming again if the session was streaming before. A user action (Stop, Disconnect, picking another TV, Quit) cancels the retry at once. `BYE{busy}`, `BYE{version_mismatch}`, `BYE{pairing_failed}` and a missing token never retry.
+- **Sleep / wake.** On system sleep the sender sends `BYE{user}` and stops capture (the TV returns to idle at once instead of waiting 3 s). On wake it reconnects as above if it was streaming before sleep.
+- **Network change.** When the active network path changes (e.g. Wi-Fi to Ethernet, another SSID), the sender drops the session without waiting for the heartbeat and enters the retry loop; discovery restarts so a TV with a new address is found by name.
+- All timing is driven by the injected clock; the retry policy is a pure domain type.
+
+**TV (receiver)**
+- **Backgrounded.** When the app leaves the foreground (`onStop`), the receiver sends `BYE{user}` to an active sender, releases the decoder and audio, closes the media port and stops advertising. On `onStart` it advertises again; a Mac in its retry window reconnects without a PIN.
+- **Network change.** On a connectivity change the receiver re-registers its NSD service (and its `res`/addresses) so the new address is advertised; an active session that lost its path ends through the heartbeat (3 s).
+- The pairing back-off (ADR-006) is in memory and survives backgrounding but not process death.
+
 ## Emulator topology (checkpoints)
 
 The Android emulator sits behind NAT (10.0.2.15), so mDNS does not cross over to the host. The checkpoint path works like this:
