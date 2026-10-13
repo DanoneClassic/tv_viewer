@@ -19,6 +19,8 @@ fun streamMetricsOf(report: VideoReport, measurements: VideoMeasurements, rttMs:
         bitrateMbps = perSecond(measurements.bytes * BITS_PER_BYTE, windowMs) / BITS_PER_MEGABIT,
         lossPercent = if (expected == 0L) 0.0 else report.lost * PERCENT / expected,
         frameAgeMs = rttMs?.let { frameAgeMs(it, measurements.decodeMs) },
+        stalls = measurements.stalls,
+        maxFrameGapMs = measurements.maxFrameGapMs,
     )
 }
 
