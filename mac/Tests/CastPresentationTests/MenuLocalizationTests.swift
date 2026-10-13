@@ -101,4 +101,17 @@ import TestSupport
             }
         }
     }
+
+    /// Views take their text from `L10n`; a quoted literal in a view would escape both tables.
+    @Test func viewsHoldNoLiteralUserText() throws {
+        let directory = RepoPaths.root.appendingPathComponent("mac/Sources/CastPresentation")
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { $0.hasSuffix(".swift") }
+        let literalCall = ["Text(\"", "Button(\"", "Label(\"", "TextField(\"", "Toggle(\"", "Picker(\"", "Section(\""]
+        for file in files {
+            let source = try String(contentsOf: directory.appendingPathComponent(file), encoding: .utf8)
+            for call in literalCall {
+                #expect(!source.contains(call), "\(file) has a literal \(call)")
+            }
+        }
+    }
 }
