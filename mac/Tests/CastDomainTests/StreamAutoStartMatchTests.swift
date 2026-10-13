@@ -44,6 +44,6 @@ import TestSupport
 
         _ = autoStart.event(for: LiveLinkFixture.ready.link)
 
-        #expect(display.mode == (try displayMode("960x540@2x/60", id: 2)))
+        #expect(display.mode == (try displayMode("1920x1080@1x/60", id: 1)))
     }
 }

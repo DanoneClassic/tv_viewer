@@ -20,7 +20,7 @@ import TestSupport
 
         matcher.match(tv: Self.fullHd, limit: Self.fullHd)
 
-        #expect(modes.switches == [try displayMode("960x540@2x/60", id: 2)])
+        #expect(modes.switches == [try displayMode("1920x1080@1x/60", id: 1)])
         #expect(matcher.hasSwitched)
     }
 
