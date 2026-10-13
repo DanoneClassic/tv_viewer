@@ -60,4 +60,14 @@ private let receiver = ReceiverInfo(
 
         #expect(rig.viewModel.phase == .reconnecting(deviceName: "Living Room TV"))
     }
+
+    @Test func cancelEndsTheRetry() async {
+        let rig = Rig()
+        await rig.lost()
+
+        rig.viewModel.disconnect()
+        await waitUntil { rig.viewModel.phase == .idle }
+
+        #expect(rig.viewModel.phase == .idle)
+    }
 }

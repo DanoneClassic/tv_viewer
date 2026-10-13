@@ -211,3 +211,40 @@ private var helloWithToken: HelloRequest {
         #expect(effects == [.reportFailure(.connection)])
     }
 }
+
+/// Stop, Disconnect or picking a TV cancels a retry at once, whatever it is doing.
+@Suite struct SenderSessionRetryCancelTests {
+    private static let otherTv = TVDevice(
+        id: "tv-2", name: "Kitchen", model: nil, endpoint: .hostPort(host: "192.168.1.30", port: 47800),
+        maxResolution: nil, videoCodecs: ["h264"], source: .manual)
+
+    /// A retry in the given phase, and what closes its attempt.
+    private static let phases: [(String, [SenderEvent], [SenderEffect])] = [
+        ("waiting", [], []),
+        ("connecting", [.tick], [.closeConnection]),
+        ("handshaking", [.tick, .connectionEstablished], [.sendBye(.user), .closeConnection]),
+    ]
+
+    private func retry(through events: [SenderEvent]) throws -> SessionHarness {
+        var harness = try lostHarness()
+        harness.clock.set(ms: 500)
+        events.forEach { harness.send($0) }
+        return harness
+    }
+
+    @Test(arguments: phases)
+    func stopEndsTheRetry(phase: String, events: [SenderEvent], closing: [SenderEffect]) throws {
+        var harness = try retry(through: events)
+
+        #expect(harness.send(.stopRequested) == closing, "\(phase)")
+        #expect(harness.label == "idle")
+    }
+
+    @Test(arguments: phases)
+    func pickingATvEndsTheRetryAndConnectsToIt(phase: String, events: [SenderEvent], closing: [SenderEffect]) throws {
+        var harness = try retry(through: events)
+
+        #expect(harness.send(.connectRequested(Self.otherTv)) == closing + [.openConnection(Self.otherTv.endpoint)], "\(phase)")
+        #expect(harness.session.state == .connecting(Self.otherTv))
+    }
+}
