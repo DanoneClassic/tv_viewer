@@ -12,6 +12,8 @@ public enum MenuPhase: Sendable, Equatable {
     case connected(deviceName: String)
     /// The screen is being sent to the TV.
     case streaming(deviceName: String)
+    /// The connection was lost; it is being tried again.
+    case reconnecting(deviceName: String)
     case failed(SessionFailure)
 
     init(state: SenderState) {
@@ -22,6 +24,7 @@ public enum MenuPhase: Sendable, Equatable {
         case .pairing(let pending): self = .pairing(deviceName: pending.tv.name, attemptsLeft: pending.attemptsLeft, isChecking: true)
         case .ready(let link): self = .connected(deviceName: link.tv.name)
         case .streaming(let link, _): self = .streaming(deviceName: link.tv.name)
+        case .reconnecting(let retry): self = .reconnecting(deviceName: retry.tv.name)
         case .failed(let failure): self = .failed(failure)
         }
     }

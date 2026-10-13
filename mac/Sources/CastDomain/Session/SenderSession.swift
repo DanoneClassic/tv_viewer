@@ -9,17 +9,20 @@ public struct SenderSession: Sendable {
     private let trustStore: any TrustStore
     private let proofSigner: any PairingProofSigner
     private let clock: any MonotonicClock
+    private let reconnectPolicy: ReconnectPolicy
 
     public init(
         identity: SenderIdentity,
         trustStore: any TrustStore,
         proofSigner: any PairingProofSigner,
-        clock: any MonotonicClock
+        clock: any MonotonicClock,
+        reconnectPolicy: ReconnectPolicy = .standard
     ) {
         self.identity = identity
         self.trustStore = trustStore
         self.proofSigner = proofSigner
         self.clock = clock
+        self.reconnectPolicy = reconnectPolicy
     }
 
     public mutating func handle(_ event: SenderEvent) -> [SenderEffect] {
@@ -39,6 +42,7 @@ public struct SenderSession: Sendable {
         case .pairing(let pending): return pairing(current, pending, event, now)
         case .ready(let link): return ready(current, link, event, now)
         case .streaming(let link, let config): return streaming(current, link, config, event, now)
+        case .reconnecting: return Transition(current)
         }
     }
 
@@ -188,6 +192,10 @@ public struct SenderSession: Sendable {
             return Transition(current, [.sendPong(t: t)])
         case .tick:
             return keepalive(current, link, now, rebuild)
+        case .disconnected:
+            return lost(current, link, .connectionDropped, current.teardown, fallback: .connection, now)
+        case .byeReceived(let reason):
+            return lost(current, link, .bye(reason), current.teardown + [.closeConnection], fallback: SessionFailure(bye: reason), now)
         case .mirroringFailed:
             // The protocol has no "internal error" BYE reason; protocol_error is the closest one.
             return failed(.mirroring, current.teardown + [.sendBye(.protocolError), .closeConnection])
@@ -225,9 +233,35 @@ public struct SenderSession: Sendable {
 
     /// BYE `user` is a normal end; any other reason is an error the user sees.
     private func bye(_ current: SenderState, _ reason: ByeReason) -> Transition {
-        let closing = current.teardown + [.closeConnection]
-        guard let failure = SessionFailure(bye: reason) else { return Transition(.idle, closing) }
-        return failed(failure, closing)
+        ended(SessionFailure(bye: reason), current.teardown + [.closeConnection])
+    }
+
+    /// A live link ended by `loss`, after `closing`: a trusted TV is tried again, otherwise the
+    /// session ends as `fallback` says (nil: idle).
+    private func lost(
+        _ current: SenderState,
+        _ link: LiveLink,
+        _ loss: LinkLoss,
+        _ closing: [SenderEffect],
+        fallback: SessionFailure?,
+        _ now: Int64
+    ) -> Transition {
+        guard ReconnectPolicy.retries(after: loss), isTrusted(link.tv),
+              let retry = Reconnection(
+                tv: link.tv, wasStreaming: current.isStreaming, outcome: fallback, lostAt: now, policy: reconnectPolicy)
+        else { return ended(fallback, closing) }
+        return Transition(.reconnecting(retry), closing)
+    }
+
+    /// Only a TV that issued this Mac a token is retried: a retry never asks for a PIN.
+    private func isTrusted(_ tv: TVDevice) -> Bool {
+        trustStore.pairingToken(forReceiver: tv.id) != nil
+    }
+
+    /// The end of a session: idle without a failure, otherwise failed and reported.
+    private func ended(_ failure: SessionFailure?, _ effects: [SenderEffect]) -> Transition {
+        guard let failure else { return Transition(.idle, effects) }
+        return failed(failure, effects)
     }
 
     /// Drop a silent receiver, otherwise PING once a second.
@@ -237,7 +271,9 @@ public struct SenderSession: Sendable {
         _ now: Int64,
         _ rebuild: (LiveLink) -> SenderState
     ) -> Transition {
-        if isOverdue(since: link.lastFrameAt, limitMs: Self.heartbeatTimeoutMs, now) { return timedOut(current) }
+        if isOverdue(since: link.lastFrameAt, limitMs: Self.heartbeatTimeoutMs, now) {
+            return lost(current, link, .heartbeatTimeout, current.teardown + [.closeConnection], fallback: .timeout, now)
+        }
         guard now - link.lastPingSentAt >= Self.pingIntervalMs else { return Transition(current) }
         return Transition(rebuild(link.pinged(at: now)), [.sendPing(t: now)])
     }

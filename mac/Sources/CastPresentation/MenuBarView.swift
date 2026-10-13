@@ -66,6 +66,9 @@ public struct MenuBarView: View {
         case .streaming(let name):
             StatusView(symbol: "tv.fill", text: L10n.string("status.streaming", name), progress: false, checked: true)
             Button(L10n.string("action.stop"), action: viewModel.disconnect)
+        case .reconnecting(let name):
+            StatusView(symbol: "tv", text: L10n.string("status.reconnecting", name), progress: true)
+            Button(L10n.string("action.cancel"), action: viewModel.disconnect)
         }
     }
 }

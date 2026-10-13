@@ -1,0 +1,42 @@
+import Foundation
+
+/// A live session that was lost and is being tried again (docs/architecture.md "Resilience (T7.3)").
+public struct Reconnection: Sendable, Equatable {
+    /// The TV the lost session was connected to; every attempt goes to its endpoint.
+    public let tv: TVDevice
+    /// The lost session was streaming, so a successful attempt streams again.
+    public let wasStreaming: Bool
+    public let phase: ReconnectPhase
+    /// When the retry window began.
+    let lostAt: Int64
+    let failedAttempts: Int
+    /// How the session ends when no attempt succeeds: the failure the loss stood for, or nil for idle.
+    let outcome: SessionFailure?
+
+    /// The retry after a loss at `now`, waiting for its first attempt; nil if the policy allows none.
+    init?(tv: TVDevice, wasStreaming: Bool, outcome: SessionFailure?, lostAt now: Int64, policy: ReconnectPolicy) {
+        guard let due = policy.nextAttemptAt(failedAttempts: 0, now: now, lostAt: now) else { return nil }
+        self.init(tv: tv, wasStreaming: wasStreaming, phase: .waiting(untilMs: due), lostAt: now, failedAttempts: 0, outcome: outcome)
+    }
+
+    private init(
+        tv: TVDevice, wasStreaming: Bool, phase: ReconnectPhase, lostAt: Int64, failedAttempts: Int, outcome: SessionFailure?
+    ) {
+        self.tv = tv
+        self.wasStreaming = wasStreaming
+        self.phase = phase
+        self.lostAt = lostAt
+        self.failedAttempts = failedAttempts
+        self.outcome = outcome
+    }
+}
+
+/// Where a retry stands.
+public enum ReconnectPhase: Sendable, Equatable {
+    /// The next attempt starts at `untilMs`.
+    case waiting(untilMs: Int64)
+    /// An attempt is opening its control connection.
+    case connecting
+    /// An attempt sent HELLO at `helloSentAt` and waits for HELLO_ACK.
+    case handshaking(helloSentAt: Int64)
+}

@@ -10,6 +10,8 @@ public enum SenderState: Sendable, Equatable {
     case pairing(PendingPairing)
     case ready(LiveLink)
     case streaming(LiveLink, StreamStart)
+    /// A live session was lost; it is tried again with the trusted token.
+    case reconnecting(Reconnection)
     case failed(SessionFailure)
 }
 
@@ -34,6 +36,11 @@ extension SenderState {
         case .streaming: return [.stopMirroring]
         default: return []
         }
+    }
+
+    var isStreaming: Bool {
+        if case .streaming = self { return true }
+        return false
     }
 
     /// This state after a frame from the receiver arrived at `now`; only live links track it.
