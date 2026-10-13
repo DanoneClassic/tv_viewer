@@ -53,6 +53,7 @@ class VideoReceivePathSteps {
     @Given("a receiver report has been taken")
     fun aReportHasBeenTaken() {
         path.takeReport()
+        path.takeMeasurements()
     }
 
     @Then("the frames handed to the decoder are {}")
@@ -73,6 +74,11 @@ class VideoReceivePathSteps {
     @Then("the receiver report has received {long}, lost {long} and lateFrames {long}")
     fun theReportHas(received: Long, lost: Long, lateFrames: Long) {
         assertThat(path.takeReport()).isEqualTo(VideoReport(received, lost, lateFrames))
+    }
+
+    @Then("the receiver report has jitterMs {long}")
+    fun theReportHasJitter(jitterMs: Long) {
+        assertThat(path.takeMeasurements().jitterMs).isEqualTo(jitterMs)
     }
 
     private fun arrive(token: String) {
@@ -125,6 +131,6 @@ class VideoReceivePathSteps {
     private companion object {
         const val JUNK_SIZE = 5
         const val AUDIO_PAYLOAD = 960
-        const val TICKS_PER_FRAME = 1500L
+        const val TICKS_PER_FRAME = 900L
     }
 }

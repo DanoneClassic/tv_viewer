@@ -14,6 +14,7 @@ import dev.tvcast.protocol.ControlDecodeError
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlMessage
 import dev.tvcast.protocol.PROTOCOL_VERSION
+import dev.tvcast.protocol.VideoMeasurements
 import dev.tvcast.protocol.VideoReport
 import dev.tvcast.transport.support.ServerFixture
 import kotlinx.serialization.json.JsonObject
@@ -88,6 +89,23 @@ class ControlWireMappingTest {
     }
 
     @Test
+    fun `the measured jitter and decode time go into RECEIVER_REPORT`() {
+        val measured = VideoMeasurements(jitterMs = 7, decodeMs = 4, renderedFrames = 60, bytes = 1_000, windowMs = 1_000)
+
+        assertThat(VideoReport(received = 120, lost = 3, lateFrames = 2).toWireMessage(measured))
+            .isEqualTo(ControlMessage.ReceiverReport(received = 120, lost = 3, lateFrames = 2, jitterMs = 7, decodeMs = 4))
+    }
+
+    @Test
+    fun `measurements beyond the wire's int range are clamped too`() {
+        val huge = Int.MAX_VALUE.toLong() + 1
+        val measured = VideoMeasurements(jitterMs = huge, decodeMs = huge, renderedFrames = 0, bytes = 0, windowMs = 0)
+
+        assertThat(VideoReport(0, 0, 0).toWireMessage(measured))
+            .isEqualTo(ControlMessage.ReceiverReport(0, 0, 0, Int.MAX_VALUE, Int.MAX_VALUE))
+    }
+
+    @Test
     fun `counts beyond the wire's int range are clamped, not wrapped`() {
         val huge = Int.MAX_VALUE.toLong() + 1
 
@@ -159,7 +177,7 @@ class ControlWireMappingTest {
                 ControlMessage.Bye("gone fishing"),
                 SessionEvent.ByeReceived(ByeReason.PROTOCOL_ERROR),
             ),
-            case("PONG proves liveness", ControlMessage.Pong(1), SessionEvent.FrameReceived),
+            case("PONG is a round trip sample", ControlMessage.Pong(1), SessionEvent.PongReceived(1)),
             case("KEYFRAME_REQUEST", ControlMessage.KeyframeRequest(), SessionEvent.FrameReceived),
             case("RECEIVER_REPORT", ControlMessage.ReceiverReport(1, 0, 0, 2, 3), SessionEvent.FrameReceived),
             case(

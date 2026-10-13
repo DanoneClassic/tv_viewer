@@ -121,6 +121,23 @@ class VideoDecoderPolicyTest {
     }
 
     @Test
+    fun `a decoder input remembers when its frame arrived, for the receive-to-render time`() {
+        policy.onFrame(keyframe(1, config))
+        val arrived = ReassembledFrame(2, isKeyframe = false, isCodecConfig = false, timestamp = 1500, data = LONG + hex("419a0c"), arrivedAtMs = 42)
+
+        val step = policy.onFrame(arrived) as DecoderStep.Queue
+
+        assertThat(step.input.arrivedAtMs).isEqualTo(42)
+    }
+
+    @Test
+    fun `decoder inputs of different arrival times are different inputs`() {
+        val input = DecoderInput(byteArrayOf(1), 5, isKeyframe = false, arrivedAtMs = 7)
+
+        assertThat(input).isNotEqualTo(DecoderInput(byteArrayOf(1), 5, isKeyframe = false, arrivedAtMs = 8))
+    }
+
+    @Test
     fun `decoder inputs compare by their bytes`() {
         val input = DecoderInput(byteArrayOf(1, 2), 5, isKeyframe = false)
 

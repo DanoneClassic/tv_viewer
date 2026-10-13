@@ -64,6 +64,47 @@ class UdpMediaReceiverReportTest {
     }
 
     @Test
+    fun `there are no measurements while no stream is running`() {
+        assertThat(receiver.takeMeasurements()).isNull()
+        receiver.start(config)
+        receiver.stop()
+        assertThat(receiver.takeMeasurements()).isNull()
+    }
+
+    @Test
+    fun `measurements cover the bytes received over the window by the receiver's clock`() {
+        MediaSender(receiver.start(config)).use { sender ->
+            clock.set(100)
+            sender.frame(1, keyframe = true, payload = ByteArray(84))
+            sender.frame(2, payload = ByteArray(184))
+            eventually { sink.taken.size == 2 }
+
+            clock.set(1_100)
+            val measured = checkNotNull(receiver.takeMeasurements())
+
+            assertThat(measured.bytes).isEqualTo(100L + 200L)
+            assertThat(measured.windowMs).isEqualTo(1_000)
+        }
+    }
+
+    @Test
+    fun `the decoder reports its render times to the same timings the measurements read`() {
+        MediaSender(receiver.start(config)).use { sender ->
+            sender.frame(1, keyframe = true)
+            eventually { sink.taken.size == 1 }
+
+            val timings = checkNotNull(sink.renderTimings)
+            timings.onQueued(presentationTimeUs = 1, arrivedAtMs = 0)
+            timings.onRendered(presentationTimeUs = 1, nowMs = 6)
+            clock.set(1_000)
+            val measured = checkNotNull(receiver.takeMeasurements())
+
+            assertThat(measured.renderedFrames).isEqualTo(1)
+            assertThat(measured.decodeMs).isEqualTo(6)
+        }
+    }
+
+    @Test
     fun `an incomplete frame goes stale by the receiver's clock`() {
         MediaSender(receiver.start(config)).use { sender ->
             sender.frame(1, keyframe = true)
