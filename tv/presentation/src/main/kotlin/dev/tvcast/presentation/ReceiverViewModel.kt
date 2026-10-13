@@ -16,7 +16,8 @@ import kotlinx.coroutines.launch
 
 /** What the TV shows; one screen per case. */
 sealed interface ReceiverUiState {
-    data class Idle(val deviceName: String) : ReceiverUiState
+    /** [askAutoStart]: show the one-time prompt for the permission that lets a Mac open this app (ADR-007). */
+    data class Idle(val deviceName: String, val askAutoStart: Boolean = false) : ReceiverUiState
 
     data class Pairing(val pin: String, val senderName: String) : ReceiverUiState
 
@@ -53,7 +54,10 @@ class ReceiverViewModel(
     metrics: Flow<StreamMetrics?> = emptyFlow(),
     /** What the decoder says its pictures measure (T8.2); null when it has not said (yet). */
     decodedVideoSize: Flow<VideoSize?> = emptyFlow(),
+    /** The permission the idle screen asks for once (ADR-007); null when there is none to ask for. */
+    private val autoStart: AutoStartPermission? = null,
 ) {
+    private var askAutoStart = shouldAskAutoStart()
     private var latest: SessionState = SessionState.Advertising
     private var error: ReceiverUiState.Error? = null
     private var hintVisible = false
@@ -91,6 +95,20 @@ class ReceiverViewModel(
         hudVisible = !hudVisible
         publish()
     }
+
+    /** The person answered the prompt (opened the setting, or not now): it is not shown again. */
+    fun autoStartAnswered() {
+        autoStart?.markAnswered()
+        refreshAutoStart()
+    }
+
+    /** The screen is shown again (perhaps back from Settings with the permission granted). */
+    fun refreshAutoStart() {
+        askAutoStart = shouldAskAutoStart()
+        publish()
+    }
+
+    private fun shouldAskAutoStart(): Boolean = autoStart?.let { !it.wasAnswered() && !it.isGranted() } ?: false
 
     private fun onMetrics(next: StreamMetrics?) {
         latestMetrics = next
@@ -185,7 +203,7 @@ class ReceiverViewModel(
         is SessionState.Connected -> ReceiverUiState.Connected
         // A sender waiting for the app to come forward (ADR-007) is answered as soon as it is shown.
         SessionState.Advertising, is SessionState.Handshaking, is SessionState.AwaitingForeground ->
-            error ?: ReceiverUiState.Idle(deviceName)
+            error ?: ReceiverUiState.Idle(deviceName, askAutoStart)
     }
 
     private fun isIdle(current: SessionState) = current is SessionState.Advertising || current is SessionState.Handshaking
