@@ -67,7 +67,10 @@ private let offline = NetworkPath(isSatisfied: false, interfaces: [])
         detector.observe(wifi, at: 0)
         detector.observe(ethernet, at: 0)
 
-        #expect(!detector.settle(at: 199))
-        #expect(detector.settle(at: 200))
+        let early = detector.settle(at: 199)
+        let due = detector.settle(at: 200)
+
+        #expect(!early)
+        #expect(due)
     }
 }
