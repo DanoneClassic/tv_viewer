@@ -13,6 +13,8 @@ public struct SessionUpdate: Sendable, Equatable {
 public final class SessionDriver: Sendable {
     public let updates: AsyncStream<SessionUpdate>
     private let inbound: AsyncStream<SenderEvent>.Continuation
+    /// Relay sleep, wake and path updates; cancelled with the driver, which ends those streams.
+    private let relays: [Task<Void, Never>]
 
     /// Without `mirroring`, the stream effects reach no pipeline (the session still runs).
     /// Without `autoStart`, a connected session waits for `startRequested`.
@@ -39,8 +41,10 @@ public final class SessionDriver: Sendable {
         }
         self.updates = updates
         self.inbound = inbound
-        Self.relay(power?.events(), as: \.sessionEvent, into: inbound)
-        Self.relay(network?.paths(), as: SenderEvent.networkPathUpdated, into: inbound)
+        relays = [
+            Self.relay(power?.events(), as: \.sessionEvent, into: inbound),
+            Self.relay(network?.paths(), as: SenderEvent.networkPathUpdated, into: inbound),
+        ].compactMap { $0 }
     }
 
     /// Submits what `source` reports, translated by `event`, until the source ends.
@@ -48,14 +52,17 @@ public final class SessionDriver: Sendable {
         _ source: AsyncStream<Element>?,
         as event: @escaping @Sendable (Element) -> SenderEvent,
         into inbound: AsyncStream<SenderEvent>.Continuation
-    ) {
-        guard let source else { return }
-        Task {
+    ) -> Task<Void, Never>? {
+        guard let source else { return nil }
+        return Task {
             for await element in source { inbound.yield(event(element)) }
         }
     }
 
-    deinit { inbound.finish() }
+    deinit {
+        relays.forEach { $0.cancel() }
+        inbound.finish()
+    }
 
     public func submit(_ event: SenderEvent) {
         _ = inbound.yield(event)
