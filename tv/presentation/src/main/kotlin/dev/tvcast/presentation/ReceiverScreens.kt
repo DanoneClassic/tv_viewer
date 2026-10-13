@@ -1,5 +1,6 @@
 package dev.tvcast.presentation
 
+import android.icu.text.DecimalFormatSymbols
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -140,7 +141,8 @@ private fun DebugHud(hud: ReceiverUiState.Hud) {
             if (metrics == null) {
                 HudLine(stringResource(R.string.hud_waiting))
             } else {
-                hudRows(metrics).forEach { row -> HudLine(stringResource(row.label.string(), row.value)) }
+                val separator = remember { DecimalFormatSymbols.getInstance().decimalSeparator }
+                hudRows(metrics, separator).forEach { row -> HudLine(stringResource(row.label.string(), row.value)) }
             }
         }
     }
