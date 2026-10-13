@@ -1,5 +1,6 @@
 package dev.tvcast.platform
 
+import dev.tvcast.domain.VideoSize
 import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderInput
 import dev.tvcast.protocol.H264CodecConfig
@@ -143,6 +144,19 @@ class DecoderSessionTest {
         assertThat(timings.take().frames).isZero()
     }
 
+    /** T8.2: the screen fits what the decoder really shows, padding cropped off. */
+    @Test
+    fun `each output format the codec reports is passed on as the visible picture size`() {
+        val codec = FakeCodec()
+        val sizes = mutableListOf<VideoSize>()
+        DecoderSession(codec, format, onVideoSize = { sizes += it })
+
+        codec.outputFormat(DecodedFormat(1920, 1248, CropRect(0, 0, 1919, 1239)))
+        codec.outputFormat(DecodedFormat(1280, 800, crop = null))
+
+        assertThat(sizes).containsExactly(VideoSize(1920, 1240), VideoSize(1280, 800))
+    }
+
     @Test
     fun `closing stops and releases the codec`() {
         val codec = FakeCodec()
@@ -171,6 +185,8 @@ class DecoderSessionTest {
         fun fail() = checkNotNull(listener).onError()
 
         fun output(presentationTimeUs: Long) = checkNotNull(listener).onOutputReleased(presentationTimeUs)
+
+        fun outputFormat(format: DecodedFormat) = checkNotNull(listener).onOutputFormat(format)
 
         private fun call(name: String) {
             calls += name

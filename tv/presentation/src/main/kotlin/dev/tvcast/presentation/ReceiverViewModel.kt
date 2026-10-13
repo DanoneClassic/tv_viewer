@@ -3,6 +3,7 @@ package dev.tvcast.presentation
 import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
+import dev.tvcast.domain.VideoSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,23 +51,35 @@ class ReceiverViewModel(
     private val scope: CoroutineScope,
     notices: Flow<ReceiverNotice> = emptyFlow(),
     metrics: Flow<StreamMetrics?> = emptyFlow(),
+    /** What the decoder says its pictures measure (T8.2); null when it has not said (yet). */
+    decodedVideoSize: Flow<VideoSize?> = emptyFlow(),
 ) {
     private var latest: SessionState = SessionState.Advertising
     private var error: ReceiverUiState.Error? = null
     private var hintVisible = false
     private var hudVisible = false
     private var latestMetrics: StreamMetrics? = null
+    private var decoded: VideoSize? = null
     private var hintJob: Job? = null
     private var errorJob: Job? = null
 
     private val state = MutableStateFlow<ReceiverUiState>(ReceiverUiState.Idle(deviceName))
     val ui: StateFlow<ReceiverUiState> = state.asStateFlow()
 
+    private val video = MutableStateFlow<VideoSize?>(null)
+
+    /**
+     * The size of the picture the screen fits and centres (docs/protocol.md §4.7), null while no
+     * stream runs: the decoder's word once it has spoken, the size announced in STREAM_START until then.
+     */
+    val videoSize: StateFlow<VideoSize?> = video.asStateFlow()
+
     init {
         onSession(session.value)
         scope.launch { session.collect(::onSession) }
         scope.launch { notices.collect(::onNotice) }
         scope.launch { metrics.collect(::onMetrics) }
+        scope.launch { decodedVideoSize.collect(::onDecodedVideoSize) }
     }
 
     /**
@@ -84,6 +97,11 @@ class ReceiverViewModel(
         if (hudVisible) publish()
     }
 
+    private fun onDecodedVideoSize(next: VideoSize?) {
+        decoded = next
+        publishVideoSize()
+    }
+
     private fun onSession(next: SessionState) {
         val streamBegan = next is SessionState.Streaming && latest !is SessionState.Streaming
         latest = next
@@ -91,7 +109,11 @@ class ReceiverViewModel(
             streamBegan -> showHint()
             next !is SessionState.Streaming -> hideHint()
         }
-        if (next !is SessionState.Streaming) hudVisible = false
+        if (next !is SessionState.Streaming) {
+            hudVisible = false
+            // The decoder of the next stream has not said anything yet.
+            decoded = null
+        }
         if (!isIdle(next)) clearError()
         publish()
     }
@@ -149,6 +171,12 @@ class ReceiverViewModel(
 
     private fun publish() {
         state.value = render()
+        publishVideoSize()
+    }
+
+    private fun publishVideoSize() {
+        val stream = latest as? SessionState.Streaming
+        video.value = stream?.let { decoded ?: VideoSize(it.config.video.width, it.config.video.height) }
     }
 
     private fun render(): ReceiverUiState = when (val current = latest) {

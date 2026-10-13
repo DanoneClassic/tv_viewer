@@ -236,6 +236,17 @@ class SessionHarness(
 
     fun stop(at: Long = now) = on(SessionEvent.ReceiverStopped, at)
 
+    /** The waiting sender's first frame, read while it waits, is a HELLO from [senderId] (T8.8). */
+    fun parkedHello(senderId: String, at: Long = now) = on(SessionEvent.ParkedHelloRead(senderId), at)
+
+    /** Who the active session serves; a session still waiting for HELLO is taken to be [KNOWN_SENDER]'s. */
+    fun activeSender(): String = when (val current = state) {
+        is SessionState.ShowingPin -> current.senderId
+        is SessionState.Connected -> current.senderId
+        is SessionState.Streaming -> current.senderId
+        else -> KNOWN_SENDER
+    }
+
     // ---- reach a named state through real protocol steps ----
 
     fun toHandshaking(at: Long = 0) = connect(at)

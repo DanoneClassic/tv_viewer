@@ -10,11 +10,13 @@ import dev.tvcast.transport.support.ServerFixture
 import dev.tvcast.transport.support.eventually
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 
 /**
  * receiver_session.feature, reconnect grace, through the server: the session decides when a
- * waiting sender is let in, turned away or dropped; the server only holds its connection (unread)
+ * waiting sender is let in, turned away or dropped; the server only holds its connection (its first
+ * frame read, to tell whether it is the active sender back, docs/protocol.md §2.3 T8.8, nothing else)
  * and carries those decisions out on the right connection. See also [TcpControlServerReconnectTest].
  */
 class TcpControlServerNewcomerGraceTest {
@@ -65,15 +67,52 @@ class TcpControlServerNewcomerGraceTest {
         assertThat(b.closed).isFalse()
     }
 
+    /**
+     * T8.8 replaced "not read from at all": the first frame is read, but neither it nor anything
+     * after it reaches the session before the newcomer is let in; then they do, in order.
+     */
     @Test
-    fun `a newcomer is not read from while it waits`() {
+    fun `what a newcomer sends while it waits is answered only once it is let in, first frame first`() {
+        connectedSender()
+        val b = newcomer()
+        b.deliver(ControlMessage.Ping(5))
+        val second = Thread { b.deliver(ControlMessage.Ping(6)) }.apply { start() }
+        settle()
+        assertThat(b.sent).isEmpty()
+
+        a.deliver(ControlMessage.Bye("user"))
+
+        eventually { b.sent.size == 2 }
+        assertThat(b.sent).containsExactly(ControlMessage.Pong(5), ControlMessage.Pong(6))
+        second.join()
+    }
+
+    /** Its hang-up is not observable while it waits, so the test gives the reader a moment to see it. */
+    @RepeatedTest(5)
+    fun `a newcomer that sends one frame and hangs up while it waits has that frame answered, then is gone`() {
+        connectedSender()
+        val b = newcomer()
+        b.deliver(ControlMessage.Ping(5))
+        b.hangUp()
+        Thread.sleep(HANG_UP_SEEN_MS)
+        settle()
+
+        a.deliver(ControlMessage.Bye("user"))
+
+        eventually { ControlMessage.Pong(5) in b.sent }
+        fixture.awaitState<SessionState.Advertising>()
+    }
+
+    @Test
+    fun `a newcomer's HELLO from another sender is not answered while it waits`() {
         connectedSender()
         val b = newcomer()
 
-        assertThat(b.readFrom).isFalse()
-        a.deliver(ControlMessage.Bye("user"))
+        b.deliver(ControlMessage.Hello(1, "mac-b", "MacBook B", "token-b"))
+        settle()
 
-        eventually { b.readFrom }
+        assertThat(b.sent).isEmpty()
+        assertThat((fixture.server.state.value as SessionState.Connected).senderId).isEqualTo("mac-a")
     }
 
     @Test
@@ -86,7 +125,6 @@ class TcpControlServerNewcomerGraceTest {
 
         eventually { b.closed }
         assertThat(b.sent).containsExactly(ControlMessage.Bye("busy"))
-        assertThat(b.readFrom).isFalse()
         assertThat(fixture.server.state.value).isInstanceOf(SessionState.Connected::class.java)
         a.deliver(ControlMessage.Ping(70))
         eventually { ControlMessage.Pong(70) in a.sent }
@@ -151,5 +189,7 @@ class TcpControlServerNewcomerGraceTest {
     private companion object {
         /** docs/protocol.md §2.3: no frame for 3 s and the peer is gone. */
         const val HEARTBEAT_TIMEOUT_MS = 3_000L
+
+        const val HANG_UP_SEEN_MS = 50L
     }
 }

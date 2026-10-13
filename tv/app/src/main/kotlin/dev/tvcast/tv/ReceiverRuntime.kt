@@ -1,10 +1,12 @@
 package dev.tvcast.tv
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.net.nsd.NsdManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.view.Surface
-import dev.tvcast.domain.DisplayMode
+import dev.tvcast.domain.announcedDisplayMode
 import dev.tvcast.domain.NonceGenerator
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
@@ -13,21 +15,30 @@ import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
+import dev.tvcast.domain.StreamingHoldDriver
 import dev.tvcast.domain.TokenGenerator
+import dev.tvcast.domain.VideoSize
 import dev.tvcast.platform.AndroidNsdRegistrar
 import dev.tvcast.platform.AudioTrackSink
 import dev.tvcast.platform.MediaCodecVideoSink
 import dev.tvcast.platform.NsdAdvertiser
 import dev.tvcast.platform.PrefsTrustStore
 import dev.tvcast.platform.SharedPreferencesKeyValueStore
+import dev.tvcast.platform.wifiStreamingHold
+import dev.tvcast.platform.avcDecoderTakes
+import dev.tvcast.platform.panelDisplayMode
 import dev.tvcast.protocol.PROTOCOL_VERSION
 import dev.tvcast.transport.JcaHmacSha256
 import dev.tvcast.transport.SecureRandomSource
 import dev.tvcast.transport.ServingControl
 import dev.tvcast.transport.TcpControlServer
 import dev.tvcast.transport.UdpMediaReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
@@ -45,7 +56,8 @@ class ReceiverRuntime(context: Context) : ServingControl {
         protocolVersion = PROTOCOL_VERSION,
         deviceId = prefs.getString(DEVICE_ID_KEY) ?: UUID.randomUUID().toString().also { prefs.putString(DEVICE_ID_KEY, it) },
         deviceName = Build.MODEL,
-        display = DisplayMode(1920, 1080, 60),
+        // The real panel, capped by the decoder (T8.2); read once, as the TV's output mode does not change under a running app.
+        display = announcedDisplayMode(panelDisplayMode(context.getSystemService(DisplayManager::class.java)), avcDecoderTakes()),
         videoCodecs = listOf("h264"),
         audioCodecs = listOf("pcm"),
     )
@@ -82,6 +94,14 @@ class ReceiverRuntime(context: Context) : ServingControl {
         model = Build.MODEL,
     )
 
+    /** The Wi-Fi radio stays out of power save while a stream runs (T8.5); every session end gives it back. */
+    private val wifiHold = StreamingHoldDriver(wifiStreamingHold(context.getSystemService(WifiManager::class.java)))
+
+    init {
+        // Lives as long as the process, like the server it follows.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch { server.state.collect(wifiHold::onState) }
+    }
+
     val sessionState: StateFlow<SessionState> get() = server.state
 
     val notices: Flow<ReceiverNotice> get() = server.notices
@@ -105,6 +125,9 @@ class ReceiverRuntime(context: Context) : ServingControl {
     }
 
     override fun readvertise() = advertiser.refresh()
+
+    /** What the decoder says its pictures measure (T8.2), null until it has said. */
+    val decodedVideoSize: StateFlow<VideoSize?> get() = video.videoSize
 
     /** The surface the video is rendered to; null when it is gone (call before it is destroyed). */
     fun setVideoSurface(surface: Surface?) {
