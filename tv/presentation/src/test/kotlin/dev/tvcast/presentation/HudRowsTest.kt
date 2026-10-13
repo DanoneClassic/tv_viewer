@@ -3,9 +3,8 @@ package dev.tvcast.presentation
 import dev.tvcast.domain.StreamMetrics
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import java.util.Locale
 
-/** The HUD's rows (docs/protocol.md §4.10): what is measured, and how each number is written for the person's locale. */
+/** The HUD's rows (docs/protocol.md §4.10): what is measured, and how each number is written. */
 class HudRowsTest {
     private val metrics = StreamMetrics(
         rttMs = 4,
@@ -17,11 +16,11 @@ class HudRowsTest {
         frameAgeMs = 8,
     )
 
-    private fun rows(m: StreamMetrics = metrics, locale: Locale = Locale.US) = hudRows(m, locale).associate { it.label to it.value }
+    private fun rows(m: StreamMetrics = metrics, separator: Char = '.') = hudRows(m, separator).associate { it.label to it.value }
 
     @Test
     fun `the HUD lists round trip, decode time, jitter, fps, bitrate, loss and frame age, in that order`() {
-        assertThat(hudRows(metrics, Locale.US).map { it.label }).containsExactly(
+        assertThat(hudRows(metrics, '.').map { it.label }).containsExactly(
             HudLabel.RTT,
             HudLabel.DECODE,
             HudLabel.JITTER,
@@ -48,8 +47,17 @@ class HudRowsTest {
     }
 
     @Test
-    fun `decimals follow the locale`() {
-        assertThat(rows(locale = Locale("ru", "RU"))).containsEntry(HudLabel.FPS, "59,9")
+    fun `the decimal separator is the one given`() {
+        assertThat(rows(separator = ',')).containsEntry(HudLabel.FPS, "59,9").containsEntry(HudLabel.LOSS, "0,3")
+    }
+
+    @Test
+    fun `decimals are rounded to the nearest tenth and keep a zero tenth`() {
+        val m = metrics.copy(fps = 60.0, bitrateMbps = 9.96, lossPercent = 12.04)
+
+        assertThat(rows(m)).containsEntry(HudLabel.FPS, "60.0")
+            .containsEntry(HudLabel.BITRATE, "10.0")
+            .containsEntry(HudLabel.LOSS, "12.0")
     }
 
     @Test
