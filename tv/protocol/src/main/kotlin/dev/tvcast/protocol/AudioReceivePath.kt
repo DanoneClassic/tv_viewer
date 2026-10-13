@@ -32,12 +32,15 @@ class AudioReceivePath(startDepthMs: Int = AudioJitterBuffer.TARGET_DEPTH_MS) {
     /** Handles one datagram from the media port; anything but a well-formed audio packet is ignored. */
     fun onDatagram(datagram: ByteArray) {
         val packet = (MediaPacket.decode(datagram) as? MediaDecodeResult.Ok)?.packet ?: return
-        if (!isPlayable(packet)) return
-        val ahead = lastTimestamp?.let { packetsAhead(packet.header.timestamp, it) } ?: 1
+        if (isPlayable(packet)) queueInOrder(packet.payload, packet.header.timestamp)
+    }
+
+    private fun queueInOrder(pcm: ByteArray, timestamp: Long) {
+        val ahead = lastTimestamp?.let { packetsAhead(timestamp, it) } ?: 1
         if (ahead in -MAX_FILLED_PACKETS..0) return
         if (ahead in 2..MAX_FILLED_PACKETS + 1) repeat(ahead - 1) { buffer.push(silence()) }
-        buffer.push(packet.payload)
-        lastTimestamp = packet.header.timestamp
+        buffer.push(pcm)
+        lastTimestamp = timestamp
     }
 
     /** The next 5 ms of PCM to play ([PACKET_BYTES] bytes): queued audio, or silence. */
