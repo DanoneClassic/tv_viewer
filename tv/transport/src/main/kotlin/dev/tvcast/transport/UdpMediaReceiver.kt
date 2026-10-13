@@ -5,6 +5,7 @@ import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.ReassembledFrame
 import dev.tvcast.protocol.VideoFrameSink
 import dev.tvcast.protocol.VideoReceivePath
+import dev.tvcast.protocol.VideoReport
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -35,31 +36,44 @@ class UdpMediaReceiver(
     private val address: InetAddress? = null,
     private val clock: MonotonicClock = SystemMonotonicClock(),
 ) : MediaPipeline {
+    /** The stream being received, or null; written only by [start] and [stop]. */
     @Volatile
-    private var socket: DatagramSocket? = null
-
-    @Volatile
-    private var receiveThread: Thread? = null
+    private var running: Running? = null
 
     /** Opens the media port for a new stream (closing a running one first) and returns it. */
     override fun start(config: StreamConfig): Int {
         stop()
         val bound = DatagramSocket(InetSocketAddress(address, port))
-        socket = bound
-        video.start(config.video)
+        try {
+            // A 1080p keyframe arrives as a burst of ~100 datagrams; give the kernel room to hold it.
+            bound.receiveBufferSize = RECEIVE_BUFFER_BYTES
+            video.start(config.video)
+        } catch (e: Exception) {
+            bound.close()
+            throw e
+        }
         val path = VideoReceivePath(::offerToDecoder)
-        receiveThread = thread(name = "tvcast-media-receive", isDaemon = true) { receiveLoop(bound, path) }
+        val receiveThread = thread(name = "tvcast-media-receive", isDaemon = true) { receiveLoop(bound, path) }
+        running = Running(bound, receiveThread, path)
         return bound.localPort
     }
 
     /** Closes the port and waits for the receive thread, so the decoder is offered nothing after it stops. */
     override fun stop() {
-        val running = socket ?: return
-        running.close()
-        receiveThread?.join()
-        socket = null
-        receiveThread = null
+        val stream = running ?: return
+        running = null
+        stream.socket.close()
+        stream.receiveThread.join()
         video.stop()
+    }
+
+    /**
+     * The RECEIVER_REPORT counts since the previous call (docs/protocol.md §2.2), or null when no
+     * stream is running. Safe to call from any thread.
+     */
+    fun takeReport(): VideoReport? {
+        val stream = running ?: return null
+        return synchronized(stream.path) { stream.path.takeReport() }
     }
 
     /** A decoder that throws (e.g. a codec error) loses that frame like any undecodable one; the loop goes on. */
@@ -80,11 +94,17 @@ class UdpMediaReceiver(
             } catch (e: IOException) {
                 return
             }
-            if (path.onDatagram(buffer.copyOf(packet.length), clock.nowMs())) onKeyframeRequest()
+            val datagram = buffer.copyOf(packet.length)
+            val keyframeRequest = synchronized(path) { path.onDatagram(datagram, clock.nowMs()) }
+            if (keyframeRequest) onKeyframeRequest()
         }
     }
 
+    private class Running(val socket: DatagramSocket, val receiveThread: Thread, val path: VideoReceivePath)
+
     private companion object {
+        const val RECEIVE_BUFFER_BYTES = 1 shl 20
+
         /** Larger than any valid datagram (1200 bytes), so an oversized one is not silently cut to size. */
         const val MAX_DATAGRAM = 2048
     }
