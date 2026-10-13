@@ -66,6 +66,12 @@ public final class FakeVideoEncoder: VideoEncoder, @unchecked Sendable {
         public let image: Int
         public let presentationTimeUs: Int64
         public let forced: Bool
+
+        public init(image: Int, presentationTimeUs: Int64, forced: Bool) {
+            self.image = image
+            self.presentationTimeUs = presentationTimeUs
+            self.forced = forced
+        }
     }
 
     private let lock = NSLock()
