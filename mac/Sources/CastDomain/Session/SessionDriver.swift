@@ -20,7 +20,7 @@ public final class SessionDriver: Sendable {
     /// Without `autoStart`, a connected session waits for `startRequested`.
     /// `power` and `network` feed sleep, wake and network path updates to the session.
     /// `log` gets one entry per update that did something (T8.6). `activity` is held while
-    /// streaming or retrying (T8.5, `ActivityHold`). `displayMatch` is restored whenever the
+    /// connected, streaming or retrying (T8.5, `ActivityHold`). `displayMatch` is restored whenever the
     /// session is neither (T8.7): the stream ended, failed, gave up retrying, or the Mac sleeps.
     public init(
         session: SenderSession,
@@ -139,7 +139,7 @@ private actor SessionWorker {
         case .end: activity?.end()
         case nil: break
         }
-        if !startingStream, !hold.isHeld { displayMatch?.restore() }
+        if !startingStream, !session.state.streamsOrRetries { displayMatch?.restore() }
     }
 
     private func record(_ entry: SessionLogEntry) {

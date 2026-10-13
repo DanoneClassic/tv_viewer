@@ -13,8 +13,8 @@ public enum ActivityChange: Sendable, Equatable {
     case end
 }
 
-/// Whether the assertion is held: while streaming, and while a lost session is retried (its
-/// attempts are timed), but not while the Mac sleeps.
+/// Whether the assertion is held: while connected (PING and the heartbeat are timed), while
+/// streaming, and while a lost session is retried (its attempts are timed), but not while the Mac sleeps.
 public struct ActivityHold: Sendable {
     public private(set) var isHeld = false
 
@@ -29,7 +29,16 @@ public struct ActivityHold: Sendable {
     }
 
     private static func wants(_ state: SenderState) -> Bool {
-        switch state {
+        if case .ready = state { return true }
+        return state.streamsOrRetries
+    }
+}
+
+extension SenderState {
+    /// A stream runs, or a lost one is being retried while the Mac is awake: what a switched
+    /// display mode (T8.7) is kept for.
+    var streamsOrRetries: Bool {
+        switch self {
         case .streaming: return true
         case .reconnecting(let retry): return retry.phase != .asleep
         default: return false
