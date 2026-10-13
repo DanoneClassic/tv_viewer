@@ -1,0 +1,74 @@
+{
+  "description": "H.264 SPS VUI video signal (ITU-T H.264 E.1.1): video_full_range_flag and colour_description. Input is one SPS NAL unit without start code, with emulation prevention bytes as on the wire. The SPS bytes come from x264 (ffmpeg libx264) and were checked with ffmpeg's trace_headers. `videoSignal` null: the VUI carries no video signal type.",
+  "cases": [
+    {
+      "name": "1080p60 High, BT.709 limited range (what the Mac must send, docs/protocol.md \u00a73.2)",
+      "input": {
+        "hex": "6764002aacd940780227e5c05a808080a0000003002000000f01e30632c0"
+      },
+      "expected": {
+        "videoSignal": {
+          "fullRange": false,
+          "primaries": 1,
+          "transfer": 1,
+          "matrix": 1
+        }
+      }
+    },
+    {
+      "name": "720p30 High, BT.709 limited range",
+      "input": {
+        "hex": "6764001facd9405005bb016a02020280000003008000001e078c18cb"
+      },
+      "expected": {
+        "videoSignal": {
+          "fullRange": false,
+          "primaries": 1,
+          "transfer": 1,
+          "matrix": 1
+        }
+      }
+    },
+    {
+      "name": "720p30 High, full range BT.601 (primaries 5, transfer 6, matrix 6): what the receiver must not get",
+      "input": {
+        "hex": "6764001facd9405005bb016e0a0c0c80000003008000001e078c18cb"
+      },
+      "expected": {
+        "videoSignal": {
+          "fullRange": true,
+          "primaries": 5,
+          "transfer": 6,
+          "matrix": 6
+        }
+      }
+    },
+    {
+      "name": "Baseline with a VUI but no video signal type: nothing is said about range or colour",
+      "input": {
+        "hex": "6742c01ed900a03db0110000030001000003003c0f162e48"
+      },
+      "expected": {
+        "videoSignal": null
+      }
+    },
+    {
+      "name": "A truncated SPS is unreadable",
+      "input": {
+        "hex": "6764002aacd940780227"
+      },
+      "expected": {
+        "error": "unreadable"
+      }
+    },
+    {
+      "name": "A NAL that is not an SPS (a PPS) is unreadable",
+      "input": {
+        "hex": "68ebe3cb22c0"
+      },
+      "expected": {
+        "error": "unreadable"
+      }
+    }
+  ]
+}
