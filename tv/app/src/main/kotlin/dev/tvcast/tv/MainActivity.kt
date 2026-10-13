@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         runtime = ReceiverRuntime(applicationContext)
         val viewModel = ReceiverViewModel(runtime.sessionState, runtime.identity.deviceName, lifecycleScope)
         lifecycleScope.launch(Dispatchers.IO) { runtime.start() }
-        setContent { ReceiverScreen(viewModel.ui.collectAsState().value) }
+        setContent { ReceiverScreen(viewModel.ui.collectAsState().value, onVideoSurface = runtime::setVideoSurface) }
     }
 
     override fun onDestroy() {
