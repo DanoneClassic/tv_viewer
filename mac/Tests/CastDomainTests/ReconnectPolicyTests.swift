@@ -40,3 +40,35 @@ import Testing
         #expect(short.nextAttemptAt(failedAttempts: 2, now: 800, lostAt: 0) == nil)
     }
 }
+
+/// Which ends of a live session are retried, and which answers stop a running retry.
+@Suite struct ReconnectReasonTests {
+    @Test(arguments: [
+        (LinkLoss.heartbeatTimeout, true),
+        (.connectionDropped, true),
+        (.networkChanged, true),
+        (.bye(.user), true),
+        (.bye(.timeout), true),
+        (.bye(.protocolError), true),
+        (.bye(.busy), false),
+        (.bye(.versionMismatch), false),
+        (.bye(.pairingFailed), false),
+        // This Mac's own failures: trying the TV again would fail the same way.
+        (.mirroringFailed, false),
+        (.malformedFrame, false),
+    ])
+    func aLiveSessionIsRetriedOnlyForReasonsTheUserDidNotCause(loss: LinkLoss, retries: Bool) {
+        #expect(ReconnectPolicy.retries(after: loss) == retries)
+    }
+
+    /// While a dropped session is still held by the TV (until its 3 s heartbeat ends), a retry is
+    /// parked and then told `busy`: that attempt failed, the retry goes on. A version or pairing
+    /// verdict will not change by trying again.
+    @Test(arguments: [
+        (ByeReason.busy, true), (.user, true), (.timeout, true), (.protocolError, true),
+        (.versionMismatch, false), (.pairingFailed, false),
+    ])
+    func aByeDuringARetryStopsItOnlyForAVerdict(reason: ByeReason, keepsRetrying: Bool) {
+        #expect(ReconnectPolicy.keepsRetrying(afterAttemptBye: reason) == keepsRetrying)
+    }
+}
