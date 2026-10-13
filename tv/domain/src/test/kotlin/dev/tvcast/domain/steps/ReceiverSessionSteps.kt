@@ -150,6 +150,28 @@ class ReceiverSessionSteps {
         helloFrom(sender, lastFailureAt + elapsed)
     }
 
+    @Given("an unpaired sender says HELLO at time {long} ms")
+    fun unpairedHelloAt(at: Long) {
+        helloFrom(UNPAIRED, at)
+    }
+
+    @Given("it enters {int} wrong PIN(s)")
+    fun entersWrongPins(wrong: Int) {
+        repeat(wrong) { tv.confirmWrongPin() }
+    }
+
+    @Then("pairing fails with attemptsLeft 0")
+    fun pairingFails() {
+        assertThat(nameOf(tv.state)).isEqualTo("advertising")
+        assertThat(tv.effects).containsExactly(
+            Effect.SendPairResult(ok = false, pairingToken = null, attemptsLeft = 0),
+            Effect.HidePin,
+            Effect.SendBye(ByeReason.PAIRING_FAILED),
+            Effect.CloseConnection,
+        )
+        lastFailureAt = tv.now
+    }
+
     @When("an unpaired sender says HELLO right away")
     fun unpairedHelloRightAway() {
         helloFrom(UNPAIRED, tv.now)
@@ -216,9 +238,9 @@ class ReceiverSessionSteps {
         }
     }
 
-    /** Spends the 3 attempts of the window on screen with wrong PINs. */
+    /** Spends what is left of the window on screen (3 attempts at most) on wrong PINs, until it fails. */
     private fun failCurrentWindow() {
-        repeat(3) { tv.confirmWrongPin() }
+        repeat(3) { if (tv.state is SessionState.ShowingPin) tv.confirmWrongPin() }
         assertThat(tv.effects).contains(Effect.SendBye(ByeReason.PAIRING_FAILED))
         lastFailureAt = tv.now
     }
@@ -327,9 +349,6 @@ class ReceiverSessionSteps {
             "the sender says BYE" to { it.bye(ByeReason.USER) },
             "the sender disconnects" to { it.on(SessionEvent.Disconnected) },
             "the sender sends a malformed frame" to { it.on(SessionEvent.ProtocolErrorReceived) },
-            "2 wrong PINs are followed by a disconnect" to {
-                it.confirmWrongPin().confirmWrongPin().on(SessionEvent.Disconnected)
-            },
         )
 
         val events: Map<String, (SessionHarness) -> Unit> = mapOf(
