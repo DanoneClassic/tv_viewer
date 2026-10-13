@@ -112,6 +112,11 @@ class NsdAdvertiser(
     @Synchronized
     override fun onUnregistered() = unregistered()
 
+    /**
+     * Treated as gone, so a start or refresh still wanted registers again. If NSD in fact kept the
+     * old registration, the new one is renamed on the conflict (e.g. "Living Room TV (2)", shown in
+     * [state]) rather than leaving the TV unadvertised; the Mac finds it either way.
+     */
     @Synchronized
     override fun onUnregistrationFailed(errorCode: Int) = unregistered()
 
