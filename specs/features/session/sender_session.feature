@@ -4,7 +4,8 @@ Feature: Sender session state machine
     idle -connect(tv)-> connecting -tcp ok-> handshaking -ack ok-> ready -start-> streaming
                            |                     | -ack pairing_required-> awaitingPin -pin-> pairing -ok-> ready
                            +- fail -> failed(reason)   +- version_mismatch -> failed        +- wrong -> awaitingPin(attemptsLeft) / failed
-    streaming -stop / BYE / heartbeat timeout-> idle | failed(reason)
+    streaming -stop / BYE / heartbeat timeout-> idle | failed(reason)          (a TV that never issued a token)
+    ready | streaming -lost-> reconnecting -ack ok-> ready                     (a paired TV, see sender_reconnect.feature)
 
   Rule: each event moves the session to exactly one next state and produces one observable effect
 
@@ -54,19 +55,21 @@ Feature: Sender session state machine
       | 2        | awaitingPin             | 1            |
       | 3        | failed(pairing_failed)  | 0            |
 
-  Rule: the session fails if no frame of any type arrives for 3 s while connected (docs/protocol.md §2.3 "Keepalive")
+  Rule: no frame of any type for 3 s while connected ends the session (docs/protocol.md §2.3 "Keepalive"); it fails for a TV that never issued a token, and is retried for a paired TV (docs/architecture.md "Resilience (T7.3)")
 
   @protocol-2.3
   Scenario Outline: heartbeat timeout at exactly 3 s and one tick either side
-    Given the sender session is in state streaming with the last received frame at time 0 ms
+    Given the sender session is in state streaming to a <tv> TV with the last received frame at time 0 ms
     When the current time reaches <elapsedMs> ms with no frame received
     Then the session state is <state>
 
     Examples: 2999/3000/3001 ms boundary
-      | elapsedMs | state              |
-      | 2999      | streaming          |
-      | 3000      | streaming          |
-      | 3001      | failed(timeout)    |
+      | tv       | elapsedMs | state              |
+      | unpaired | 2999      | streaming          |
+      | unpaired | 3000      | streaming          |
+      | unpaired | 3001      | failed(timeout)    |
+      | paired   | 3000      | streaming          |
+      | paired   | 3001      | reconnecting       |
 
   Rule: the sender waits at most 5 s for HELLO_ACK after sending HELLO, then fails without retrying (docs/protocol.md §2.3 "Handshake timeout")
 

@@ -6,7 +6,8 @@ import Foundation
 public enum L10n {
     public static let allKeys = [
         "menu.devices", "menu.searching", "menu.addTV", "menu.addressPlaceholder", "menu.connect",
-        "status.connecting", "status.connected", "status.streaming", "status.noAudio", "status.roundTrip",
+        "status.connecting", "status.connected", "status.streaming", "status.noAudio", "status.reconnecting",
+        "status.roundTrip",
         "pin.title", "pin.placeholder", "pin.attempts", "pin.rejected", "pin.checking", "pin.submit",
         "action.disconnect", "action.dismiss", "action.quit", "action.startMirroring", "action.stop", "action.cancel",
         "settings.title", "settings.profile", "settings.profile.lowLatency", "settings.profile.balanced",

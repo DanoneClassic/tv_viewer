@@ -9,7 +9,7 @@ import TestSupport
 @Suite struct MenuLocalizationTests {
     @Test(arguments: [
         "menu.addTV", "action.startMirroring", "action.stop", "action.cancel",
-        "status.streaming", "status.noAudio",
+        "status.streaming", "status.noAudio", "status.reconnecting",
         "settings.title", "settings.profile", "settings.audio", "settings.display", "settings.display.item",
         "settings.display.main", "settings.launchAtLogin", "settings.launchAtLogin.failed", "settings.appliesNext",
     ])

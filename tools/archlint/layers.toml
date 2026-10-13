@@ -47,6 +47,7 @@ allow = [
   "Security",
   "OSLog",
   "ServiceManagement",
+  "AppKit",  # NSWorkspace sleep/wake notifications (WorkspacePowerEvents)
   "Dispatch",
   "kotlin.*",
   "kotlinx.*",

@@ -38,7 +38,9 @@ enum Composition {
             trustSaver: keychain,
             mirroring: MacMirroringFactory(display: display),
             // docs/protocol.md §5.2: lowLatency is the default profile until the user picks another.
-            autoStart: StreamAutoStart(settings: settings, display: display))
+            autoStart: StreamAutoStart(settings: settings, display: display),
+            power: WorkspacePowerEvents(),
+            network: PathMonitorEvents())
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
         Task { await tick(driver) }

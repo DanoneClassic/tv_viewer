@@ -82,8 +82,11 @@ idle ─connect(tv)→ connecting ─tcp ok→ handshaking ─ack ok→ ready �
                       │                    │  └ack pairing_required→ awaitingPin ─pin→ pairing ─ok→ ready
                       └ fail → failed(reason)   └ version_mismatch → failed          └ wrong → awaitingPin (attemptsLeft) / failed
 streaming ─stop / BYE / heartbeat timeout→ idle | failed(reason)
+ready | streaming ─lost, trusted TV (Resilience)→ reconnecting{waiting → connecting → handshaking} ─ack ok→ ready
+reconnecting ─window over / pairing_required / verdict→ idle | failed(reason)   ─stop / pick a TV→ idle | connecting
+streaming ─sleep→ reconnecting{asleep} ─wake→ reconnecting{waiting}
 ```
-- **Auto-start** (driver policy, `StreamAutoStart`): when the session steps from `handshaking` or `pairing` into `ready`, the driver submits `start` with a config negotiated from HELLO_ACK and the main display. Any other entry into `ready` (the TV's `STREAM_STOP`, a stray HELLO_ACK) starts nothing. If capture or encoding cannot start while `ready`, the session fails with `mirroring` (BYE protocol_error).
+- **Auto-start** (driver policy, `StreamAutoStart`): when the session steps from `handshaking` or `pairing` into `ready`, the driver submits `start` with a config negotiated from HELLO_ACK and the main display. A retry that reaches `ready` starts a stream only if the lost session was streaming. Any other entry into `ready` (the TV's `STREAM_STOP`, a stray HELLO_ACK) starts nothing. If capture or encoding cannot start while `ready`, the session fails with `mirroring` (BYE protocol_error).
 
 ### ReceiverSession (TV)
 ```

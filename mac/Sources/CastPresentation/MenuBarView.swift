@@ -71,6 +71,9 @@ public struct MenuBarView: View {
                     .foregroundStyle(.secondary)
             }
             Button(L10n.string("action.stop"), action: viewModel.disconnect)
+        case .reconnecting(let name):
+            StatusView(symbol: "tv", text: L10n.string("status.reconnecting", name), progress: true)
+            Button(L10n.string("action.cancel"), action: viewModel.disconnect)
         }
     }
 }

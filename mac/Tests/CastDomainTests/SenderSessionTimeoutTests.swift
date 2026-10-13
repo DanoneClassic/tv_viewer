@@ -24,8 +24,8 @@ private let feature = "session/sender_session"
         feature: feature,
         outline: "heartbeat timeout at exactly 3 s and one tick either side"
     ))
-    func streamingFailsOnlyAfterThreeSilentSeconds(row: ExampleRow) throws {
-        var harness = SessionHarness()
+    func streamingEndsOnlyAfterThreeSilentSeconds(row: ExampleRow) throws {
+        var harness = try row.string("tv") == "paired" ? pairedHarness() : SessionHarness()
         try harness.drive(to: "streaming")
 
         harness.clock.set(ms: Int64(try row.int("elapsedMs")))
