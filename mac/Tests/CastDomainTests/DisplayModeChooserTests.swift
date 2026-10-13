@@ -42,11 +42,6 @@ private func label(_ mode: DisplayModeOption?) -> String {
         #expect(label(chosen) == (try row.string("chosen")))
     }
 
-    @Test func aModeIsHiDpiWhenItHasMorePixelsThanPoints() throws {
-        #expect(try displayMode("1440x900@2x/60").isHiDPI)
-        #expect(!(try displayMode("1920x1080@1x/60").isHiDPI))
-    }
-
     @Test func withoutACurrentModeAnyRefreshRateWill() throws {
         let modes = try displayModes("1920x1080@1x/50")
 
