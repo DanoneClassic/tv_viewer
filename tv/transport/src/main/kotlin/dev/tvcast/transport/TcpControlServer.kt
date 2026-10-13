@@ -2,6 +2,7 @@ package dev.tvcast.transport
 
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.PairingBackoff
+import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
@@ -13,9 +14,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -50,6 +55,15 @@ class TcpControlServer(
 
     /** The session state after the latest event and its effects, for the UI (PIN, streaming, idle). */
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
+
+    private val mutableNotices = MutableSharedFlow<ReceiverNotice>(extraBufferCapacity = NOTICE_CAPACITY, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * Why sessions ended badly (pairing refused, busy, version mismatch, connection lost), for the
+     * error screens. Not replayed: a screen that appears later must not show an old error. Each is
+     * emitted after [state] has been updated, so a screen sees the state it belongs to.
+     */
+    val notices: SharedFlow<ReceiverNotice> = mutableNotices.asSharedFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + io)
 
@@ -222,14 +236,17 @@ class TcpControlServer(
      */
     private fun apply(event: SessionEvent, newcomer: ControlChannel? = null) {
         var state = mutableState.value
+        var notice: ReceiverNotice? = null
         var next: SessionEvent? = event
         while (next != null) {
             val transition = session.transition(state, next, clock.nowMs(), backoff)
             state = transition.state
             backoff = transition.backoff
+            transition.notice?.let { notice = it }
             next = executeUntilAnswered(transition.effects, newcomer)
         }
         mutableState.value = state
+        notice?.let(mutableNotices::tryEmit)
     }
 
     private fun executeUntilAnswered(effects: List<Effect>, newcomer: ControlChannel?): SessionEvent? {
@@ -321,5 +338,8 @@ class TcpControlServer(
 
         /** A few reads' worth of decoded frames; more only means a peer is flooding. */
         private const val INPUT_CAPACITY = 64
+
+        /** Errors are rare; a screen that lags behind by a few only needs the latest. */
+        private const val NOTICE_CAPACITY = 4
     }
 }
