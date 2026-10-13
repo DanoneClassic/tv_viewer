@@ -29,6 +29,9 @@ data class PairingBackoff(
     /** True while no new pairing window may open. */
     fun isLocked(now: Long): Boolean = failures > 0 && now - lastFailureAt <= lockMs()
 
+    /** How long new pairing windows stay refused as of [now], for "try again in N s"; 0 when not locked. */
+    fun lockRemainingMs(now: Long): Long = if (isLocked(now)) lockMs() - (now - lastFailureAt) else 0
+
     /** A wrong proof at [now] that still leaves the window an attempt. */
     fun wrongProof(now: Long): PairingBackoff = copy(wrongProofs = wrongProofs + 1, lastWrongProofAt = now)
 

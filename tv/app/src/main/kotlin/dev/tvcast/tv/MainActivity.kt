@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runtime = ReceiverRuntime(applicationContext)
-        val viewModel = ReceiverViewModel(runtime.sessionState, runtime.identity.deviceName, lifecycleScope)
+        val viewModel = ReceiverViewModel(runtime.sessionState, runtime.identity.deviceName, lifecycleScope, runtime.notices)
         lifecycleScope.launch(Dispatchers.IO) { runtime.start() }
         setContent { ReceiverScreen(viewModel.ui.collectAsState().value, onVideoSurface = runtime::setVideoSurface) }
     }

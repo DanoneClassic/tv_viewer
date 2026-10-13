@@ -63,10 +63,28 @@ class ReceiverSession(
             SecondClientConnected -> secondClient(state, now)
             ParkedClientAdmitted -> Next(state.withParked(null))
             ReceiverStopped -> Next(Advertising, state.teardown + dropParked(state))
-            else -> parkedAfter(state.parkedSince, event, active(state, event, now, current), now)
+            else -> {
+                val ended = active(state, event, now, current)
+                parkedAfter(state.parkedSince, event, ended, now).copy(wasLost = isLost(state, event, ended.state))
+            }
         }
-        return Transition(next.state, next.effects, next.backoff ?: current)
+        val backoffAfter = next.backoff ?: current
+        return Transition(next.state, next.effects, backoffAfter, noticeOf(next, backoffAfter, now))
     }
+
+    /** The error to show the person for [next], if it is one (the wire reasons map to the TV's error screens). */
+    private fun noticeOf(next: Next, backoff: PairingBackoff, now: Long): ReceiverNotice? = when {
+        Effect.SendBye(ByeReason.PAIRING_FAILED) in next.effects ->
+            ReceiverNotice.PairingFailed(backoff.lockRemainingMs(now).takeIf { it > 0 })
+        Effect.SendBye(ByeReason.VERSION_MISMATCH) in next.effects -> ReceiverNotice.VersionMismatch
+        Effect.RejectSecondClient in next.effects || Effect.RejectParkedClient in next.effects -> ReceiverNotice.Busy
+        next.wasLost -> ReceiverNotice.ConnectionLost
+        else -> null
+    }
+
+    /** A live session that ended on its own account: not by the sender's goodbye, and not by us stopping. */
+    private fun isLost(before: SessionState, event: SessionEvent, after: SessionState): Boolean =
+        (before is Connected || before is Streaming) && after == Advertising && event !is ByeReceived
 
     /**
      * What a handler decided: like [Transition], but [backoff] is null unless the handler settled a
@@ -77,6 +95,7 @@ class ReceiverSession(
         val state: SessionState,
         val effects: List<Effect> = emptyList(),
         val backoff: PairingBackoff? = null,
+        val wasLost: Boolean = false,
     )
 
     private fun active(state: SessionState, event: SessionEvent, now: Long, backoff: PairingBackoff): Next =

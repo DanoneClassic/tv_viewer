@@ -3,4 +3,14 @@
     <string name="pairing_title">Pair with %1$s</string>
     <string name="pairing_hint">Enter this code on your Mac</string>
     <string name="connected_title">Connected</string>
+    <string name="streaming_hint">Mirroring your Mac</string>
+    <string name="error_pairing_failed_title">Couldn\'t pair</string>
+    <string name="error_pairing_failed_hint">Too many wrong codes</string>
+    <string name="error_retry_in">Try again in %1$d s</string>
+    <string name="error_version_title">Versions don\'t match</string>
+    <string name="error_version_hint">Update TV Cast on your Mac and on this TV</string>
+    <string name="error_busy_title">Already in use</string>
+    <string name="error_busy_hint">Another Mac is connected to this TV</string>
+    <string name="error_lost_title">Connection lost</string>
+    <string name="error_lost_hint">Check that your Mac and TV are on the same Wi-Fi</string>
 </resources>

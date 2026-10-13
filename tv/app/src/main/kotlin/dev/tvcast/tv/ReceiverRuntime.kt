@@ -9,6 +9,7 @@ import dev.tvcast.domain.NonceGenerator
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
 import dev.tvcast.domain.ReceiverIdentity
+import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.TokenGenerator
@@ -23,6 +24,7 @@ import dev.tvcast.transport.JcaHmacSha256
 import dev.tvcast.transport.SecureRandomSource
 import dev.tvcast.transport.TcpControlServer
 import dev.tvcast.transport.UdpMediaReceiver
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
@@ -75,6 +77,8 @@ class ReceiverRuntime(context: Context) {
     )
 
     val sessionState: StateFlow<SessionState> get() = server.state
+
+    val notices: Flow<ReceiverNotice> get() = server.notices
 
     /** Blocking socket setup: call off the main thread. */
     fun start() {

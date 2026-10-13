@@ -3,6 +3,11 @@ package dev.tvcast.presentation
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,11 +15,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,7 +51,8 @@ fun ReceiverScreen(state: ReceiverUiState, onVideoSurface: (Surface?) -> Unit = 
             is ReceiverUiState.Idle -> IdleScreen(state.deviceName)
             is ReceiverUiState.Pairing -> PairingScreen(state.pin, state.senderName)
             ReceiverUiState.Connected -> CalmScreen(stringResource(R.string.connected_title), hint = null)
-            ReceiverUiState.Streaming -> Unit
+            is ReceiverUiState.Streaming -> StreamingHint(state.hintVisible)
+            is ReceiverUiState.Error -> ErrorScreen(state)
         }
     }
 }
@@ -82,6 +95,55 @@ fun PairingScreen(pin: String, senderName: String) {
     }
 }
 
+/**
+ * The only thing ever drawn over the picture, and only while [visible]: it leaves the composition
+ * once it has faded, so the video is uncovered afterwards.
+ */
+@Composable
+private fun StreamingHint(visible: Boolean) {
+    Box(Modifier.fillMaxSize().padding(bottom = 48.dp), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(HINT_FADE_IN_MS)),
+            exit = fadeOut(tween(HINT_FADE_OUT_MS)),
+        ) {
+            Text(
+                stringResource(R.string.streaming_hint),
+                color = Color.White,
+                fontSize = 24.sp,
+                modifier = Modifier
+                    .background(Color(0x99000000), RoundedCornerShape(50))
+                    .padding(horizontal = 32.dp, vertical = 14.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun ErrorScreen(error: ReceiverUiState.Error) {
+    val (title, hint) = error.kind.copy()
+    Backdrop {
+        Text(stringResource(title), color = Color.White, fontSize = 56.sp)
+        Text(stringResource(hint), color = Muted, fontSize = 26.sp, modifier = Modifier.padding(top = 16.dp))
+        if (error.retryInSeconds != null) {
+            Text(
+                stringResource(R.string.error_retry_in, error.retryInSeconds),
+                color = Color.White,
+                fontSize = 32.sp,
+                modifier = Modifier.padding(top = 40.dp),
+            )
+        }
+    }
+}
+
+/** Title and hint strings of an error screen. */
+private fun ErrorKind.copy(): Pair<Int, Int> = when (this) {
+    ErrorKind.PAIRING_FAILED -> R.string.error_pairing_failed_title to R.string.error_pairing_failed_hint
+    ErrorKind.VERSION_MISMATCH -> R.string.error_version_title to R.string.error_version_hint
+    ErrorKind.BUSY -> R.string.error_busy_title to R.string.error_busy_hint
+    ErrorKind.CONNECTION_LOST -> R.string.error_lost_title to R.string.error_lost_hint
+}
+
 @Composable
 private fun CalmScreen(title: String, hint: String?) {
     Backdrop {
@@ -92,13 +154,30 @@ private fun CalmScreen(title: String, hint: String?) {
     }
 }
 
+/** The opaque calm screen; its content eases in (fade, slight grow) each time the screen appears, so a brief state does not flash. */
 @Composable
 private fun Backdrop(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color.Black, Near, Soft))),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) { content() }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val progress by animateFloatAsState(if (shown) 1f else 0f, tween(APPEAR_MS), label = "appear")
+    // Only the content eases in: the gradient stays put, so no black edge shows around a scaled backdrop.
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black, Near, Soft)))) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = progress
+                    val scale = APPEAR_FROM_SCALE + (1f - APPEAR_FROM_SCALE) * progress
+                    scaleX = scale
+                    scaleY = scale
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) { content() }
+    }
 }
+
+private const val APPEAR_MS = 450
+private const val APPEAR_FROM_SCALE = 0.96f
+private const val HINT_FADE_IN_MS = 400
+private const val HINT_FADE_OUT_MS = 600
