@@ -19,6 +19,14 @@ public struct Reconnection: Sendable, Equatable {
         self.init(tv: tv, wasStreaming: wasStreaming, phase: .waiting(untilMs: due), lostAt: now, failedAttempts: 0, outcome: outcome)
     }
 
+    func connecting() -> Reconnection { with(.connecting) }
+
+    func handshaking(at now: Int64) -> Reconnection { with(.handshaking(helloSentAt: now)) }
+
+    private func with(_ phase: ReconnectPhase) -> Reconnection {
+        Reconnection(tv: tv, wasStreaming: wasStreaming, phase: phase, lostAt: lostAt, failedAttempts: failedAttempts, outcome: outcome)
+    }
+
     private init(
         tv: TVDevice, wasStreaming: Bool, phase: ReconnectPhase, lostAt: Int64, failedAttempts: Int, outcome: SessionFailure?
     ) {

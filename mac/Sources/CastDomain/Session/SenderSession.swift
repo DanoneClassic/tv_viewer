@@ -5,11 +5,11 @@ import Foundation
 /// returned effects through its adapters in order. Every decision is made here; adapters only translate.
 public struct SenderSession: Sendable {
     public private(set) var state: SenderState = .idle
-    private let identity: SenderIdentity
-    private let trustStore: any TrustStore
+    let identity: SenderIdentity
+    let trustStore: any TrustStore
     private let proofSigner: any PairingProofSigner
     private let clock: any MonotonicClock
-    private let reconnectPolicy: ReconnectPolicy
+    let reconnectPolicy: ReconnectPolicy
 
     public init(
         identity: SenderIdentity,
@@ -42,7 +42,7 @@ public struct SenderSession: Sendable {
         case .pairing(let pending): return pairing(current, pending, event, now)
         case .ready(let link): return ready(current, link, event, now)
         case .streaming(let link, let config): return streaming(current, link, config, event, now)
-        case .reconnecting: return Transition(current)
+        case .reconnecting(let retry): return reconnecting(current, retry, event, now)
         }
     }
 
@@ -71,7 +71,7 @@ public struct SenderSession: Sendable {
         }
     }
 
-    private func hello(for tv: TVDevice) -> HelloRequest {
+    func hello(for tv: TVDevice) -> HelloRequest {
         HelloRequest(
             protocolVersion: identity.protocolVersion,
             deviceId: identity.deviceId,
@@ -308,7 +308,7 @@ public struct SenderSession: Sendable {
 }
 
 /// The next state and the effects that get there.
-private struct Transition {
+struct Transition {
     let state: SenderState
     let effects: [SenderEffect]
 
