@@ -5,6 +5,7 @@ import dev.tvcast.domain.SessionEvent.ByeReceived
 import dev.tvcast.domain.SessionEvent.ClientConnected
 import dev.tvcast.domain.SessionEvent.Disconnected
 import dev.tvcast.domain.SessionEvent.HelloReceived
+import dev.tvcast.domain.SessionEvent.KeyframeRequested
 import dev.tvcast.domain.SessionEvent.MediaStarted
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
 import dev.tvcast.domain.SessionEvent.ParkedClientAdmitted
@@ -236,8 +237,17 @@ class ReceiverSession(
         )
         is MediaStarted -> Next(state, listOf(Effect.SendStreamStarted(event.mediaPort)))
         is StreamReconfigureReceived -> Next(state.copy(config = state.config.copy(video = event.video)))
-        Tick -> liveTick(state, state.lastFrameAt, state.lastPingSentAt, now) { state.copy(lastPingSentAt = now) }
+        KeyframeRequested -> Next(state, listOf(Effect.SendKeyframeRequest))
+        Tick -> streamingTick(state, now)
         else -> anyActive(state, event)
+    }
+
+    /** The live tick plus RECEIVER_REPORT once a second (docs/protocol.md §4.8), unless the peer was just dropped. */
+    private fun streamingTick(state: Streaming, now: Long): Next {
+        val live = liveTick(state, state.lastFrameAt, state.lastPingSentAt, now) { state.copy(lastPingSentAt = now) }
+        val still = live.state as? Streaming ?: return live
+        if (now - still.lastReportAt < REPORT_INTERVAL_MS) return live
+        return live.copy(state = still.copy(lastReportAt = now), effects = live.effects + Effect.SendReceiverReport)
     }
 
     /** The PIN wait is exempt from the heartbeat and handshake timeouts but lasts at most 120 s. */
@@ -309,6 +319,9 @@ class ReceiverSession(
 
         /** docs/protocol.md §2.3 "Keepalive": each side sends PING every 1 s. */
         private const val PING_INTERVAL_MS = 1_000L
+
+        /** docs/protocol.md §4.8: RECEIVER_REPORT every 1 s while streaming. */
+        private const val REPORT_INTERVAL_MS = 1_000L
 
         /** docs/protocol.md §2.3: the PIN wait lasts up to 120 s. */
         private const val PIN_WAIT_TIMEOUT_MS = 120_000L
