@@ -52,3 +52,25 @@ Feature: Loss tracking
       | 7231     | 7231         | 32769 behind: more than 32768, treated as wrap-around, becomes the new highest |
       | 7232     | 40000        | exactly 32768 behind: not more than 32768, treated as an in-window reorder     |
       | 7233     | 40000        | 32767 behind: in-window reorder                                               |
+
+  Rule: a duplicate of a packet already received is not counted as received again
+
+  @protocol-4.4
+  Scenario Outline: duplicates are ignored, whether they repeat the newest or an older packet
+    Given a loss tracker for the video stream
+    When packets with sequence <sequences> arrive in order
+    Then received count is <received>
+    And lost count is <lost>
+
+    Examples: repeated sequence numbers inside the reorder window
+      | sequences            | received | lost | note                                                  |
+      | 0,0                  | 1        | 0    | repeat of the newest packet                           |
+      | 0,1,1,2              | 3        | 0    | repeat in the middle of a contiguous run              |
+      | 0,2,0                | 2        | 1    | repeat of an older packet                             |
+      | 0,2,1,1              | 3        | 1    | a gap filled late, then repeated                      |
+      | 65535,0,65535        | 2        | 0    | repeat across the u16 wrap                            |
+
+    Examples: a sequence number reused one full lap later is a new packet
+      | sequences                 | received | lost  | note                                                        |
+      | 0,30000,60000,0           | 4        | 65533 | 0 again after the ring went round is fresh, not a repeat    |
+      | 100,30000,60000,200,100   | 5        | 65633 | 100 was skipped in the latest lap, so its late arrival is fresh |
