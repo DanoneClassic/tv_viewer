@@ -19,6 +19,18 @@ public struct Reconnection: Sendable, Equatable {
         self.init(tv: tv, wasStreaming: wasStreaming, phase: .waiting(untilMs: due), lostAt: now, failedAttempts: 0, outcome: outcome)
     }
 
+    /// A stream to `tv` paused by sleep; it is retried after the wake and ends idle if that fails.
+    init(asleepWith tv: TVDevice) {
+        self.init(tv: tv, wasStreaming: true, phase: .asleep, lostAt: 0, failedAttempts: 0, outcome: nil)
+    }
+
+    /// This retry from the start: its first attempt and its window counted from `now`.
+    func restarted(at now: Int64, policy: ReconnectPolicy) -> Reconnection? {
+        Reconnection(tv: tv, wasStreaming: wasStreaming, outcome: outcome, lostAt: now, policy: policy)
+    }
+
+    func asleep() -> Reconnection { with(.asleep) }
+
     func connecting() -> Reconnection { with(.connecting) }
 
     func handshaking(at now: Int64) -> Reconnection { with(.handshaking(helloSentAt: now)) }
@@ -55,4 +67,6 @@ public enum ReconnectPhase: Sendable, Equatable {
     case connecting
     /// An attempt sent HELLO at `helloSentAt` and waits for HELLO_ACK.
     case handshaking(helloSentAt: Int64)
+    /// The Mac sleeps; the retry starts over when it wakes.
+    case asleep
 }

@@ -64,7 +64,7 @@ public struct SenderSession: Sendable {
             return Transition(.handshaking(tv, helloSentAt: now), [.sendHello(hello(for: tv))])
         case .connectionFailed:
             return failed(.connection)
-        case .stopRequested:
+        case .stopRequested, .systemWillSleep:
             return Transition(.idle, [.closeConnection])
         default:
             return Transition(current)
@@ -196,6 +196,8 @@ public struct SenderSession: Sendable {
             return lost(current, link, .connectionDropped, current.teardown, fallback: .connection, now)
         case .byeReceived(let reason):
             return lost(current, link, .bye(reason), current.teardown + [.closeConnection], fallback: SessionFailure(bye: reason), now)
+        case .systemWillSleep:
+            return sleeping(current, link)
         case .mirroringFailed:
             // The protocol has no "internal error" BYE reason; protocol_error is the closest one.
             return failed(.mirroring, current.teardown + [.sendBye(.protocolError), .closeConnection])
@@ -213,7 +215,7 @@ public struct SenderSession: Sendable {
     /// Events every state with an open control connection handles the same way.
     private func anyConnected(_ current: SenderState, _ event: SenderEvent) -> Transition {
         switch event {
-        case .stopRequested:
+        case .stopRequested, .systemWillSleep:
             return Transition(.idle, current.teardown + [.sendBye(.user), .closeConnection])
         case .byeReceived(let reason):
             return bye(current, reason)
@@ -256,6 +258,14 @@ public struct SenderSession: Sendable {
                 tv: link.tv, wasStreaming: current.isStreaming, outcome: fallback, lostAt: now, policy: reconnectPolicy)
         else { return ended(fallback, closing) }
         return Transition(.reconnecting(retry), closing)
+    }
+
+    /// The TV is told at once instead of waiting for the heartbeat; a stream to a trusted TV
+    /// comes back after the wake.
+    private func sleeping(_ current: SenderState, _ link: LiveLink) -> Transition {
+        let closing = current.teardown + [.sendBye(.user), .closeConnection]
+        guard current.isStreaming, isTrusted(link.tv) else { return Transition(.idle, closing) }
+        return Transition(.reconnecting(Reconnection(asleepWith: link.tv)), closing)
     }
 
     /// Only a TV that issued this Mac a token is retried: a retry never asks for a PIN.

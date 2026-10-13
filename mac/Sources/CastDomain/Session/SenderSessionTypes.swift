@@ -122,6 +122,10 @@ public enum SenderEvent: Sendable, Equatable {
     case frameReceived
     /// Periodic timer; the session reads the time from its clock.
     case tick
+    /// The Mac is about to sleep.
+    case systemWillSleep
+    /// The Mac woke from sleep.
+    case systemDidWake
 
     /// True for every control frame received from the receiver (heartbeat, docs/protocol.md §2.3).
     var isFromPeer: Bool {

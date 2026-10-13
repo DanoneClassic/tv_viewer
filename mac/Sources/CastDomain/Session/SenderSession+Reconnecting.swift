@@ -7,6 +7,7 @@ extension SenderSession {
         switch event {
         case .stopRequested: return Transition(.idle, retry.phase.closing)
         case .connectRequested(let tv): return Transition(.connecting(tv), retry.phase.closing + [.openConnection(tv.endpoint)])
+        case .systemWillSleep: return Transition(retry.wasStreaming ? .reconnecting(retry.asleep()) : .idle, retry.phase.closing)
         default: return attempt(current, retry, event, now)
         }
     }
@@ -16,6 +17,7 @@ extension SenderSession {
         case .waiting(let due): return waitingForAttempt(current, retry, due, event, now)
         case .connecting: return attemptConnecting(current, retry, event, now)
         case .handshaking(let helloSentAt): return attemptHandshaking(current, retry, helloSentAt, event, now)
+        case .asleep: return woken(current, retry, event, now)
         }
     }
 
@@ -25,6 +27,13 @@ extension SenderSession {
         guard event == .tick, now >= due else { return Transition(current) }
         guard isTrusted(retry.tv) else { return ended(retry.outcome, []) }
         return Transition(.reconnecting(retry.connecting()), [.openConnection(retry.tv.endpoint)])
+    }
+
+    /// The retry window starts at the wake, however long the Mac slept.
+    private func woken(_ current: SenderState, _ retry: Reconnection, _ event: SenderEvent, _ now: Int64) -> Transition {
+        guard event == .systemDidWake else { return Transition(current) }
+        guard let fresh = retry.restarted(at: now, policy: reconnectPolicy) else { return ended(retry.outcome, []) }
+        return Transition(.reconnecting(fresh))
     }
 
     private func attemptConnecting(_ current: SenderState, _ retry: Reconnection, _ event: SenderEvent, _ now: Int64) -> Transition {
@@ -80,7 +89,7 @@ private extension ReconnectPhase {
     /// What ends the attempt this phase has open when the user cancels the retry.
     var closing: [SenderEffect] {
         switch self {
-        case .waiting: return []
+        case .waiting, .asleep: return []
         case .connecting: return [.closeConnection]
         case .handshaking: return [.sendBye(.user), .closeConnection]
         }
