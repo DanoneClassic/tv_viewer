@@ -87,5 +87,41 @@ class TcpControlServerPairingTest {
         }
     }
 
+    @Test
+    fun `after a failed window the receiver refuses the next unknown sender without showing a PIN`() {
+        failOneWindow()
+
+        fixture.connect().use { sender ->
+            sender.send(ControlMessage.Hello(1, "mac-new", "MacBook", null))
+
+            // docs/protocol.md §2.4 "Back-off": BYE pairing_failed and a close, no HELLO_ACK.
+            assertThat(sender.receiveUntilClosed()).containsExactly(ControlMessage.Bye("pairing_failed"))
+            fixture.awaitState<SessionState.Advertising>()
+        }
+    }
+
+    @Test
+    fun `once the 30 s lock after a failed window has passed, an unknown sender may pair again`() {
+        failOneWindow()
+        fixture.clock.set(30_001)
+
+        fixture.connect().use { sender ->
+            assertThat(sender.helloAsNewSender().status).isEqualTo("pairing_required")
+            fixture.awaitState<SessionState.ShowingPin>()
+        }
+    }
+
+    /** Spends a whole pairing window on wrong PINs, at the fixture clock's current time. */
+    private fun failOneWindow() {
+        fixture.connect().use { sender ->
+            val ack = sender.helloAsNewSender()
+            val pin = fixture.awaitState<SessionState.ShowingPin>().pin
+            val wrongProof = proofs.proofFor(wrong(pin), Nonce(ack.nonce!!), "mac-new")
+            repeat(3) { sender.send(ControlMessage.PairConfirm(wrongProof)) }
+            assertThat(sender.receiveUntilClosed()).endsWith(ControlMessage.Bye("pairing_failed"))
+            fixture.awaitState<SessionState.Advertising>()
+        }
+    }
+
     private fun wrong(pin: String): String = ((pin.toInt() + 1) % 10_000).toString().padStart(4, '0')
 }
