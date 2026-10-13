@@ -6,7 +6,12 @@ import Foundation
 /// (VideoToolbox) and UDP to the receiver, joined by the domain's `MirroringPipeline`. When the
 /// stream offers PCM sound, the system audio rides along on a path of its own (`AudioPipeline`).
 public struct MacMirroringFactory: MirroringFactory {
-    public init() {}
+    private let display: PreferredCaptureDisplay?
+
+    /// With `display`, the capture follows the display chosen in the settings; without it, the main one.
+    public init(display: PreferredCaptureDisplay? = nil) {
+        self.display = display
+    }
 
     public func makeStream(_ start: StreamStart, host: PeerAddress, mediaPort: Int) throws -> any MirroringStream {
         let destination = try MediaDestination(host: host, mediaPort: mediaPort)
@@ -17,7 +22,7 @@ public struct MacMirroringFactory: MirroringFactory {
             encoder: encoder,
             packetizer: H264VideoPacketizer(),
             sender: sender,
-            capture: CaptureConfiguration(for: start.video),
+            capture: CaptureConfiguration(for: start.video, displayId: display?.captureDisplayId()),
             bitrate: start.video.bitrate)
         guard let audio = start.audio.flatMap(Self.supported) else { return video }
         return AudioMirroringStream(
