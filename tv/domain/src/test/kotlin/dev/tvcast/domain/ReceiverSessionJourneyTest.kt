@@ -72,7 +72,8 @@ class ReceiverSessionJourneyTest {
             tv.on(SessionEvent.Disconnected)
         }
 
-        tv.connect(at = 1_000).helloUnknown(at = 1_000)
+        // Past the 30 s back-off that a failed window starts (docs/protocol.md §2.4 "Back-off").
+        tv.connect(at = 31_000).helloUnknown(at = 31_000)
         val replayed = PairingVerifier(JcaHmacSha256()).proofFor(oldPin, oldNonce, NEW_SENDER)
         tv.on(SessionEvent.PairConfirmReceived(replayed))
 
