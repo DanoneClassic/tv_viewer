@@ -15,7 +15,7 @@ public enum L10n {
         "settings.launchAtLogin", "settings.launchAtLogin.failed", "settings.appliesNext",
         "manual.error.empty", "manual.error.badPort",
         "failure.connection", "failure.timeout", "failure.versionMismatch", "failure.pairingFailed",
-        "failure.protocolError", "failure.busy", "failure.mirroring",
+        "failure.protocolError", "failure.busy", "failure.mirroring", "failure.tvAppNotOpen",
     ]
 
     /// Keys whose text depends on a count; they live in Localizable.stringsdict (one/few/many/other

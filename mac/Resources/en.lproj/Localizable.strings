@@ -21,6 +21,7 @@
 "failure.protocolError" = "The TV sent something unexpected.";
 "failure.busy" = "The TV is busy with another Mac.";
 "failure.mirroring" = "Mirroring stopped unexpectedly.";
+"failure.tvAppNotOpen" = "Open TV Cast on the TV";
 "menu.addTV" = "Add TV…";
 "status.streaming" = "Mirroring to %@";
 "status.noAudio" = "The sound stopped. The picture continues.";

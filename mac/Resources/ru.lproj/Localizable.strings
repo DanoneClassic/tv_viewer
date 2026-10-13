@@ -21,6 +21,7 @@
 "failure.protocolError" = "Телевизор прислал неожиданный ответ.";
 "failure.busy" = "Телевизор занят другим Mac.";
 "failure.mirroring" = "Трансляция неожиданно остановилась.";
+"failure.tvAppNotOpen" = "Откройте TV Cast на телевизоре";
 "menu.addTV" = "Добавить телевизор…";
 "status.streaming" = "Трансляция на %@";
 "status.noAudio" = "Звук пропал. Изображение продолжается.";

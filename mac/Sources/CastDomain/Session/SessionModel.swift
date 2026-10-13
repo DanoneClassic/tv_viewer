@@ -148,6 +148,9 @@ public enum SessionFailure: Sendable, Equatable {
     case busy
     /// Capture, encoding or the UDP sender failed on this Mac.
     case mirroring
+    /// The TV answered the user's HELLO with BYE user: its app is not open and could not come
+    /// forward by itself (ADR-007).
+    case tvAppNotOpen
 
     /// The failure a BYE from the receiver stands for; nil for `user`, which is a normal end.
     init?(bye reason: ByeReason) {

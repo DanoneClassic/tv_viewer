@@ -110,6 +110,8 @@ public struct SenderSession: Sendable {
         switch event {
         case .helloAckReceived(let ack):
             return helloAck(current, ack, tv, now)
+        case .byeReceived(.user):
+            return failed(.tvAppNotOpen, [.closeConnection])
         case .tick:
             return failIfOverdue(current, since: helloSentAt, limitMs: Self.handshakeTimeoutMs, now)
         default:
