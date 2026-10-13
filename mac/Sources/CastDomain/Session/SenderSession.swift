@@ -90,12 +90,13 @@ public struct SenderSession: Sendable {
         }
     }
 
-    func hello(for tv: TVDevice) -> HelloRequest {
+    func hello(for tv: TVDevice, intent: HelloIntent = .user) -> HelloRequest {
         HelloRequest(
             protocolVersion: identity.protocolVersion,
             deviceId: identity.deviceId,
             deviceName: identity.deviceName,
-            pairingToken: trustStore.pairingToken(forReceiver: tv.id)
+            pairingToken: trustStore.pairingToken(forReceiver: tv.id),
+            intent: intent
         )
     }
 

@@ -49,7 +49,7 @@ extension SenderSession {
     private func attemptConnecting(_ current: SenderState, _ retry: Reconnection, _ event: SenderEvent, _ now: Int64) -> Transition {
         switch event {
         case .connectionEstablished:
-            return Transition(.reconnecting(retry.handshaking(at: now)), [.sendHello(hello(for: retry.tv))])
+            return Transition(.reconnecting(retry.handshaking(at: now)), [.sendHello(hello(for: retry.tv, intent: .reconnect))])
         case .connectionFailed, .disconnected:
             return attemptFailed(retry, [], now)
         case .tick where isOverdue(since: retry.attemptOpenedAt, limitMs: Self.attemptConnectTimeoutMs, now):
