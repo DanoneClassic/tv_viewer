@@ -59,11 +59,22 @@ class AndroidDecoderCodec(private val surface: Surface, private val handler: Han
 
         override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) = listener.onError()
 
-        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = Unit
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = listener.onOutputFormat(decodedFormat(format))
     }
 
     private companion object {
         const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+        val CROP_KEYS = listOf("crop-left", "crop-top", "crop-right", "crop-bottom")
+
+        /** The crop keys are only public from API 33 but reported by decoders long before; all four or none. */
+        fun decodedFormat(format: MediaFormat): DecodedFormat {
+            val crop = if (CROP_KEYS.all(format::containsKey)) CROP_KEYS.map(format::getInteger) else null
+            return DecodedFormat(
+                format.getInteger(MediaFormat.KEY_WIDTH),
+                format.getInteger(MediaFormat.KEY_HEIGHT),
+                crop?.let { (left, top, right, bottom) -> CropRect(left, top, right, bottom) },
+            )
+        }
         const val REALTIME_PRIORITY = 0
 
         fun mediaFormat(format: DecoderFormat): MediaFormat =

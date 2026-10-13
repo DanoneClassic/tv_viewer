@@ -4,12 +4,16 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import dev.tvcast.domain.VideoConfig
+import dev.tvcast.domain.VideoSize
 import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderStep
 import dev.tvcast.protocol.ReassembledFrame
 import dev.tvcast.protocol.RenderTimings
 import dev.tvcast.protocol.VideoDecoderPolicy
 import dev.tvcast.transport.VideoSink
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The video decoder for [VideoSink]: H.264 in, frames rendered to [setSurface]'s surface the
@@ -32,6 +36,14 @@ class MediaCodecVideoSink : VideoSink {
     private var callbackThread: HandlerThread? = null
     private var timings: RenderTimings? = null
 
+    private val decodedSize = MutableStateFlow<VideoSize?>(null)
+
+    /**
+     * The visible size of the pictures being decoded (T8.2, padding cropped off), null until the
+     * decoder of the current stream has said; every stream starts again from null.
+     */
+    val videoSize: StateFlow<VideoSize?> = decodedSize.asStateFlow()
+
     /** The surface the video is rendered to, or null when it went away (the decoder is released at once). */
     fun setSurface(surface: Surface?) = synchronized(lock) {
         release()
@@ -47,6 +59,7 @@ class MediaCodecVideoSink : VideoSink {
 
     override fun start(video: VideoConfig) = synchronized(lock) {
         release()
+        decodedSize.value = null
         policy = VideoDecoderPolicy(video.width, video.height)
         callbackThread = callbackThread ?: HandlerThread(CALLBACK_THREAD).apply { start() }
     }
@@ -71,6 +84,7 @@ class MediaCodecVideoSink : VideoSink {
 
     override fun stop() = synchronized(lock) {
         release()
+        decodedSize.value = null
         policy = null
         callbackThread?.quitSafely()
         callbackThread = null
@@ -80,7 +94,7 @@ class MediaCodecVideoSink : VideoSink {
         session?.close()
         session = null
         val codec = AndroidDecoderCodec(checkNotNull(surface), Handler(checkNotNull(callbackThread).looper))
-        return DecoderSession(codec, format, timings).also { session = it }
+        return DecoderSession(codec, format, timings, onVideoSize = { decodedSize.value = it }).also { session = it }
     }
 
     /** Releases the codec; the policy then waits for the next config frame. */

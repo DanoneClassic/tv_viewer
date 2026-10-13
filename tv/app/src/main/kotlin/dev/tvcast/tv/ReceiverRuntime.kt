@@ -16,6 +16,7 @@ import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
 import dev.tvcast.domain.StreamingHoldDriver
 import dev.tvcast.domain.TokenGenerator
+import dev.tvcast.domain.VideoSize
 import dev.tvcast.platform.AndroidNsdRegistrar
 import dev.tvcast.platform.AudioTrackSink
 import dev.tvcast.platform.MediaCodecVideoSink
@@ -120,6 +121,9 @@ class ReceiverRuntime(context: Context) : ServingControl {
     }
 
     override fun readvertise() = advertiser.refresh()
+
+    /** What the decoder says its pictures measure (T8.2), null until it has said. */
+    val decodedVideoSize: StateFlow<VideoSize?> get() = video.videoSize
 
     /** The surface the video is rendered to; null when it is gone (call before it is destroyed). */
     fun setVideoSurface(surface: Surface?) {

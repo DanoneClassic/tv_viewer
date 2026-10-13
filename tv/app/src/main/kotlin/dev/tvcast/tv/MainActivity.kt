@@ -32,11 +32,18 @@ class MainActivity : ComponentActivity() {
             lifecycleScope,
             runtime.notices,
             runtime.metrics,
+            runtime.decodedVideoSize,
         )
         // The TV must not dim or start its screensaver over a running stream (T8.5).
         val screenOn = StreamingHoldDriver(KeepScreenOn())
         lifecycleScope.launch { runtime.sessionState.collect(screenOn::onState) }
-        setContent { ReceiverScreen(viewModel.ui.collectAsState().value, onVideoSurface = runtime::setVideoSurface) }
+        setContent {
+            ReceiverScreen(
+                viewModel.ui.collectAsState().value,
+                videoSize = viewModel.videoSize.collectAsState().value,
+                onVideoSurface = runtime::setVideoSurface,
+            )
+        }
     }
 
     /** DPAD center is only watched for a long press (the debug HUD, docs/protocol.md §4.10); a short press does nothing. */
