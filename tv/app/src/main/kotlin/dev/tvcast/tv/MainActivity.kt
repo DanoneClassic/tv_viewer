@@ -2,10 +2,13 @@ package dev.tvcast.tv
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import dev.tvcast.domain.LifecycleEvent
 import dev.tvcast.presentation.ReceiverScreen
 import dev.tvcast.presentation.ReceiverViewModel
@@ -29,7 +32,15 @@ class MainActivity : ComponentActivity() {
             runtime.notices,
             runtime.metrics,
         )
+        lifecycleScope.launch {
+            viewModel.ui.collect { ui -> keepScreenAwake(ui.keepsScreenAwake) }
+        }
         setContent { ReceiverScreen(viewModel.ui.collectAsState().value, onVideoSurface = runtime::setVideoSurface) }
+    }
+
+    private fun keepScreenAwake(keep: Boolean) {
+        if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     /** DPAD center is only watched for a long press (the debug HUD, docs/protocol.md §4.10); a short press does nothing. */

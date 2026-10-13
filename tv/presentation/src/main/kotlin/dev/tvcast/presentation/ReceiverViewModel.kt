@@ -15,6 +15,13 @@ import kotlinx.coroutines.launch
 
 /** What the TV shows; one screen per case. */
 sealed interface ReceiverUiState {
+    /**
+     * Whether the TV must not dim or start its screensaver: with a sender attached the picture is the
+     * point, and a sleeping screen would hide it while the connection is still alive. An idle receiver
+     * leaves the TV's own power settings alone.
+     */
+    val keepsScreenAwake: Boolean get() = this is Pairing || this is Connected || this is Streaming
+
     data class Idle(val deviceName: String) : ReceiverUiState
 
     data class Pairing(val pin: String, val senderName: String) : ReceiverUiState
