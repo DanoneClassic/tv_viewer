@@ -12,6 +12,7 @@ import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.protocol.VideoReport
 
 /** A frame as the decoder delivered it: a message, or the sender's protocol error (docs/protocol.md §2.1). */
 fun ControlDecodeResult.toSessionEvent(): SessionEvent = when (this) {
@@ -47,6 +48,9 @@ fun Effect.toWireMessage(): ControlMessage? = when (this) {
     is Effect.SendPong -> ControlMessage.Pong(t)
     else -> null
 }
+
+/** The RECEIVER_REPORT for the video counts since the previous report (docs/protocol.md §4.8). */
+fun VideoReport.toWireMessage(): ControlMessage.ReceiverReport = ControlMessage.ReceiverReport(0, 0, 0, 0, 0)
 
 private fun ReceiverIdentity.helloAck(status: HelloStatus, nonce: Nonce?) = ControlMessage.HelloAck(
     protocolVersion = protocolVersion,

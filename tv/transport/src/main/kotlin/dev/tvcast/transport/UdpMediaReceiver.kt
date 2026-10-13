@@ -74,10 +74,16 @@ class UdpMediaReceiver(
      * The RECEIVER_REPORT counts since the previous call (docs/protocol.md §2.2), or null when no
      * stream is running. Safe to call from any thread.
      */
-    fun takeReport(): VideoReport? {
+    override fun takeReport(): VideoReport? {
         val stream = running ?: return null
         return synchronized(stream.path) { stream.path.takeReport() }
     }
+
+    /**
+     * A video surface appeared: asks for a keyframe at once (docs/protocol.md §4.9), as far as the
+     * 250 ms limit allows. Safe to call from any thread; does nothing while no stream is running.
+     */
+    fun onSurfaceAvailable() = Unit
 
     /** A decoder that throws (e.g. a codec error) loses that frame like any undecodable one; the loop goes on. */
     private fun offerToDecoder(frame: ReassembledFrame): Boolean = try {

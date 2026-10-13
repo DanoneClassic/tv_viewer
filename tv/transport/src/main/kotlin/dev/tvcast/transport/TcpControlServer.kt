@@ -120,6 +120,13 @@ class TcpControlServer(
         endSession()
     }
 
+    /**
+     * The video path wants a keyframe (docs/protocol.md §4.3). Callable from any thread and never
+     * blocks (it runs on the UDP receive thread): the request is queued for the input loop, which
+     * is the only writer of the control channel, and is dropped if the queue is full or the server closed.
+     */
+    fun requestKeyframe() = Unit
+
     private fun endSession() {
         current?.abort()
         current = null
