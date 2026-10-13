@@ -106,4 +106,18 @@ private let receiver = ReceiverInfo(
         #expect(rig.browser.stopCount == 1)
         #expect(rig.viewModel.devices == [moved])
     }
+
+    /// The round trip belongs to the lost link: none while reconnecting, measured afresh after.
+    @Test func theRoundTripIsForgottenWhileReconnecting() async {
+        let rig = Rig()
+        await rig.streaming()
+        rig.clock.set(ms: 24)
+        rig.connector.connections[0].push(.pongReceived(t: 0))
+        await waitUntil { rig.viewModel.roundTripMs != nil }
+
+        rig.connector.connections[0].push(.disconnected)
+        await waitUntil { rig.viewModel.phase == .reconnecting(deviceName: tv.name) }
+
+        #expect(rig.viewModel.roundTripMs == nil)
+    }
 }
