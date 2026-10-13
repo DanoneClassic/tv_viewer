@@ -114,6 +114,20 @@ class LocalizationResourcesTest {
         assertThat(resources("presentation", "values")["error_retry_in"]).isInstanceOf(Entry.Plural::class.java)
     }
 
+    /** The HUD writes its numbers itself (locale decimals), so each row takes one string argument, and a plain string stays free of %d. */
+    @Test
+    fun everyHudRowHasALabelWithOneNumberArgumentInBothLanguages() {
+        listOf("values", "values-ru").forEach { folder ->
+            val resources = resources("presentation", folder)
+            HudLabel.entries.forEach { label ->
+                val entry = resources["hud_${label.name.lowercase()}"]
+                assertThat(entry).describedAs("$folder hud_${label.name.lowercase()}").isInstanceOf(Entry.Text::class.java)
+                assertThat(specifiers((entry as Entry.Text).value)).describedAs("$folder $label").containsExactly("%1\$s")
+            }
+            assertThat(resources["hud_waiting"]).describedAs("$folder hud_waiting").isInstanceOf(Entry.Text::class.java)
+        }
+    }
+
     @Test
     fun noTranslationIsBlank() {
         listOf("values", "values-ru").forEach { folder ->

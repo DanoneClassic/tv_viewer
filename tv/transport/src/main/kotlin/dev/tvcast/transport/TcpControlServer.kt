@@ -6,8 +6,10 @@ import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
+import dev.tvcast.domain.StreamMetrics
 import dev.tvcast.domain.TrustStore
 import dev.tvcast.protocol.ControlDecodeResult
+import dev.tvcast.protocol.VideoMeasurements
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +57,14 @@ class TcpControlServer(
 
     /** The session state after the latest event and its effects, for the UI (PIN, streaming, idle). */
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
+
+    private val mutableMetrics = MutableStateFlow<StreamMetrics?>(null)
+
+    /**
+     * The debug HUD's numbers for the latest report period (docs/protocol.md §4.10), refreshed with
+     * every RECEIVER_REPORT and null whenever no stream is running.
+     */
+    val metrics: StateFlow<StreamMetrics?> = mutableMetrics.asStateFlow()
 
     private val mutableNotices = MutableSharedFlow<ReceiverNotice>(extraBufferCapacity = NOTICE_CAPACITY, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -245,6 +255,7 @@ class TcpControlServer(
             transition.notice?.let { notice = it }
             next = executeUntilAnswered(transition.effects, newcomer)
         }
+        if (state !is SessionState.Streaming) mutableMetrics.value = null
         mutableState.value = state
         notice?.let(mutableNotices::tryEmit)
     }
@@ -276,7 +287,7 @@ class TcpControlServer(
             null
         }
         Effect.SendReceiverReport -> {
-            media.takeReport()?.let { current?.send(it.toWireMessage()) }
+            sendReport()
             null
         }
         Effect.CloseConnection -> {
@@ -303,6 +314,15 @@ class TcpControlServer(
         }
         Effect.AdmitParkedClient -> parked?.let { admitParked(it) }
         else -> null
+    }
+
+    /** The period's RECEIVER_REPORT to the sender, and the same numbers (with our round trip) to the HUD. */
+    private fun sendReport() {
+        val report = media.takeReport() ?: return
+        val measurements = media.takeMeasurements() ?: NOT_MEASURED
+        current?.send(report.toWireMessage(measurements))
+        val rttMs = (mutableState.value as? SessionState.Streaming)?.rtt?.smoothedMs
+        mutableMetrics.value = streamMetricsOf(report, measurements, rttMs)
     }
 
     private fun admitParked(connection: ControlChannel): SessionEvent {
@@ -335,6 +355,9 @@ class TcpControlServer(
 
     companion object {
         private const val BACKLOG = 4
+
+        /** A media side that cannot measure reports zeros (docs/protocol.md §4.8: "not measured"). */
+        private val NOT_MEASURED = VideoMeasurements(jitterMs = 0, decodeMs = 0, renderedFrames = 0, bytes = 0, windowMs = 0)
 
         /** A few reads' worth of decoded frames; more only means a peer is flooding. */
         private const val INPUT_CAPACITY = 64

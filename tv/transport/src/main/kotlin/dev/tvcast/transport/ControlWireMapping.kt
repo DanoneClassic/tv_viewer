@@ -12,6 +12,7 @@ import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlMessage
+import dev.tvcast.protocol.VideoMeasurements
 import dev.tvcast.protocol.VideoReport
 
 /** A frame as the decoder delivered it: a message, or the sender's protocol error (docs/protocol.md §2.1). */
@@ -22,7 +23,7 @@ fun ControlDecodeResult.toSessionEvent(): SessionEvent = when (this) {
 
 /**
  * Translates a decoded frame into what the session understands. Frames the session has no
- * event for (PONG, reports, …) still count as life signs for the heartbeat.
+ * event for (reports, …) still count as life signs for the heartbeat.
  */
 fun ControlMessage.toSessionEvent(): SessionEvent = when (this) {
     is ControlMessage.Hello -> SessionEvent.HelloReceived(protocolVersion, deviceId, deviceName, pairingToken)
@@ -32,6 +33,7 @@ fun ControlMessage.toSessionEvent(): SessionEvent = when (this) {
     is ControlMessage.StreamReconfigure ->
         SessionEvent.StreamReconfigureReceived(VideoConfig(codec, width, height, fps, bitrate))
     is ControlMessage.Ping -> SessionEvent.PingReceived(t)
+    is ControlMessage.Pong -> SessionEvent.PongReceived(t)
     is ControlMessage.Bye -> SessionEvent.ByeReceived(byeReasonOf(reason))
     is ControlMessage.Unknown -> SessionEvent.UnknownMessageReceived
     else -> SessionEvent.FrameReceived
@@ -50,14 +52,18 @@ fun Effect.toWireMessage(): ControlMessage? = when (this) {
     else -> null
 }
 
-/** The RECEIVER_REPORT for the video counts since the previous report (docs/protocol.md §4.8). */
-fun VideoReport.toWireMessage(): ControlMessage.ReceiverReport = ControlMessage.ReceiverReport(
-    received = received.toWireInt(),
-    lost = lost.toWireInt(),
-    lateFrames = lateFrames.toWireInt(),
-    jitterMs = 0,
-    decodeMs = 0,
-)
+/**
+ * The RECEIVER_REPORT for the video counts since the previous report (docs/protocol.md §4.8), with
+ * the period's [measurements]; without any, `jitterMs` and `decodeMs` are 0 ("not measured").
+ */
+fun VideoReport.toWireMessage(measurements: VideoMeasurements? = null): ControlMessage.ReceiverReport =
+    ControlMessage.ReceiverReport(
+        received = received.toWireInt(),
+        lost = lost.toWireInt(),
+        lateFrames = lateFrames.toWireInt(),
+        jitterMs = (measurements?.jitterMs ?: 0).toWireInt(),
+        decodeMs = (measurements?.decodeMs ?: 0).toWireInt(),
+    )
 
 /** A count past the wire's int range saturates instead of wrapping to a negative number. */
 private fun Long.toWireInt(): Int = coerceAtMost(Int.MAX_VALUE.toLong()).toInt()

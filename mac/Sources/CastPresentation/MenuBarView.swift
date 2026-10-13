@@ -65,6 +65,11 @@ public struct MenuBarView: View {
             Button(L10n.string("action.disconnect"), action: viewModel.disconnect)
         case .streaming(let name):
             StatusView(symbol: "tv.fill", text: L10n.string("status.streaming", name), progress: false, checked: true)
+            if let roundTripMs = viewModel.roundTripMs {
+                Text(verbatim: L10n.string("status.roundTrip", roundTripMs))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Button(L10n.string("action.stop"), action: viewModel.disconnect)
         }
     }

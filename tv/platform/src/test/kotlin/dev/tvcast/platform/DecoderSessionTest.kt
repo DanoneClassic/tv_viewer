@@ -3,6 +3,9 @@ package dev.tvcast.platform
 import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderInput
 import dev.tvcast.protocol.H264CodecConfig
+import dev.tvcast.protocol.RenderTimings
+import dev.tvcast.protocol.RenderedPeriod
+import dev.tvcast.transport.MonotonicClock
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -100,6 +103,47 @@ class DecoderSessionTest {
     }
 
     @Test
+    fun `a frame queued and then released for render is timed from its arrival`() {
+        val codec = FakeCodec()
+        val timings = RenderTimings()
+        var nowMs = 0L
+        val session = DecoderSession(codec, format, timings, MonotonicClock { nowMs })
+        codec.handBack(3)
+        session.offer(DecoderInput(byteArrayOf(2), 16_666, isKeyframe = false, arrivedAtMs = 100), configuring = false)
+
+        nowMs = 112
+        codec.output(16_666)
+
+        assertThat(timings.take()).isEqualTo(RenderedPeriod(frames = 1, decodeMs = 12))
+    }
+
+    @Test
+    fun `the held configuring frame is timed from its arrival too`() {
+        val codec = FakeCodec()
+        val timings = RenderTimings()
+        var nowMs = 0L
+        val session = DecoderSession(codec, format, timings, MonotonicClock { nowMs })
+        session.offer(DecoderInput(byteArrayOf(1), 0, isKeyframe = true, arrivedAtMs = 50), configuring = true)
+        codec.handBack(0)
+
+        nowMs = 80
+        codec.output(0)
+
+        assertThat(timings.take()).isEqualTo(RenderedPeriod(frames = 1, decodeMs = 30))
+    }
+
+    @Test
+    fun `a frame the codec has not released yet is not rendered`() {
+        val codec = FakeCodec()
+        val timings = RenderTimings()
+        val session = DecoderSession(codec, format, timings, MonotonicClock { 5 })
+        codec.handBack(0)
+        session.offer(pFrame, configuring = false)
+
+        assertThat(timings.take().frames).isZero()
+    }
+
+    @Test
     fun `closing stops and releases the codec`() {
         val codec = FakeCodec()
 
@@ -125,6 +169,8 @@ class DecoderSessionTest {
         fun handBack(index: Int) = checkNotNull(listener).onInputAvailable(index)
 
         fun fail() = checkNotNull(listener).onError()
+
+        fun output(presentationTimeUs: Long) = checkNotNull(listener).onOutputReleased(presentationTimeUs)
 
         private fun call(name: String) {
             calls += name

@@ -127,3 +127,9 @@ Known limits: display rows say "Display N (WxH)", not the monitor's name (`NSScr
 4. Signature trade-off: rebuild twice with the default ad-hoc identity and note whether the Keychain prompt returns. Then create the self-signed "TV Cast Local" certificate, build with `SIGN_IDENTITY="TV Cast Local"` and check the prompt stays away after a rebuild (choose Always Allow once). If the README advice is wrong, fix it.
 5. `tccutil reset All dev.tvcast.mac` from the README troubleshooting works and the prompts come back.
 6. TV side: `make tv-release` output installs with `adb install -r` and `adb shell am start -n dev.tvcast.tv/.MainActivity` starts it (check on the emulator or a real TV).
+
+## T7.1 latency metrics (Mac side, check on the Mac)
+1. `MenuBarView.swift` is uncompiled on Linux: the new caption (`Text(verbatim:)` with `.font(.caption)` and `.secondary`) under the "Mirroring to ..." row must compile and look quiet.
+2. Stream to the TV: after about a second the caption appears, en "Round trip ~12 ms", ru "Отклик ~12 мс" (value is the smoothed RTT, EWMA 1/8). Stop or let the TV stop the stream: the caption disappears. Check the width fits in 300 pt in ru.
+3. `SenderWireMapping` now maps PONG to `.pongReceived(t:)`; the interop test `ReceiverCliInteropTests` has no PONG-from-TV case, so confirm on a real TV that the caption updates (the TV must answer our PING with PONG{t}).
+4. Compare the Mac RTT with the TV debug HUD RTT (long press DPAD center); they should agree within a few ms.

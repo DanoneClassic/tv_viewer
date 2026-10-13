@@ -124,3 +124,50 @@ Feature: Video receive path
       | 1K,2.0/2,3 | 4,5   | 2        | 0    | 0          |
       | 1K,~,3     | 4     | 1        | 0    | 0          |
       | 1K,2.0/2   | 3     | 1        | 0    | 1          |
+
+  Rule: jitterMs is the mean absolute deviation of frame inter-arrival times from the intervals their timestamps imply (docs/protocol.md §4.8)
+
+  Frame N carries timestamp N x 900 ticks, so frames are 10 ms apart on the sender's clock. A frame arrives when its
+  last fragment does. Each pair of consecutive completed frames is one interval; the mean is rounded half up to ms.
+
+  @protocol-4.8
+  Scenario Outline: what jitterMs reports
+    Given a video receive path
+    When datagrams <datagrams> arrive
+    Then the receiver report has jitterMs <jitterMs>
+
+    Examples: frames arriving as the timestamps say
+      | datagrams          | jitterMs | note                                              |
+      | 1K,+10ms,2,+10ms,3 | 0        | on time                                           |
+      | 1K                 | 0        | one frame is no interval                          |
+      | 1K,+20ms,3         | 0        | a lost frame in between is allowed for by the timestamps |
+
+    Examples: deviations are absolute and averaged
+      | datagrams          | jitterMs | note                                              |
+      | 1K,+25ms,2         | 15       | late by 15 ms                                     |
+      | 1K,+5ms,2          | 5        | early counts like late                            |
+      | 1K,+10ms,2,+30ms,3 | 10       | mean of 0 and 20                                  |
+      | 1K,+12ms,2,+13ms,3 | 3        | mean of 2 and 3 is 2.5: rounded half up           |
+      | 1K,+11ms,2,+10ms,3 | 1        | mean of 1 and 0 is 0.5: rounded half up           |
+      | 1K,+11ms,2,+10ms,3,+10ms,4,+10ms,5 | 0 | mean of 1, 0, 0, 0 is 0.25: rounded down |
+
+    Examples: only completed frames are intervals
+      | datagrams                  | jitterMs | note                                           |
+      | 1K,+10ms,2.0/2,+10ms,2.1/2 | 10       | frame 2 arrived with its last fragment, at 20 ms |
+      | 1K,dup,+10ms,2             | 0        | a repeated datagram is not a frame             |
+      | 1K,audio,junk,+10ms,2      | 0        | neither are audio and junk                     |
+      | 1K,2.0/2,+20ms,3           | 0        | frame 2 never completed: the interval is 1 to 3 |
+
+  @protocol-4.8
+  Scenario Outline: jitterMs of the next report
+    Given a video receive path
+    And datagrams <before> have arrived
+    And a receiver report has been taken
+    When datagrams <after> arrive
+    Then the receiver report has jitterMs <jitterMs>
+
+    Examples: only intervals completed after the previous report, the one straddling it included
+      | before          | after       | jitterMs | note                                           |
+      | 1K,+15ms,2      | +10ms,3     | 0        | the earlier deviation is not repeated          |
+      | 1K,+10ms,2      | +30ms,3     | 20       | the interval from frame 2 (before) counts      |
+      | 1K,+15ms,2      | +10ms       | 0        | no new frame: nothing to average               |

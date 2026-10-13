@@ -2,6 +2,7 @@ package dev.tvcast.transport.support
 
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.TrustStore
+import dev.tvcast.protocol.VideoMeasurements
 import dev.tvcast.protocol.VideoReport
 import dev.tvcast.transport.MediaPipeline
 import dev.tvcast.transport.MonotonicClock
@@ -75,7 +76,13 @@ class RecordingMediaPipeline(
     var stops = 0
         private set
 
+    /** What the next [takeMeasurements] returns; null means nothing was measured. */
+    @Volatile
+    var measurements: VideoMeasurements? = null
+
     override fun takeReport(): VideoReport? = report
+
+    override fun takeMeasurements(): VideoMeasurements? = measurements
 
     override fun start(config: StreamConfig): Int {
         if (failOnStart) throw IllegalStateException("no decoder")

@@ -6,8 +6,10 @@ import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.AudioReceivePath
 import dev.tvcast.protocol.MediaPacket
 import dev.tvcast.protocol.ReassembledFrame
+import dev.tvcast.protocol.RenderTimings
 import dev.tvcast.protocol.Stream
 import dev.tvcast.protocol.VideoFrameSink
+import dev.tvcast.protocol.VideoMeasurements
 import dev.tvcast.protocol.VideoReceivePath
 import dev.tvcast.protocol.VideoReport
 import java.io.IOException
@@ -23,6 +25,12 @@ interface VideoSink : VideoFrameSink {
     fun start(video: VideoConfig)
 
     fun stop()
+
+    /**
+     * Where the decoder reports when it renders frames (`decodeMs`, docs/protocol.md §4.8); called
+     * before [start]. A decoder that cannot tell ignores it.
+     */
+    fun setRenderTimings(timings: RenderTimings) = Unit
 }
 
 /**
@@ -56,16 +64,18 @@ class UdpMediaReceiver(
     override fun start(config: StreamConfig): Int {
         stop()
         val bound = DatagramSocket(InetSocketAddress(address, port))
+        val timings = RenderTimings()
         try {
             // A 1080p keyframe arrives as a burst of ~100 datagrams; give the kernel room to hold it.
             bound.receiveBufferSize = RECEIVE_BUFFER_BYTES
+            video.setRenderTimings(timings)
             video.start(config.video)
         } catch (e: Exception) {
             bound.close()
             throw e
         }
         val playout = config.audio?.let(::startAudio)
-        val path = VideoReceivePath(DecoderSink())
+        val path = VideoReceivePath(DecoderSink(), timings = timings)
         val receiveThread = thread(name = "tvcast-media-receive", isDaemon = true) { receiveLoop(bound, path, playout) }
         running = Running(bound, receiveThread, path, playout)
         return bound.localPort
@@ -111,6 +121,15 @@ class UdpMediaReceiver(
     override fun takeReport(): VideoReport? {
         val stream = running ?: return null
         return synchronized(stream.path) { stream.path.takeReport() }
+    }
+
+    /**
+     * The measurements over the period since the previous call (docs/protocol.md §4.8, §4.10), or
+     * null when no stream is running. Safe to call from any thread.
+     */
+    override fun takeMeasurements(): VideoMeasurements? {
+        val stream = running ?: return null
+        return synchronized(stream.path) { stream.path.takeMeasurements(clock.nowMs()) }
     }
 
     /**
