@@ -627,6 +627,16 @@
         "T8.2"
       ],
       "status": "todo"
+    },
+    {
+      "id": "T8.8",
+      "title": "tv: a parked newcomer whose HELLO has the active sender's `deviceId` replaces the dead active session at once (docs/protocol.md §2.3 \"Same sender back\")",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T8.6"
+      ],
+      "status": "todo"
     }
   ]
 }
