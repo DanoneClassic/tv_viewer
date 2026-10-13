@@ -25,11 +25,13 @@ interface ServingControl {
  * and the network callback's thread, and serving calls block on sockets.
  *
  * The executor must run tasks one at a time (the default is a single thread); [lifecycle] is only
- * touched there.
+ * touched there. A serving call that throws is handed to [onFailure] (on that thread), so the app
+ * can log it; the default ignores it.
  */
 class ReceiverLifecycleDriver(
     private val receiver: ServingControl,
     private val executor: Executor = Executors.newSingleThreadExecutor { Thread(it, "tvcast-lifecycle").apply { isDaemon = true } },
+    private val onFailure: (LifecycleEffect, Exception) -> Unit = { _, _ -> },
 ) {
     private var lifecycle = ReceiverLifecycle()
 
@@ -53,7 +55,8 @@ class ReceiverLifecycleDriver(
                 LifecycleEffect.READVERTISE -> receiver.readvertise()
             }
         } catch (e: Exception) {
-            // Nothing to report to: the screen shows the session state, which is still idle.
+            // The screen shows the session state, which is still idle; the log says why.
+            onFailure(effect, e)
         }
     }
 }
