@@ -9,9 +9,11 @@ private func autoStart(_ display: Resolution? = retina, profile: StreamProfile =
     StreamAutoStart(profile: profile, display: FakeCaptureDisplay(display))
 }
 
-private func start(_ resolution: Resolution, bitrate: Int = 12_000_000) -> SenderEvent {
+private let pcm = AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2)
+
+private func start(_ resolution: Resolution, bitrate: Int = 12_000_000, audio: AudioConfig? = pcm) -> SenderEvent {
     let video = StreamConfig(codec: "h264", resolution: resolution, fps: 60, bitrate: bitrate, maxBitrate: bitrate)
-    return .startRequested(StreamStart(video: video, audio: nil))
+    return .startRequested(StreamStart(video: video, audio: audio))
 }
 
 /// The state named `stateName` and the one the session reaches from it when `event` arrives.
@@ -27,7 +29,7 @@ private let ackOk = SenderEvent.helloAckReceived(Fixture.ack(.ok))
 private let paired = SenderEvent.pairResultReceived(PairResult(ok: true, pairingToken: Fixture.token, attemptsLeft: 3))
 
 /// "Pick a TV → the screen is on the TV": once the handshake is done the stream starts by itself,
-/// negotiated for that TV (docs/protocol.md §5.2–5.3). Audio is not sent yet (M5).
+/// negotiated for that TV (docs/protocol.md §5.2–5.3). Audio is offered when the TV plays PCM.
 @Suite struct StreamAutoStartTests {
     @Test(arguments: [("handshaking", ackOk), ("pairing", paired)])
     func aJustConnectedTvGetsAStreamNegotiatedForIt(stateName: String, event: SenderEvent) throws {
@@ -74,5 +76,17 @@ private let paired = SenderEvent.pairResultReceived(PairResult(ok: true, pairing
         let (previous, state) = try step(from: "handshaking", by: ack)
 
         #expect(autoStart().event(from: previous, to: state) == .mirroringFailed)
+    }
+
+    /// Sound is optional (STREAM_START `audio: null`): a TV that plays no PCM still gets the picture.
+    @Test(arguments: [[], ["aac"], ["opus", "aac"]] as [[String]])
+    func aTvThatPlaysNoPcmGetsTheScreenWithoutSound(audioCodecs: [String]) throws {
+        let receiver = ReceiverInfo(
+            deviceId: "tv-1", deviceName: "Living Room TV", display: Fixture.receiver.display,
+            videoCodecs: ["h264"], audioCodecs: audioCodecs)
+        let ack = SenderEvent.helloAckReceived(HelloAck(status: .ok, receiver: receiver, nonce: nil))
+        let (previous, state) = try step(from: "handshaking", by: ack)
+
+        #expect(autoStart().event(from: previous, to: state) == start(Resolution(width: 1662, height: 1080), audio: nil))
     }
 }

@@ -134,7 +134,7 @@ H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every k
 
 ### 3.3 Audio payload
 
-PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 ms per packet** (240 frames = 960 bytes), so `fragmentCount = 1`.
+PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 ms per packet** (240 frames = 960 bytes), so `fragmentCount = 1`. The sender converts Float32 samples by clipping to [-1, 1], multiplying by 32767 and rounding half away from zero (NaN → 0; −32768 is never produced); `specs/vectors/pcm_convert.json` pins this. The first audio packet of a stream has `timestamp` 0. The sender fills capture holes of up to 100 ms with silence, so the sample index stays continuous; after a longer gap it restarts the index with a jump (the receiver treats that as a discontinuity, §4.6).
 
 ## 4. Receiver rules (the latency-first policy)
 
