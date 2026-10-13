@@ -47,12 +47,16 @@ sealed class SessionState(
         override fun withParked(since: Long?): SessionState = copy(parkedSince = since)
     }
 
-    /** [lastFrameAt]: last frame received (heartbeat); [lastPingSentAt]: our last PING (keepalive). */
+    /**
+     * [lastFrameAt]: last frame received (heartbeat); [lastPingSentAt]: our last PING (keepalive);
+     * [rtt]: what the PONGs to our PINGs measured (docs/protocol.md §4.10).
+     */
     data class Connected(
         val senderId: String,
         val lastFrameAt: Long,
         val lastPingSentAt: Long,
         override val parkedSince: Long? = null,
+        val rtt: RttEstimator = RttEstimator(),
     ) : SessionState() {
         override fun heardFromPeer(now: Long): SessionState = copy(lastFrameAt = now)
 
@@ -67,6 +71,7 @@ sealed class SessionState(
         val lastPingSentAt: Long,
         val lastReportAt: Long = lastFrameAt,
         override val parkedSince: Long? = null,
+        val rtt: RttEstimator = RttEstimator(),
     ) : SessionState(teardown = listOf(Effect.StopMedia)) {
         override fun heardFromPeer(now: Long): SessionState = copy(lastFrameAt = now)
 
@@ -106,6 +111,9 @@ sealed class SessionEvent(
 
     /** PING{t} from the sender; answered with PONG echoing [t]. */
     data class PingReceived(val t: Long) : SessionEvent()
+
+    /** PONG{t} answering our PING{t}; the round trip is the time since [t]. */
+    data class PongReceived(val t: Long) : SessionEvent()
 
     /** The sender sent a frame the protocol forbids (docs/protocol.md §2.1: oversize, not JSON, missing fields). */
     data object ProtocolErrorReceived : SessionEvent()

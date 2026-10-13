@@ -20,14 +20,22 @@ data class DecoderFormat(val width: Int, val height: Int, val config: H264CodecC
 }
 
 /** One access unit to queue into the decoder. */
-class DecoderInput(val data: ByteArray, val presentationTimeUs: Long, val isKeyframe: Boolean) {
+class DecoderInput(
+    val data: ByteArray,
+    val presentationTimeUs: Long,
+    val isKeyframe: Boolean,
+    /** When the frame's last fragment arrived (monotonic ms): where its receive-to-render time starts. */
+    val arrivedAtMs: Long = 0,
+) {
 
     override fun equals(other: Any?): Boolean = other is DecoderInput &&
         data.contentEquals(other.data) &&
         presentationTimeUs == other.presentationTimeUs &&
-        isKeyframe == other.isKeyframe
+        isKeyframe == other.isKeyframe &&
+        arrivedAtMs == other.arrivedAtMs
 
-    override fun hashCode(): Int = (31 * data.contentHashCode() + presentationTimeUs.hashCode()) * 31 + isKeyframe.hashCode()
+    override fun hashCode(): Int =
+        ((31 * data.contentHashCode() + presentationTimeUs.hashCode()) * 31 + isKeyframe.hashCode()) * 31 + arrivedAtMs.hashCode()
 
     override fun toString(): String = "DecoderInput(${data.size} bytes, pts=$presentationTimeUs us, keyframe=$isKeyframe)"
 }
@@ -58,7 +66,7 @@ class VideoDecoderPolicy(private val width: Int, private val height: Int) {
     private var elapsedTicks = 0L
 
     fun onFrame(frame: ReassembledFrame): DecoderStep {
-        val input = DecoderInput(frame.data, presentationTimeUs(frame.timestamp), frame.isKeyframe)
+        val input = DecoderInput(frame.data, presentationTimeUs(frame.timestamp), frame.isKeyframe, frame.arrivedAtMs)
         val config = if (frame.isCodecConfig) H264CodecConfig.from(frame.data) else null
         if (config != null && config != configured) {
             configured = config

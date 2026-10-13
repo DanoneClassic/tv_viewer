@@ -2,6 +2,7 @@ package dev.tvcast.presentation
 
 import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.SessionState
+import dev.tvcast.domain.StreamMetrics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -20,8 +21,14 @@ sealed interface ReceiverUiState {
 
     data object Connected : ReceiverUiState
 
-    /** Full-screen video; [hintVisible] only for the first moments, and nothing else is ever drawn over it. */
-    data class Streaming(val hintVisible: Boolean) : ReceiverUiState
+    /**
+     * Full-screen video; [hintVisible] only for the first moments. Nothing else is drawn over it,
+     * except the debug [hud] when the person asked for it (docs/protocol.md §4.10); null when hidden.
+     */
+    data class Streaming(val hintVisible: Boolean, val hud: Hud? = null) : ReceiverUiState
+
+    /** The debug HUD; [metrics] is null until the first report period has been measured. */
+    data class Hud(val metrics: StreamMetrics?)
 
     /** [retryInSeconds] counts down the pairing lock (docs/adr/ADR-006); null when there is nothing to wait for. */
     data class Error(val kind: ErrorKind, val retryInSeconds: Int?) : ReceiverUiState
@@ -42,10 +49,13 @@ class ReceiverViewModel(
     private val deviceName: String,
     private val scope: CoroutineScope,
     notices: Flow<ReceiverNotice> = emptyFlow(),
+    metrics: Flow<StreamMetrics?> = emptyFlow(),
 ) {
     private var latest: SessionState = SessionState.Advertising
     private var error: ReceiverUiState.Error? = null
     private var hintVisible = false
+    private var hudVisible = false
+    private var latestMetrics: StreamMetrics? = null
     private var hintJob: Job? = null
     private var errorJob: Job? = null
 
@@ -56,6 +66,22 @@ class ReceiverViewModel(
         onSession(session.value)
         scope.launch { session.collect(::onSession) }
         scope.launch { notices.collect(::onNotice) }
+        scope.launch { metrics.collect(::onMetrics) }
+    }
+
+    /**
+     * The person asked to show or hide the debug HUD (a long press of DPAD center). It only exists
+     * on a running stream, so outside one this does nothing; every stream starts with it hidden.
+     */
+    fun toggleHud() {
+        if (latest !is SessionState.Streaming) return
+        hudVisible = !hudVisible
+        publish()
+    }
+
+    private fun onMetrics(next: StreamMetrics?) {
+        latestMetrics = next
+        if (hudVisible) publish()
     }
 
     private fun onSession(next: SessionState) {
@@ -65,6 +91,7 @@ class ReceiverViewModel(
             streamBegan -> showHint()
             next !is SessionState.Streaming -> hideHint()
         }
+        if (next !is SessionState.Streaming) hudVisible = false
         if (!isIdle(next)) clearError()
         publish()
     }
@@ -125,7 +152,7 @@ class ReceiverViewModel(
     }
 
     private fun render(): ReceiverUiState = when (val current = latest) {
-        is SessionState.Streaming -> ReceiverUiState.Streaming(hintVisible)
+        is SessionState.Streaming -> ReceiverUiState.Streaming(hintVisible, hud = if (hudVisible) ReceiverUiState.Hud(latestMetrics) else null)
         is SessionState.ShowingPin -> ReceiverUiState.Pairing(current.pin, current.senderName)
         is SessionState.Connected -> ReceiverUiState.Connected
         SessionState.Advertising, is SessionState.Handshaking -> error ?: ReceiverUiState.Idle(deviceName)

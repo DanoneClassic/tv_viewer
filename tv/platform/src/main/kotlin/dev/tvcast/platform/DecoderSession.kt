@@ -4,6 +4,9 @@ import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderInput
 import dev.tvcast.protocol.DecoderInputSlots
 import dev.tvcast.protocol.InputPlacement
+import dev.tvcast.protocol.RenderTimings
+import dev.tvcast.transport.MonotonicClock
+import dev.tvcast.transport.SystemMonotonicClock
 
 /** The few codec calls a [DecoderSession] makes; [AndroidDecoderCodec] is the MediaCodec one. */
 interface DecoderCodec {
@@ -12,6 +15,9 @@ interface DecoderCodec {
         fun onInputAvailable(index: Int)
 
         fun onError()
+
+        /** The codec released the output buffer of the frame queued with [presentationTimeUs] for render. */
+        fun onOutputReleased(presentationTimeUs: Long) = Unit
     }
 
     /** Configures the codec for [format]; [listener] hears from it from now on. */
@@ -35,7 +41,13 @@ interface DecoderCodec {
  * Threads: [offer] and [close] run on the caller's thread (serialised by MediaCodecVideoSink), the
  * listener calls on the codec's callback thread; [slots] is shared under its own lock.
  */
-class DecoderSession(private val codec: DecoderCodec, format: DecoderFormat) {
+class DecoderSession(
+    private val codec: DecoderCodec,
+    format: DecoderFormat,
+    /** Told when each frame goes in and comes out, for `decodeMs` (docs/protocol.md §4.8); null measures nothing. */
+    private val timings: RenderTimings? = null,
+    private val clock: MonotonicClock = SystemMonotonicClock(),
+) {
     private val slots = DecoderInputSlots()
 
     /** True once the codec reported an error; the owner then releases this session. */
@@ -59,7 +71,7 @@ class DecoderSession(private val codec: DecoderCodec, format: DecoderFormat) {
         when (val placement = synchronized(slots) { slots.offer(input, configuring) }) {
             InputPlacement.Declined -> false
             InputPlacement.Held -> true
-            is InputPlacement.Queue -> codec.queue(placement.index, placement.input)
+            is InputPlacement.Queue -> queue(placement)
         }
 
     fun close() {
@@ -71,11 +83,21 @@ class DecoderSession(private val codec: DecoderCodec, format: DecoderFormat) {
         codec.release()
     }
 
+    /** Noted before queueing: the codec may release the output before queue() has returned. */
+    private fun queue(placement: InputPlacement.Queue): Boolean {
+        timings?.onQueued(placement.input.presentationTimeUs, placement.input.arrivedAtMs)
+        return codec.queue(placement.index, placement.input)
+    }
+
     private inner class Callbacks : DecoderCodec.Listener {
+        override fun onOutputReleased(presentationTimeUs: Long) {
+            timings?.onRendered(presentationTimeUs, clock.nowMs())
+        }
+
         override fun onInputAvailable(index: Int) {
             val held = synchronized(slots) { slots.onInputAvailable(index) } ?: return
             try {
-                codec.queue(held.index, held.input)
+                queue(held)
             } catch (e: IllegalStateException) {
                 failed = true
             }

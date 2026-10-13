@@ -4,6 +4,7 @@ import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.MediaPacket
 import dev.tvcast.protocol.MediaPacketHeader
 import dev.tvcast.protocol.ReassembledFrame
+import dev.tvcast.protocol.RenderTimings
 import dev.tvcast.protocol.Stream
 import dev.tvcast.transport.VideoSink
 import java.net.DatagramPacket
@@ -31,6 +32,15 @@ class RecordingVideoSink(
     @Volatile
     var stops = 0
         private set
+
+    /** What the receiver last asked the decoder to report its render times to (null: never asked). */
+    @Volatile
+    var renderTimings: RenderTimings? = null
+        private set
+
+    override fun setRenderTimings(timings: RenderTimings) {
+        renderTimings = timings
+    }
 
     override fun start(video: VideoConfig) {
         if (failOnStart) throw IllegalStateException("no decoder for this stream")
