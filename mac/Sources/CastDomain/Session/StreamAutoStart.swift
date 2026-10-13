@@ -25,8 +25,9 @@ public struct StreamAutoStart: Sendable {
 
     /// The event to submit after the session went from `previous` to `state`, or nil. A stream
     /// that cannot be planned (no display, no common codec) is reported as `mirroringFailed`.
+    /// A retry that connected again streams only if the session it replaces was streaming.
     public func event(from previous: SenderState, to state: SenderState) -> SenderEvent? {
-        guard previous.isHandshaking, case .ready(let link) = state else { return nil }
+        guard previous.startsStreamOnceReady, case .ready(let link) = state else { return nil }
         return event(for: link)
     }
 
@@ -49,10 +50,11 @@ public struct StreamAutoStart: Sendable {
 }
 
 private extension SenderState {
-    /// States that end in `ready` once the receiver accepts this Mac.
-    var isHandshaking: Bool {
+    /// States that stream as soon as the receiver accepts this Mac and the session is `ready`.
+    var startsStreamOnceReady: Bool {
         switch self {
         case .handshaking, .pairing: return true
+        case .reconnecting(let retry): return retry.wasStreaming
         default: return false
         }
     }
