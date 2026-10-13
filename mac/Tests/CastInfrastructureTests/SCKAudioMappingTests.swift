@@ -41,9 +41,20 @@ func audioSample(
             with: bytes.baseAddress!, blockBuffer: data, offsetIntoDestination: 0, dataLength: byteCount)
     }
     var sample: CMSampleBuffer?
-    CMAudioSampleBufferCreateReadyWithPacketDescriptions(
-        allocator: kCFAllocatorDefault, dataBuffer: data, formatDescription: try #require(format),
-        sampleCount: frames, presentationTimeStamp: pts, packetDescriptions: nil, sampleBufferOut: &sample)
+    if pts.isValid {
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            allocator: kCFAllocatorDefault, dataBuffer: data, formatDescription: try #require(format),
+            sampleCount: frames, presentationTimeStamp: pts, packetDescriptions: nil, sampleBufferOut: &sample)
+    } else {
+        // CoreMedia refuses an invalid time in the audio convenience initializer; explicit timing info allows it.
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 48_000), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+        var sampleSize = Int(bytesPerFrame)
+        CMSampleBufferCreateReady(
+            allocator: kCFAllocatorDefault, dataBuffer: data, formatDescription: try #require(format),
+            sampleCount: frames, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+            sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize, sampleBufferOut: &sample)
+    }
     return try #require(sample)
 }
 
