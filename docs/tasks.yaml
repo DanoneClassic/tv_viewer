@@ -607,6 +607,16 @@
         "T7.1"
       ],
       "status": "todo"
+    },
+    {
+      "id": "T8.6",
+      "title": "Mac stays \"connected\" after the TV app exits or the link drops, and does not recover when the TV app returns: find and fix (heartbeat ticks in the real driver, NWConnection `.waiting`/EOF/`.failed` as a loss, TV BYE before close); add an os.Logger adapter for session transitions so field tests leave a log",
+      "agent": "mac-engineer + tv-engineer",
+      "tier": "L",
+      "deps": [
+        "T7.3"
+      ],
+      "status": "todo"
     }
   ]
 }
