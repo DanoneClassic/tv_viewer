@@ -85,4 +85,25 @@ private let receiver = ReceiverInfo(
 
         #expect(rig.viewModel.phase == .streaming(deviceName: "Living Room TV"))
     }
+
+    /// After a network change the TVs may have new addresses: the list is browsed again from scratch.
+    @Test func aNetworkChangeStartsDiscoveryOver() async {
+        let rig = Rig()
+        let moved = TVDevice(
+            id: "tv-1", name: "Living Room TV", model: nil, endpoint: .service(name: "Living Room TV"),
+            maxResolution: nil, videoCodecs: ["h264"], source: .discovered)
+        let gone = TVDevice(
+            id: "tv-7", name: "Old Network TV", model: nil, endpoint: .service(name: "Old Network TV"),
+            maxResolution: nil, videoCodecs: ["h264"], source: .discovered)
+        rig.browser.push(.found(gone))
+        await waitUntil { rig.viewModel.devices == [gone] }
+
+        rig.driver.submit(.networkChanged)
+        await waitUntil { rig.browser.startCount == 2 }
+        rig.browser.push(.found(moved))
+        await waitUntil { rig.viewModel.devices == [moved] }
+
+        #expect(rig.browser.stopCount == 1)
+        #expect(rig.viewModel.devices == [moved])
+    }
 }
