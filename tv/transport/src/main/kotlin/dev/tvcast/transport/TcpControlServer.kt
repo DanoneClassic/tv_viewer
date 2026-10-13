@@ -55,6 +55,13 @@ class TcpControlServer(
     private val clock: MonotonicClock = SystemMonotonicClock(),
     private val ticker: SessionTicker = SessionTicker(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Whether the TV app is shown when the server is built (ADR-007). A receiver with no app screen
+     * of its own to bring forward (the CLI, most tests) is always shown.
+     */
+    presence: ReceiverPresence = ReceiverPresence.SHOWN,
+    /** Brings the app forward for a sender the user chose while the app is not shown. */
+    private val foreground: ForegroundLauncher = ForegroundLauncher { false },
 ) {
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Advertising)
 
@@ -85,7 +92,7 @@ class TcpControlServer(
     private var backoff = PairingBackoff()
 
     /** Whether the TV app is shown (ADR-007), receiver-wide like [backoff]. Same thread rule as [current]. */
-    private var presence = ReceiverPresence.SHOWN
+    private var presence = presence
 
     /**
      * The sockets, threads and queues of one period of serving, from [start] to [close]. The app
@@ -160,6 +167,18 @@ class TcpControlServer(
     }
 
     /**
+     * The TV app is now [presence] (ADR-007): hidden ends an active session with BYE user, shown
+     * answers a sender waiting for the app. Same single caller as [start] and [close] (the app's
+     * lifecycle driver), and it never blocks: while serving, the change is queued for the input loop;
+     * otherwise it is applied at once, so the next [start] serves with it.
+     */
+    fun setPresence(presence: ReceiverPresence) {
+        val event = if (presence == ReceiverPresence.SHOWN) SessionEvent.ReceiverShown else SessionEvent.ReceiverHidden
+        val serving = run
+        if (serving.loop != null && !serving.closed) serving.presences.trySend(event) else apply(event)
+    }
+
+    /**
      * The video path wants a keyframe (docs/protocol.md §4.3). Callable from any thread and never
      * blocks (it runs on the UDP receive thread): the request is queued for the input loop, which
      * is the only writer of the control channel, and is dropped if the queue is full or the server closed.
@@ -186,6 +205,7 @@ class TcpControlServer(
                     apply(SessionEvent.ReceiverStopped)
                     running = false
                 }
+                serving.presences.onReceive { apply(it) }
                 serving.ticks.onReceive { apply(SessionEvent.Tick) }
                 serving.inputs.onReceive { handle(it) }
             }
@@ -361,8 +381,13 @@ class TcpControlServer(
             null
         }
         Effect.AdmitParkedClient -> parked?.let { admitParked(it) }
+        Effect.BringToForeground -> answer(SessionEvent.ForegroundUnavailable) { broughtForward() }
         else -> null
     }
+
+    /** Null when the app was asked to come forward; the app then reports itself shown. */
+    private fun broughtForward(): SessionEvent? =
+        if (foreground.bringToForeground()) null else SessionEvent.ForegroundUnavailable
 
     /** The period's RECEIVER_REPORT to the sender, and the same numbers (with our round trip) to the HUD. */
     private fun sendReport() {
@@ -424,6 +449,9 @@ class TcpControlServer(
 
         /** [close]'s request to end the session; served before anything else, and the loop's last input. */
         val stops = Channel<Unit>(Channel.CONFLATED)
+
+        /** [setPresence]'s changes, every one in order (they are rare): shown, hidden and shown again must end a session. */
+        val presences = Channel<SessionEvent>(Channel.UNLIMITED)
 
         @Volatile
         var closed = false

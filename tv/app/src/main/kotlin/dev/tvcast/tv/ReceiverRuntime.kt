@@ -127,8 +127,7 @@ class ReceiverRuntime(context: Context) : ServingControl {
 
     override fun readvertise() = advertiser.refresh()
 
-    // The control server learns the app's presence in the next step (ADR-007); until then it serves as if shown.
-    override fun presenceChanged(presence: ReceiverPresence) = Unit
+    override fun presenceChanged(presence: ReceiverPresence) = server.setPresence(presence)
 
     /** What the decoder says its pictures measure (T8.2), null until it has said. */
     val decodedVideoSize: StateFlow<VideoSize?> get() = video.videoSize
