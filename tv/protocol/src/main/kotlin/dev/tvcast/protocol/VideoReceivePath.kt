@@ -14,6 +14,9 @@ fun interface VideoFrameSink {
 /** The video side of RECEIVER_REPORT (docs/protocol.md §2.2), since the previous report. */
 data class VideoReport(val received: Long, val lost: Long, val lateFrames: Long)
 
+/** What was measured on the video path since the previous call to [VideoReceivePath.takeMeasurements]. */
+data class VideoMeasurements(val jitterMs: Long)
+
 /**
  * The receiver's video path from one UDP datagram to the decoder (docs/protocol.md §3.1, §4
  * rules 1-5): decode the header, count the packet for loss, reassemble, and let the
@@ -33,6 +36,7 @@ class VideoReceivePath(
     private val loss = LossTracker()
     private val reassembler = FrameReassembler(staleLimitMs)
     private val gate = DecodabilityGate(KeyframeRequestLimiter(keyframeRequestIntervalMs))
+    private val jitter = JitterMeter()
 
     /** Late and stale frames already reported. */
     private var reportedDiscards = 0L
@@ -43,6 +47,7 @@ class VideoReceivePath(
         if (packet.header.stream != Stream.VIDEO) return false
         loss.onPacket(packet.header.sequence)
         val outcome = reassembler.accept(packet, nowMs)
+        outcome.completed?.let { jitter.onFrame(it.timestamp, nowMs) }
         // Nothing can be shown, so nothing is decided: onSurfaceAvailable closes the gate when that changes.
         if (!sink.canRender) return false
         val admitted = gate.admit(outcome, nowMs)
@@ -62,4 +67,7 @@ class VideoReceivePath(
         reportedDiscards = discards
         return report
     }
+
+    /** The measurements since the previous call; the next ones start from zero. */
+    fun takeMeasurements(): VideoMeasurements = VideoMeasurements(jitter.take())
 }
