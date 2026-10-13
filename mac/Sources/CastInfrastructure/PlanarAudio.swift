@@ -8,8 +8,9 @@ enum PlanarAudio {
     static func channels(from buffers: [[Float]], interleaved: Bool, channelCount: Int) -> [[Float]] {
         guard interleaved else { return Array(buffers.prefix(channelCount)) }
         guard let mixed = buffers.first, channelCount > 0 else { return [] }
+        let frames = mixed.count / channelCount
         return (0..<channelCount).map { channel in
-            Array(stride(from: channel, to: mixed.count - mixed.count % channelCount, by: channelCount).map { mixed[$0] })
+            (0..<frames).map { mixed[$0 * channelCount + channel] }
         }
     }
 }
