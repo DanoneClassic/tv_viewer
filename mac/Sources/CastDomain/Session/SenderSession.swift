@@ -163,6 +163,8 @@ public struct SenderSession: Sendable {
             return Transition(.ready(link), [.stopMirroring])
         case .keyframeRequestReceived:
             return Transition(current, [.forceKeyframe])
+        case .audioFailed:
+            return Transition(current, [.reportAudioFailure])
         case .receiverReportReceived(let report):
             return Transition(current, [.applyReceiverReport(report)])
         case .reconfigureRequested(let video):
