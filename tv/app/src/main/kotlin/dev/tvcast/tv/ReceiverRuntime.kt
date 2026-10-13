@@ -13,6 +13,7 @@ import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.TokenGenerator
 import dev.tvcast.platform.AndroidNsdRegistrar
+import dev.tvcast.platform.AudioTrackSink
 import dev.tvcast.platform.MediaCodecVideoSink
 import dev.tvcast.platform.NsdAdvertiser
 import dev.tvcast.platform.PrefsTrustStore
@@ -47,7 +48,12 @@ class ReceiverRuntime(context: Context) {
      * The UDP media side. Its keyframe requests are queued for the control server's input loop, the
      * single writer of the control connection (the server is built below, hence the late lookup).
      */
-    private val media = UdpMediaReceiver(video = video, onKeyframeRequest = { server.requestKeyframe() }, port = MEDIA_PORT)
+    private val media = UdpMediaReceiver(
+        video = video,
+        audio = AudioTrackSink(),
+        onKeyframeRequest = { server.requestKeyframe() },
+        port = MEDIA_PORT,
+    )
 
     private val random = SecureRandomSource()
     private val server: TcpControlServer = TcpControlServer(
