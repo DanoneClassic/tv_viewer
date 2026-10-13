@@ -70,4 +70,19 @@ private let receiver = ReceiverInfo(
 
         #expect(rig.viewModel.phase == .idle)
     }
+
+    /// The first retry is due 0.5 s after the loss; the TV accepts it and the picture comes back.
+    @Test func aSuccessfulRetryStreamsAgain() async {
+        let rig = Rig()
+        await rig.lost()
+
+        rig.clock.set(ms: 500)
+        rig.driver.submit(.tick)
+        await waitUntil { rig.connector.connections.count == 2 }
+        rig.connector.connections[1].push(.connectionEstablished)
+        rig.connector.connections[1].push(.helloAckReceived(HelloAck(status: .ok, receiver: receiver, nonce: nil)))
+        await waitUntil { rig.viewModel.phase == .streaming(deviceName: tv.name) }
+
+        #expect(rig.viewModel.phase == .streaming(deviceName: "Living Room TV"))
+    }
 }
