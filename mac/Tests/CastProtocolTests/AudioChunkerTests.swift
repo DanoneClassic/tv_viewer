@@ -99,9 +99,12 @@ private func starts(_ chunks: [AudioChunker.Chunk]) -> [Int64] {
 
         let chunks = chunker.append(frames(1000, 240), startFrame: 240 + hole)
 
-        let expected = silence(Int(hole)) + frames(1000, 240)
-        #expect(starts(chunks) == (0...Int(hole) / 240).map { Int64(240 + $0 * 240) })
-        #expect(Data(chunks.map(\.payload).joined()) == expected.prefix(chunks.count * 960))
+        let expected: Data = silence(Int(hole)) + frames(1000, 240)
+        let chunkCount = Int(hole) / 240 + 1
+        let expectedStarts: [Int64] = (0..<chunkCount).map { Int64(240 + $0 * 240) }
+        let joined: Data = chunks.reduce(Data()) { $0 + $1.payload }
+        #expect(starts(chunks) == expectedStarts)
+        #expect(joined == expected)
     }
 
     /// Longer than 100 ms is a restart rather than a glitch: no silence is sent, the index jumps
