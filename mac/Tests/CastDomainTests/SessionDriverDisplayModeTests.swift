@@ -9,6 +9,7 @@ import TestSupport
     private struct Rig {
         let display: FakeDisplayModes
         let connector = FakeControlConnector()
+        let clock = FakeClock()
         let driver: SessionDriver
         var updates: AsyncStream<SessionUpdate>.AsyncIterator
 
@@ -19,17 +20,29 @@ import TestSupport
             let settings = StreamSettings(store: InMemoryPreferencesStore())
             let session = SenderSession(
                 identity: Fixture.identity, trustStore: InMemoryTrustStore(tokens: [Fixture.tv.id: Fixture.token]),
-                proofSigner: FakePairingProofSigner(), clock: FakeClock())
+                proofSigner: FakePairingProofSigner(), clock: clock)
             driver = SessionDriver(
                 session: session, connector: connector, trustSaver: FakeTrustSaver(),
                 autoStart: StreamAutoStart(settings: settings, display: display, matcher: matcher), displayMatch: matcher)
             updates = driver.updates.makeAsyncIterator()
         }
 
-        mutating func next(until predicate: (SessionUpdate) -> Bool) async {
+        @discardableResult
+        mutating func next(until predicate: (SessionUpdate) -> Bool) async -> SessionUpdate? {
             while let update = await updates.next() {
-                if predicate(update) { return }
+                if predicate(update) { return update }
             }
+            return nil
+        }
+
+        /// Loses the stream and lets the first retry attempt open its connection.
+        mutating func loseAndAttempt() async -> FakeControlConnection {
+            connector.connections[0].push(.disconnected)
+            await next { $0.event == .disconnected }
+            clock.set(ms: 500)
+            driver.submit(.tick)
+            await next { $0.event == .tick }
+            return connector.connections[connector.connections.count - 1]
         }
 
         mutating func stream() async {
@@ -72,6 +85,41 @@ import TestSupport
         await rig.next { $0.event == .systemWillSleep }
 
         #expect(rig.display.restores == 1)
+    }
+}
+
+extension SessionDriverDisplayModeTests {
+    /// Gate probe: reconnecting -> ready -> auto-start must not restore and switch again.
+    @Test func aSuccessfulRetryKeepsTheSwitch() async throws {
+        var rig = try Rig()
+        await rig.stream()
+        let attempt = await rig.loseAndAttempt()
+
+        attempt.push(.connectionEstablished)
+        attempt.push(.helloAckReceived(Fixture.ack(.ok)))
+        await rig.next { $0.state.isStreamingState }
+
+        #expect(rig.display.switches.count == 1)
+        #expect(rig.display.restores == 0)
+    }
+
+    @Test func aRetryThatGivesUpRestoresOnce() async throws {
+        var rig = try Rig()
+        await rig.stream()
+        var attempt = await rig.loseAndAttempt()
+
+        while true {
+            attempt.push(.connectionFailed)
+            let failed = await rig.next { $0.event == .connectionFailed }
+            guard case .reconnecting(let retry)? = failed?.state, case .waiting(let due) = retry.phase else { break }
+            rig.clock.set(ms: due)
+            rig.driver.submit(.tick)
+            await rig.next { $0.event == .tick }
+            attempt = rig.connector.connections[rig.connector.connections.count - 1]
+        }
+
+        #expect(rig.display.restores == 1)
+        #expect(rig.display.switches.count == 1)
     }
 }
 
