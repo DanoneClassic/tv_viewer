@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +53,10 @@ fun ReceiverScreen(state: ReceiverUiState, onVideoSurface: (Surface?) -> Unit = 
             is ReceiverUiState.Idle -> IdleScreen(state.deviceName)
             is ReceiverUiState.Pairing -> PairingScreen(state.pin, state.senderName)
             ReceiverUiState.Connected -> CalmScreen(stringResource(R.string.connected_title), hint = null)
-            is ReceiverUiState.Streaming -> StreamingHint(state.hintVisible)
+            is ReceiverUiState.Streaming -> {
+                StreamingHint(state.hintVisible)
+                state.hud?.let { DebugHud(it) }
+            }
             is ReceiverUiState.Error -> ErrorScreen(state)
         }
     }
@@ -118,6 +122,43 @@ private fun StreamingHint(visible: Boolean) {
             )
         }
     }
+}
+
+/**
+ * The debug HUD (docs/protocol.md §4.10): small, monospaced, semi-transparent near-black, in the top-left
+ * corner so it covers as little of the picture as possible. Only drawn when the person toggled it on.
+ */
+@Composable
+private fun DebugHud(hud: ReceiverUiState.Hud) {
+    Box(Modifier.fillMaxSize().padding(start = 32.dp, top = 24.dp), contentAlignment = Alignment.TopStart) {
+        Column(
+            modifier = Modifier
+                .background(Color(0xB30B0B0D), RoundedCornerShape(8.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            val metrics = hud.metrics
+            if (metrics == null) {
+                HudLine(stringResource(R.string.hud_waiting))
+            } else {
+                hudRows(metrics).forEach { row -> HudLine(stringResource(row.label.string(), row.value)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudLine(text: String) {
+    Text(text, color = Color(0xE6FFFFFF), fontSize = 16.sp, fontFamily = FontFamily.Monospace)
+}
+
+private fun HudLabel.string(): Int = when (this) {
+    HudLabel.RTT -> R.string.hud_rtt
+    HudLabel.DECODE -> R.string.hud_decode
+    HudLabel.JITTER -> R.string.hud_jitter
+    HudLabel.FPS -> R.string.hud_fps
+    HudLabel.BITRATE -> R.string.hud_bitrate
+    HudLabel.LOSS -> R.string.hud_loss
+    HudLabel.FRAME_AGE -> R.string.hud_frame_age
 }
 
 @Composable
