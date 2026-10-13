@@ -25,5 +25,7 @@
     <string name="hud_bitrate">Битрейт %1$s Мбит/с</string>
     <string name="hud_loss">Потери %1$s%%</string>
     <string name="hud_frame_age">Возраст кадра %1$s мс</string>
+    <string name="hud_stalls">Рывки %1$s</string>
+    <string name="hud_max_gap">Макс. пауза %1$s мс</string>
     <string name="hud_waiting">Измерение…</string>
 </resources>

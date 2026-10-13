@@ -161,6 +161,8 @@ private fun HudLabel.string(): Int = when (this) {
     HudLabel.BITRATE -> R.string.hud_bitrate
     HudLabel.LOSS -> R.string.hud_loss
     HudLabel.FRAME_AGE -> R.string.hud_frame_age
+    HudLabel.STALLS -> R.string.hud_stalls
+    HudLabel.MAX_GAP -> R.string.hud_max_gap
 }
 
 @Composable
