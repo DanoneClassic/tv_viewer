@@ -35,6 +35,7 @@ public enum SenderWireMapping {
         case .pairResult(let result): return .pairResultReceived(domain(result))
         case .bye(let bye): return .byeReceived(domain(bye.reason))
         case .ping(let ping): return .pingReceived(t: Int64(ping.t))
+        case .pong(let pong): return .pongReceived(t: Int64(pong.t))
         case .unknown: return .unknownMessageReceived
         default: return streamEvent(for: message)
         }
