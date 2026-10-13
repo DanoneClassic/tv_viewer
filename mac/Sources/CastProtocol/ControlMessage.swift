@@ -2,17 +2,27 @@ import Foundation
 
 // MARK: - Payload types (docs/protocol.md §2.2)
 
+/// HELLO `intent` (ADR-007); a missing one means `user`.
+public enum HelloIntent: String, Codable, Sendable, Equatable {
+    case user
+    case reconnect
+}
+
 public struct HelloPayload: Codable, Sendable, Equatable {
     public var protocolVersion: Int
     public var deviceId: String
     public var deviceName: String
     public var pairingToken: String?
+    public var intent: HelloIntent?
 
-    public init(protocolVersion: Int, deviceId: String, deviceName: String, pairingToken: String? = nil) {
+    public init(
+        protocolVersion: Int, deviceId: String, deviceName: String, pairingToken: String? = nil, intent: HelloIntent? = nil
+    ) {
         self.protocolVersion = protocolVersion
         self.deviceId = deviceId
         self.deviceName = deviceName
         self.pairingToken = pairingToken
+        self.intent = intent
     }
 }
 
