@@ -5,8 +5,10 @@ import dev.tvcast.domain.SessionState
 import dev.tvcast.protocol.ControlMessage
 import dev.tvcast.transport.support.InMemoryTrustStore
 import dev.tvcast.transport.support.ServerFixture
+import dev.tvcast.transport.support.eventually
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -124,6 +126,50 @@ class TcpControlServerPresenceTest {
 
             assertThat(sender.receiveUntilClosed()).containsExactly(ControlMessage.Bye("user"))
         }
+    }
+
+    /**
+     * A presence change queued for the input loop just before the service stops must not be lost:
+     * the next start serves with it. The loop is held inside a tick (the clock blocks) while the
+     * change is queued and close() has asked the loop to stop, so both wait for it at once.
+     */
+    @RepeatedTest(5)
+    fun `the app shown just before the server closes is shown when it serves again`() {
+        val tv = server(ReceiverPresence.NOT_SHOWN)
+        changePresenceWhileClosing(tv, ReceiverPresence.SHOWN)
+        tv.restart()
+
+        tv.connect().use { sender ->
+            sender.send(hello(intent = "reconnect"))
+
+            assertThat(sender.receive()).isInstanceOf(ControlMessage.HelloAck::class.java)
+        }
+    }
+
+    @RepeatedTest(5)
+    fun `the app hidden just before the server closes is hidden when it serves again`() {
+        val tv = server(ReceiverPresence.SHOWN)
+        changePresenceWhileClosing(tv, ReceiverPresence.NOT_SHOWN)
+        tv.restart()
+
+        tv.connect().use { sender ->
+            sender.send(hello(intent = "reconnect"))
+
+            assertThat(sender.receive()).isEqualTo(ControlMessage.Bye("user"))
+        }
+        assertThat(tv.media.started).isEmpty()
+    }
+
+    /** Queues [presence] and asks the server to close while its loop is busy, then lets the loop go on; returns once closed. */
+    private fun changePresenceWhileClosing(tv: ServerFixture, presence: ReceiverPresence) {
+        tv.clock.hold()
+        eventually { tv.clock.holding }
+        tv.server.setPresence(presence)
+        val closer = Thread { tv.close() }.apply { start() }
+        // close() has queued its stop and now waits for the loop.
+        eventually { closer.state == Thread.State.WAITING || closer.state == Thread.State.TIMED_WAITING }
+        tv.clock.release()
+        closer.join()
     }
 
     private fun hello(intent: String) = ControlMessage.Hello(1, MAC, "MacBook A", TOKEN, intent)
