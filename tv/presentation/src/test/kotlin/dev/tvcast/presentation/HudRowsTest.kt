@@ -14,12 +14,14 @@ class HudRowsTest {
         bitrateMbps = 11.84,
         lossPercent = 0.26,
         frameAgeMs = 8,
+        stalls = 2,
+        maxFrameGapMs = 184,
     )
 
     private fun rows(m: StreamMetrics = metrics, separator: Char = '.') = hudRows(m, separator).associate { it.label to it.value }
 
     @Test
-    fun `the HUD lists round trip, decode time, jitter, fps, bitrate, loss and frame age, in that order`() {
+    fun `the HUD lists round trip, decode time, jitter, fps, bitrate, loss, frame age, stalls and the longest gap, in that order`() {
         assertThat(hudRows(metrics, '.').map { it.label }).containsExactly(
             HudLabel.RTT,
             HudLabel.DECODE,
@@ -28,7 +30,14 @@ class HudRowsTest {
             HudLabel.BITRATE,
             HudLabel.LOSS,
             HudLabel.FRAME_AGE,
+            HudLabel.STALLS,
+            HudLabel.MAX_GAP,
         )
+    }
+
+    @Test
+    fun `stalls are a whole count and the longest gap whole milliseconds`() {
+        assertThat(rows()).containsEntry(HudLabel.STALLS, "2").containsEntry(HudLabel.MAX_GAP, "184")
     }
 
     @Test

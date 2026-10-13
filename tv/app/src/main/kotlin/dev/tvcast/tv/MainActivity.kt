@@ -2,11 +2,15 @@ package dev.tvcast.tv
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import dev.tvcast.domain.LifecycleEvent
+import dev.tvcast.domain.StreamingHold
+import dev.tvcast.domain.StreamingHoldDriver
 import dev.tvcast.presentation.ReceiverScreen
 import dev.tvcast.presentation.ReceiverViewModel
 
@@ -28,8 +32,18 @@ class MainActivity : ComponentActivity() {
             lifecycleScope,
             runtime.notices,
             runtime.metrics,
+            runtime.decodedVideoSize,
         )
-        setContent { ReceiverScreen(viewModel.ui.collectAsState().value, onVideoSurface = runtime::setVideoSurface) }
+        // The TV must not dim or start its screensaver over a running stream (T8.5).
+        val screenOn = StreamingHoldDriver(KeepScreenOn())
+        lifecycleScope.launch { runtime.sessionState.collect(screenOn::onState) }
+        setContent {
+            ReceiverScreen(
+                viewModel.ui.collectAsState().value,
+                videoSize = viewModel.videoSize.collectAsState().value,
+                onVideoSurface = runtime::setVideoSurface,
+            )
+        }
     }
 
     /** DPAD center is only watched for a long press (the debug HUD, docs/protocol.md §4.10); a short press does nothing. */
@@ -54,5 +68,11 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         app.lifecycle.report(LifecycleEvent.LeftForeground)
         super.onStop()
+    }
+
+    private inner class KeepScreenOn : StreamingHold {
+        override fun acquire() = window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        override fun release() = window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 }

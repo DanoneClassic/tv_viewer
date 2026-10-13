@@ -78,4 +78,31 @@ class VideoReceivePathMeasurementsTest {
 
         assertThat(path.takeMeasurements().windowMs).isEqualTo(500)
     }
+
+    /** T8.5: a hitch in the picture is a frame that completed more than 100 ms after the one before it. */
+    @Test
+    fun `frames completing more than 100 ms apart are counted as stalls, with the longest gap`() {
+        path.onDatagram(video(0), nowMs = 0)
+        path.onDatagram(video(1), nowMs = 16)
+        path.onDatagram(video(2), nowMs = 200)
+        path.onDatagram(video(3), nowMs = 216)
+
+        val measured = path.takeMeasurements(nowMs = 1_000)
+
+        assertThat(measured.stalls).isEqualTo(1)
+        assertThat(measured.maxFrameGapMs).isEqualTo(184)
+    }
+
+    @Test
+    fun `stalls start from zero after a report`() {
+        path.onDatagram(video(0), nowMs = 0)
+        path.onDatagram(video(1), nowMs = 300)
+        path.takeMeasurements(nowMs = 1_000)
+        path.onDatagram(video(2), nowMs = 316)
+
+        val measured = path.takeMeasurements(nowMs = 2_000)
+
+        assertThat(measured.stalls).isEqualTo(0)
+        assertThat(measured.maxFrameGapMs).isEqualTo(16)
+    }
 }

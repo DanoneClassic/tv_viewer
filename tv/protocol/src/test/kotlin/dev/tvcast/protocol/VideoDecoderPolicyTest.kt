@@ -32,6 +32,14 @@ class VideoDecoderPolicyTest {
         )
     }
 
+    /** docs/protocol.md §3.2: said explicitly, so a decoder that ignores the VUI does not take limited range for full range. */
+    @Test
+    fun `the decoder is configured for BT_709 limited-range SDR video`() {
+        val step = policy.onFrame(keyframe(1, config)) as DecoderStep.Configure
+
+        assertThat(step.format.color).isEqualTo(VideoColor(ColorStandard.BT709, ColorRange.LIMITED, ColorTransfer.SDR_VIDEO))
+    }
+
     @Test
     fun `frames after the config frame are queued`() {
         policy.onFrame(keyframe(1, config))
