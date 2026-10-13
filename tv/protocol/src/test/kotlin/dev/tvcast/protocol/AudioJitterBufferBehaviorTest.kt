@@ -28,8 +28,8 @@ class AudioJitterBufferBehaviorTest {
     @Test
     fun pullReturnsTheOldestQueuedPacketRatherThanAlwaysSilence() {
         val buffer = AudioJitterBuffer<String>(packetDurationMs = 5)
-        buffer.push("first")
-        buffer.push("second")
+        // Playback only starts at the 40 ms target (docs/protocol.md §4.6), so fill to it first.
+        listOf("first", "second", "3", "4", "5", "6", "7", "8").forEach(buffer::push)
 
         assertThat(buffer.pull()).isEqualTo("first")
     }
