@@ -14,9 +14,6 @@ public struct DisplayModeOption: Sendable, Equatable {
         self.pixelSize = pixelSize
         self.refreshHz = refreshHz
     }
-
-    /// A Retina ("looks like") mode: more pixels than points.
-    public var isHiDPI: Bool { pixelSize.width > size.width }
 }
 
 /// The display modes of the Mac's displays (T8.7). A switch lasts only while the app runs, so the
