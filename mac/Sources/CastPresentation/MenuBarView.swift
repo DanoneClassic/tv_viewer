@@ -180,6 +180,9 @@ private struct SettingsView: View {
             CheckRow(title: L10n.string("settings.audio"), isOn: viewModel.audioEnabled) {
                 viewModel.setAudioEnabled(!viewModel.audioEnabled)
             }
+            CheckRow(title: L10n.string("settings.matchTV"), isOn: viewModel.matchTV) {
+                viewModel.setMatchTV(!viewModel.matchTV)
+            }
             if viewModel.offersDisplayChoice { displays }
             CheckRow(title: L10n.string("settings.launchAtLogin"), isOn: viewModel.launchAtLogin) {
                 viewModel.setLaunchAtLogin(!viewModel.launchAtLogin)
