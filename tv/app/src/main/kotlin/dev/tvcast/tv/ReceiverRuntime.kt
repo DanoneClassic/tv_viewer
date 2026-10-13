@@ -24,7 +24,7 @@ import dev.tvcast.platform.MediaCodecVideoSink
 import dev.tvcast.platform.NsdAdvertiser
 import dev.tvcast.platform.PrefsTrustStore
 import dev.tvcast.platform.SharedPreferencesKeyValueStore
-import dev.tvcast.platform.WifiStreamingLock
+import dev.tvcast.platform.wifiStreamingHold
 import dev.tvcast.platform.avcDecoderTakes
 import dev.tvcast.platform.panelDisplayMode
 import dev.tvcast.protocol.PROTOCOL_VERSION
@@ -95,7 +95,7 @@ class ReceiverRuntime(context: Context) : ServingControl {
     )
 
     /** The Wi-Fi radio stays out of power save while a stream runs (T8.5); every session end gives it back. */
-    private val wifiHold = StreamingHoldDriver(WifiStreamingLock(context.getSystemService(WifiManager::class.java)))
+    private val wifiHold = StreamingHoldDriver(wifiStreamingHold(context.getSystemService(WifiManager::class.java)))
 
     init {
         // Lives as long as the process, like the server it follows.

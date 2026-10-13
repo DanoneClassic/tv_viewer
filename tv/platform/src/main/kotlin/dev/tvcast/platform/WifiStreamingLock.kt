@@ -11,6 +11,16 @@ enum class WifiLockMode { LOW_LATENCY, HIGH_PERF }
 fun wifiLockModeFor(sdkInt: Int): WifiLockMode =
     if (sdkInt >= Build.VERSION_CODES.Q) WifiLockMode.LOW_LATENCY else WifiLockMode.HIGH_PERF
 
+/** Holds nothing: for a TV with no Wi-Fi to keep awake. */
+object NoStreamingHold : StreamingHold {
+    override fun acquire() = Unit
+
+    override fun release() = Unit
+}
+
+/** The Wi-Fi lock, or [NoStreamingHold] on a box without a Wi-Fi service (Ethernet only), where getSystemService gives null. */
+fun wifiStreamingHold(wifi: WifiManager?): StreamingHold = wifi?.let(::WifiStreamingLock) ?: NoStreamingHold
+
 /**
  * A Wi-Fi lock as a [StreamingHold] (T8.5): Wi-Fi power save delays packets in bursts, which shows
  * as periodic hitches in the picture. Not reference counted, so a second acquire or release is
