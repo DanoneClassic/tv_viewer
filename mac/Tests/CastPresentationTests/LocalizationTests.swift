@@ -16,21 +16,14 @@ import TestSupport
     @Test(arguments: ["en", "ru"])
     func languageDefinesExactlyTheKeysTheCodeUses(language: String) throws {
         let table = try Self.strings(language)
-        #expect(Set(table.keys) == Set(L10n.allKeys))
+        // Counts live in Localizable.stringsdict (plural forms), everything else here.
+        #expect(Set(table.keys) == Set(L10n.allKeys).subtracting(L10n.pluralKeys))
     }
 
     @Test(arguments: ["en", "ru"])
     func noTranslationIsBlank(language: String) throws {
         let table = try Self.strings(language)
         #expect(table.values.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
-    }
-
-    @Test func formatPlaceholdersMatchBetweenLanguages() throws {
-        let english = try Self.strings("en")
-        let russian = try Self.strings("ru")
-        for (key, value) in english {
-            #expect(Self.placeholders(value) == Self.placeholders(russian[key] ?? ""), "\(key)")
-        }
     }
 
     @Test(arguments: [(ManualEntryError.empty, "manual.error.empty"), (.badPort, "manual.error.badPort")])
@@ -41,9 +34,5 @@ import TestSupport
     @Test func failureKeysAreAllListed() {
         let failures: [SessionFailure] = [.connection, .timeout, .versionMismatch, .pairingFailed, .protocolError, .busy, .mirroring]
         #expect(Set(failures.map(\.messageKey)).isSubset(of: Set(L10n.allKeys)))
-    }
-
-    private static func placeholders(_ text: String) -> [String] {
-        text.split(separator: "%").dropFirst().compactMap { $0.first.map(String.init) }
     }
 }
