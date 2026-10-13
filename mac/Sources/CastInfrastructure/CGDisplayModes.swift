@@ -9,8 +9,11 @@ public enum DisplayModeSwitchError: Error, Equatable {
 }
 
 /// The `DisplayModes` of this Mac (T8.7): CoreGraphics modes, HiDPI duplicates included. A switch
-/// is configured `.forSession`, so macOS restores the user's mode if the app quits or crashes.
+/// is configured `.forAppOnly`, so macOS restores the user's mode when the app quits or crashes
+/// (`.forSession` would keep it until logout).
 public struct CGDisplayModes: DisplayModes {
+    static let configureOption = CGConfigureOption.forAppOnly
+
     public init() {}
 
     /// Without a display (a headless Mac) there is nothing to match.
@@ -38,7 +41,7 @@ public struct CGDisplayModes: DisplayModes {
             CGCancelDisplayConfiguration(config)
             throw DisplayModeSwitchError.configurationFailed(configured.rawValue)
         }
-        try check(CGCompleteDisplayConfiguration(config, .forSession))
+        try check(CGCompleteDisplayConfiguration(config, Self.configureOption))
     }
 
     public func restore() {

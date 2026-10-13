@@ -19,8 +19,8 @@ public struct DisplayModeOption: Sendable, Equatable {
     public var isHiDPI: Bool { pixelSize.width > size.width }
 }
 
-/// The display modes of the Mac's displays (T8.7). Switching is for this login session only, so
-/// the system puts the old mode back if the app quits or crashes.
+/// The display modes of the Mac's displays (T8.7). A switch lasts only while the app runs, so the
+/// system puts the old mode back if the app quits or crashes.
 public protocol DisplayModes: Sendable {
     func modes(of display: UInt32) -> [DisplayModeOption]
     func currentMode(of display: UInt32) -> DisplayModeOption?
