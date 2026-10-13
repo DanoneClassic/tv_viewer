@@ -28,6 +28,9 @@ interface VideoSink : VideoFrameSink {
  * One dedicated thread blocks in `receive()` and runs each datagram straight through the path to
  * the decoder, so nothing queues up behind a slow consumer: [VideoSink.offer] must not block, and
  * neither may [onKeyframeRequest] (both run on that thread).
+ *
+ * [start] and [stop] are single-threaded: only one caller (the control server's input loop) may
+ * use them, never concurrently. [takeReport] may be called from any thread.
  */
 class UdpMediaReceiver(
     private val video: VideoSink,
