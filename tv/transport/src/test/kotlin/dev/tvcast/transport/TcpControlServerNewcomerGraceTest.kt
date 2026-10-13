@@ -10,6 +10,7 @@ import dev.tvcast.transport.support.ServerFixture
 import dev.tvcast.transport.support.eventually
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 
 /**
@@ -84,6 +85,22 @@ class TcpControlServerNewcomerGraceTest {
         eventually { b.sent.size == 2 }
         assertThat(b.sent).containsExactly(ControlMessage.Pong(5), ControlMessage.Pong(6))
         second.join()
+    }
+
+    /** Its hang-up is not observable while it waits, so the test gives the reader a moment to see it. */
+    @RepeatedTest(5)
+    fun `a newcomer that sends one frame and hangs up while it waits has that frame answered, then is gone`() {
+        connectedSender()
+        val b = newcomer()
+        b.deliver(ControlMessage.Ping(5))
+        b.hangUp()
+        Thread.sleep(HANG_UP_SEEN_MS)
+        settle()
+
+        a.deliver(ControlMessage.Bye("user"))
+
+        eventually { ControlMessage.Pong(5) in b.sent }
+        fixture.awaitState<SessionState.Advertising>()
     }
 
     @Test
@@ -172,5 +189,7 @@ class TcpControlServerNewcomerGraceTest {
     private companion object {
         /** docs/protocol.md §2.3: no frame for 3 s and the peer is gone. */
         const val HEARTBEAT_TIMEOUT_MS = 3_000L
+
+        const val HANG_UP_SEEN_MS = 50L
     }
 }
