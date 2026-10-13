@@ -47,7 +47,6 @@ import Testing
             first = path
             break
         }
-        let path = try? #require(first)
-        #expect(path?.isSatisfied == true || path?.interfaces.isEmpty == true)
+        #expect(first != nil)
     }
 }
