@@ -78,6 +78,15 @@ class UdpMediaReceiverLifecycleTest {
     }
 
     @Test
+    fun `a decoder that cannot start fails the start and leaves the port closed`() {
+        val wanted = freePort()
+        val media = receiver(RecordingVideoSink(failOnStart = true), port = wanted)
+
+        assertThatThrownBy { media.start(config) }.isInstanceOf(IllegalStateException::class.java)
+        assertThat(canBind(wanted)).isTrue()
+    }
+
+    @Test
     fun `a new stream after a stop starts from scratch, so its first keyframe is decoded whatever its frameId`() {
         val sink = RecordingVideoSink()
         val media = receiver(sink)

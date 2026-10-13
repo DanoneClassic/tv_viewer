@@ -15,6 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class RecordingVideoSink(
     private val declined: Set<Long> = emptySet(),
     private val throwing: Set<Long> = emptySet(),
+    private val failOnStart: Boolean = false,
 ) : VideoSink {
     val started = CopyOnWriteArrayList<VideoConfig>()
     val offered = CopyOnWriteArrayList<Long>()
@@ -25,6 +26,7 @@ class RecordingVideoSink(
         private set
 
     override fun start(video: VideoConfig) {
+        if (failOnStart) throw IllegalStateException("no decoder for this stream")
         started += video
     }
 
