@@ -4,12 +4,13 @@ import Testing
 import TestSupport
 
 /// T8.5/T8.6: App Nap throttles the timers of a menu bar app with no window, so the Mac keeps an
-/// activity assertion while it streams and while it retries a lost stream (both need on-time ticks).
+/// activity assertion while it is connected (PING and the heartbeat), streams, or retries a lost
+/// stream: all of them need on-time ticks.
 @Suite struct ActivityHoldTests {
     private static var streaming: SenderState { .streaming(LiveLinkFixture.ready.link, Fixture.config) }
 
     @Test(arguments: [
-        ("streaming", true), ("reconnecting", true), ("ready", false), ("idle", false),
+        ("streaming", true), ("reconnecting", true), ("ready", true), ("idle", false),
         ("connecting", false), ("failed", false),
     ])
     func whichStatesHoldTheAssertion(name: String, held: Bool) {

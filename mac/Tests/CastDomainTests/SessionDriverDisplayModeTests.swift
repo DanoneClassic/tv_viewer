@@ -103,6 +103,17 @@ extension SessionDriverDisplayModeTests {
         #expect(rig.display.restores == 0)
     }
 
+    /// The link stays up (and keeps the activity assertion) but the stream is over.
+    @Test func theTvStoppingTheStreamRestoresTheMode() async throws {
+        var rig = try Rig()
+        await rig.stream()
+
+        rig.connector.connections[0].push(.streamStopReceived)
+        await rig.next { $0.event == .streamStopReceived }
+
+        #expect(rig.display.restores == 1)
+    }
+
     @Test func aRetryThatGivesUpRestoresOnce() async throws {
         var rig = try Rig()
         await rig.stream()
