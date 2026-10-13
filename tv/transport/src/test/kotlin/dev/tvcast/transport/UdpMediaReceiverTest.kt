@@ -95,8 +95,9 @@ class UdpMediaReceiverTest {
     }
 
     @Test
-    fun `a full-size 1200-byte datagram arrives whole`() {
+    fun `a full-size 1200-byte datagram arrives whole, also after a short one`() {
         MediaSender(receiver.start(config)).use { sender ->
+            sender.send(byteArrayOf(1))
             sender.frame(1, keyframe = true, payload = ByteArray(1184) { it.toByte() })
 
             eventually { sink.taken.isNotEmpty() }
