@@ -96,7 +96,16 @@ class UdpMediaReceiver(
             }
             val datagram = buffer.copyOf(packet.length)
             val keyframeRequest = synchronized(path) { path.onDatagram(datagram, clock.nowMs()) }
-            if (keyframeRequest) onKeyframeRequest()
+            if (keyframeRequest) requestKeyframe()
+        }
+    }
+
+    /** A failing request (e.g. the control channel just closed) must not end the receive loop. */
+    private fun requestKeyframe() {
+        try {
+            onKeyframeRequest()
+        } catch (e: Exception) {
+            // Dropped like a lost datagram: the gate asks again at its limited rate.
         }
     }
 
