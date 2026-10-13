@@ -53,6 +53,8 @@ public final class MenuBarViewModel {
     public private(set) var manualEntryError: ManualEntryError?
     /// The sound stopped while the picture goes on; shown as a calm note until the stream ends.
     public private(set) var audioLost = false
+    /// "Add TV…" was tapped: the address field is open.
+    public private(set) var isAddingTV = false
 
     private var directory = DeviceDirectory()
     private let browser: any DeviceBrowser
@@ -89,10 +91,20 @@ public final class MenuBarViewModel {
         driver.submit(.connectRequested(device))
     }
 
+    public func beginAddingTV() {
+        isAddingTV = true
+    }
+
+    public func cancelAddingTV() {
+        isAddingTV = false
+        manualEntryError = nil
+    }
+
     public func connectManually(_ text: String) {
         switch ManualEntry.parse(text) {
         case .success(let device):
             manualEntryError = nil
+            isAddingTV = false
             directory.removeManual(id: device.id)
             directory.addManual(device)
             devices = directory.devices
