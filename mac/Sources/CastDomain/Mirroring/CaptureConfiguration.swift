@@ -50,4 +50,11 @@ public struct CaptureConfiguration: Sendable, Equatable {
         self.showsCursor = true
         self.queueDepth = Self.surfaceQueueDepth
     }
+
+    /// The display to capture among the connected ones: the chosen one while it is connected,
+    /// otherwise the main display, or the first one when the main is not offered.
+    public func display(among available: [UInt32], main: UInt32) -> UInt32? {
+        if let displayId { return available.contains(displayId) ? displayId : nil }
+        return available.contains(main) ? main : available.first
+    }
 }
