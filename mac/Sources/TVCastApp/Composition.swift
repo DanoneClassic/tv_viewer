@@ -23,7 +23,12 @@ enum Composition {
             clock: SystemClock()
         )
         let driver = SessionDriver(
-            session: session, connector: NWControlConnector(), trustSaver: keychain, mirroring: MacMirroringFactory())
+            session: session,
+            connector: NWControlConnector(),
+            trustSaver: keychain,
+            mirroring: MacMirroringFactory(),
+            // docs/protocol.md §5.2: lowLatency is the default profile; there is no profile picker yet.
+            autoStart: StreamAutoStart(profile: .lowLatency, display: MainCaptureDisplay()))
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
         Task { await tick(driver) }

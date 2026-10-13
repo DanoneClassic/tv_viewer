@@ -281,3 +281,12 @@ public final class FakeMediaSender: MediaSender, @unchecked Sendable {
 
     public var closeCount: Int { lock.withLock { closes } }
 }
+
+/// A display of a fixed pixel size, or none at all.
+public struct FakeCaptureDisplay: CaptureDisplay {
+    private let size: Resolution?
+
+    public init(_ size: Resolution?) { self.size = size }
+
+    public func pixelSize() -> Resolution? { size }
+}
