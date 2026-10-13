@@ -24,7 +24,7 @@ public struct MenuBarView: View {
             if showsSettings { SettingsView(viewModel: settings) }
             Divider()
             Button(L10n.string("action.quit"), action: quit)
-                .buttonStyle(.plain)
+                .buttonStyle(MenuRowButtonStyle())
                 .foregroundStyle(.secondary)
         }
         .padding(16)
@@ -35,7 +35,7 @@ public struct MenuBarView: View {
         Button { showsSettings.toggle() } label: {
             Label(L10n.string("settings.title"), systemImage: "gearshape")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MenuRowButtonStyle())
         .foregroundStyle(.secondary)
     }
 
@@ -135,13 +135,13 @@ private struct DeviceListView: View {
                 Button { viewModel.connect(to: device) } label: {
                     Label(device.name, systemImage: "tv")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MenuRowButtonStyle())
             }
             if viewModel.isAddingTV {
                 manualEntry
             } else {
                 Button(L10n.string("menu.addTV"), action: viewModel.beginAddingTV)
-                    .buttonStyle(.plain)
+                    .buttonStyle(MenuRowButtonStyle())
                     .foregroundStyle(.secondary)
             }
         }
@@ -159,7 +159,7 @@ private struct DeviceListView: View {
                 Text(verbatim: L10n.string(error.messageKey)).font(.caption).foregroundStyle(.red)
             }
             Button(L10n.string("action.cancel"), action: viewModel.cancelAddingTV)
-                .buttonStyle(.plain)
+                .buttonStyle(MenuRowButtonStyle())
                 .foregroundStyle(.secondary)
         }
     }
@@ -179,6 +179,9 @@ private struct SettingsView: View {
             }
             CheckRow(title: L10n.string("settings.audio"), isOn: viewModel.audioEnabled) {
                 viewModel.setAudioEnabled(!viewModel.audioEnabled)
+            }
+            CheckRow(title: L10n.string("settings.matchTV"), isOn: viewModel.matchTV) {
+                viewModel.setMatchTV(!viewModel.matchTV)
             }
             if viewModel.offersDisplayChoice { displays }
             CheckRow(title: L10n.string("settings.launchAtLogin"), isOn: viewModel.launchAtLogin) {
@@ -227,7 +230,7 @@ private struct CheckRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MenuRowButtonStyle())
     }
 }
 

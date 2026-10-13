@@ -8,7 +8,8 @@ struct TVCastApp: App {
 
     var body: some Scene {
         MenuBarExtra("TV Cast", systemImage: "tv") {
-            MenuBarView(viewModel: models.menu, settings: models.settings) {
+            MenuBarView(viewModel: models.menu, settings: models.settings) { [models] in
+                models.displayMatch.restore()
                 NSApplication.shared.terminate(nil)
             }
             .preferredColorScheme(.dark)

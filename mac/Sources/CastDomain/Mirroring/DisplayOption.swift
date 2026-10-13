@@ -41,10 +41,18 @@ public struct PreferredCaptureDisplay: CaptureDisplay {
     }
 
     public func pixelSize() -> Resolution? {
+        target()?.size
+    }
+
+    /// The id of the display that will be captured, the main one included (T8.7 switches its mode).
+    public func displayIdToSwitch() -> UInt32? {
+        target()?.id
+    }
+
+    private func target() -> DisplayOption? {
         let available = displays.displays()
         let chosen = settings.preferences.captureDisplayId(among: available)
-        let target = available.first { $0.id == chosen } ?? available.first { $0.isMain } ?? available.first
-        return target?.size
+        return available.first { $0.id == chosen } ?? available.first { $0.isMain } ?? available.first
     }
 
     /// The display id for `CaptureConfiguration`; nil captures the main display.

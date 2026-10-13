@@ -12,10 +12,10 @@ public enum L10n {
         "action.disconnect", "action.dismiss", "action.quit", "action.startMirroring", "action.stop", "action.cancel",
         "settings.title", "settings.profile", "settings.profile.lowLatency", "settings.profile.balanced",
         "settings.profile.quality", "settings.audio", "settings.display", "settings.display.item", "settings.display.main",
-        "settings.launchAtLogin", "settings.launchAtLogin.failed", "settings.appliesNext",
+        "settings.launchAtLogin", "settings.launchAtLogin.failed", "settings.appliesNext", "settings.matchTV",
         "manual.error.empty", "manual.error.badPort",
         "failure.connection", "failure.timeout", "failure.versionMismatch", "failure.pairingFailed",
-        "failure.protocolError", "failure.busy", "failure.mirroring",
+        "failure.protocolError", "failure.busy", "failure.mirroring", "failure.tvAppNotOpen",
     ]
 
     /// Keys whose text depends on a count; they live in Localizable.stringsdict (one/few/many/other
