@@ -31,7 +31,7 @@ public enum CaptureFrameStatus: Sendable, Equatable, CaseIterable {
 
 /// The screen capture port (T4.1). The adapter pushes every new image into the sink, from its own
 /// queue, and never waits on the consumer: back-pressure is the sink's job.
-public protocol ScreenSource: Sendable {
+public protocol ScreenSource<Image>: Sendable {
     associatedtype Image: Sendable
 
     /// Starts capturing into `sink`. Throws when capture cannot start (no permission, no display).

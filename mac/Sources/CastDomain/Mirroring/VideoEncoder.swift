@@ -21,7 +21,7 @@ public struct EncodedFrame: Sendable, Equatable {
 }
 
 /// The video encoder port (T4.2), set up from `EncoderSettings` by the adapter.
-public protocol VideoEncoder: Sendable {
+public protocol VideoEncoder<Image>: Sendable {
     associatedtype Image: Sendable
 
     /// Encodes one frame and returns its access unit, or nil when the encoder dropped it.

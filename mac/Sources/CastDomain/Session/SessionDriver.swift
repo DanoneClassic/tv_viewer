@@ -14,11 +14,18 @@ public final class SessionDriver: Sendable {
     public let updates: AsyncStream<SessionUpdate>
     private let inbound: AsyncStream<SenderEvent>.Continuation
 
-    public init(session: SenderSession, connector: any ControlConnector, trustSaver: any TrustSaver) {
+    /// Without `mirroring`, the stream effects reach no pipeline (the session still runs).
+    public init(
+        session: SenderSession,
+        connector: any ControlConnector,
+        trustSaver: any TrustSaver,
+        mirroring: (any MirroringFactory)? = nil
+    ) {
         let (events, inbound) = AsyncStream.makeStream(of: SenderEvent.self)
         let (updates, outbound) = AsyncStream.makeStream(of: SessionUpdate.self)
         let worker = SessionWorker(
-            session: session, connector: connector, trustSaver: trustSaver, inbound: inbound, outbound: outbound
+            session: session, connector: connector, trustSaver: trustSaver,
+            media: MirroringRunner(factory: mirroring, inbound: inbound), inbound: inbound, outbound: outbound
         )
         Task {
             for await event in events { await worker.process(event) }
@@ -39,28 +46,36 @@ private actor SessionWorker {
     private var session: SenderSession
     private let connector: any ControlConnector
     private let trustSaver: any TrustSaver
+    private let media: MirroringRunner
     private let inbound: AsyncStream<SenderEvent>.Continuation
     private let outbound: AsyncStream<SessionUpdate>.Continuation
     private var connection: (any ControlConnection)?
     private var relay: Task<Void, Never>?
+    /// Where the current control connection goes; the media stream goes to the same receiver.
+    private var endpoint: Endpoint?
 
     init(
         session: SenderSession,
         connector: any ControlConnector,
         trustSaver: any TrustSaver,
+        media: MirroringRunner,
         inbound: AsyncStream<SenderEvent>.Continuation,
         outbound: AsyncStream<SessionUpdate>.Continuation
     ) {
         self.session = session
         self.connector = connector
         self.trustSaver = trustSaver
+        self.media = media
         self.inbound = inbound
         self.outbound = outbound
     }
 
     func process(_ event: SenderEvent) async {
         let effects = session.handle(event)
-        for effect in effects { await perform(effect) }
+        for effect in effects {
+            await perform(effect)
+            await media.perform(effect, receiver: endpoint)
+        }
         outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
     }
 
@@ -75,6 +90,7 @@ private actor SessionWorker {
 
     private func open(_ endpoint: Endpoint) {
         relay?.cancel()
+        self.endpoint = endpoint
         let opened = connector.open(endpoint)
         connection = opened
         let inbound = inbound
