@@ -1,0 +1,63 @@
+import CastDomain
+import Foundation
+import Testing
+import TestSupport
+@testable import CastPresentation
+
+private let tv = TVDevice(
+    id: "tv-1", name: "Living Room TV", model: nil,
+    endpoint: .hostPort(host: "192.168.1.20", port: 47800),
+    maxResolution: nil, videoCodecs: ["h264"], source: .discovered)
+private let receiver = ReceiverInfo(
+    deviceId: "tv-1", deviceName: "Living Room TV",
+    display: DisplayMode(width: 1920, height: 1080, refreshHz: 60), videoCodecs: ["h264"], audioCodecs: ["pcm"])
+
+/// The view model wired like the app, for a TV paired before, with a clock the test moves.
+@MainActor private struct Rig {
+    let clock = FakeClock()
+    let browser = FakeDeviceBrowser()
+    let connector = FakeControlConnector()
+    let driver: SessionDriver
+    let viewModel: MenuBarViewModel
+
+    init() {
+        let session = SenderSession(
+            identity: SenderIdentity(protocolVersion: 1, deviceId: "mac-1", deviceName: "MacBook"),
+            trustStore: InMemoryTrustStore(tokens: [tv.id: "token-1"]), proofSigner: FakePairingProofSigner(), clock: clock)
+        driver = SessionDriver(
+            session: session, connector: connector, trustSaver: FakeTrustSaver(), mirroring: FakeMirroringFactory(),
+            autoStart: StreamAutoStart(profile: .lowLatency, display: FakeCaptureDisplay(Resolution(width: 1920, height: 1080))))
+        viewModel = MenuBarViewModel(browser: browser, driver: driver)
+        viewModel.start()
+    }
+
+    func streaming() async {
+        viewModel.connect(to: tv)
+        await waitUntil { connector.connections.count == 1 }
+        connector.connections[0].push(.connectionEstablished)
+        connector.connections[0].push(.helloAckReceived(HelloAck(status: .ok, receiver: receiver, nonce: nil)))
+        await waitUntil { viewModel.phase == .streaming(deviceName: tv.name) }
+    }
+
+    /// The stream was lost; the menu waits for the first retry.
+    func lost() async {
+        await streaming()
+        connector.connections[0].push(.disconnected)
+        await waitUntil { viewModel.phase == .reconnecting(deviceName: tv.name) }
+    }
+}
+
+@MainActor private func waitUntil(_ condition: @MainActor () -> Bool) async {
+    for _ in 0..<2_000 where !condition() {
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+}
+
+@MainActor @Suite(.timeLimit(.minutes(1))) struct MenuBarViewModelReconnectTests {
+    @Test func aLostStreamShowsACalmReconnectingState() async {
+        let rig = Rig()
+        await rig.lost()
+
+        #expect(rig.viewModel.phase == .reconnecting(deviceName: "Living Room TV"))
+    }
+}
