@@ -171,11 +171,21 @@ public final class FakeMirroringStream: MirroringStream, @unchecked Sendable {
     private var running: CheckedContinuation<Void, Error>?
     private var ended: Error?
 
+    public let notices: AsyncStream<StreamNotice>
+    private let noticeSink: AsyncStream<StreamNotice>.Continuation
+
     public init() {
         (actionStream, actionSink) = AsyncStream.makeStream(of: Action.self)
+        (notices, noticeSink) = AsyncStream.makeStream(of: StreamNotice.self)
+    }
+
+    /// The stream announces `notice` while it keeps running.
+    public func announce(_ notice: StreamNotice) {
+        noticeSink.yield(notice)
     }
 
     public func run() async throws {
+        defer { noticeSink.finish() }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 let early = lock.withLock { () -> Error? in
