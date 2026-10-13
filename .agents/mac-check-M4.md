@@ -119,3 +119,11 @@ Known limits: display rows say "Display N (WxH)", not the monitor's name (`NSScr
 2. `settings.display.*` now use `%ld`; confirm "Display 2 (2560×1440)" renders with real sizes.
 3. Wording changes in ru: "Добавить телевизор…" (was "ТВ"), "Трансляция на %@" (was "Экран на %@"). Terminology: ru "телевизор" and "трансляция" everywhere, "Связать" for pairing on both sides. Check that the longer strings fit the 300 pt menu width.
 4. "Displays" (`menu.devices`) still names the TV list; see item 6 of the T6.1 list.
+
+## Packaging checks for T7.4 (run on the Mac; the scripts cannot run on Linux)
+1. `make mac-app VERSION=0.1.0`: `PlistBuddy`, `plutil -lint`, `python3 -m tools.packaging check-plist` and `codesign --verify --strict` must all pass. `mac/Resources/Info.plist` replaces the old heredoc, so check that `Contents/Info.plist` has the stamped version and that LSUIElement, NSLocalNetworkUsageDescription, NSBonjourServices and NSScreenCaptureUsageDescription are present.
+2. `make mac-dmg VERSION=0.1.0`: `build/TVCast-0.1.0.dmg` is created, `hdiutil verify` passes, mounting shows TVCast.app plus the Applications link.
+3. Install from the dmg into /Applications, then follow README "Install on the Mac": right-click Open (or `xattr -dr com.apple.quarantine`), Local Network and Screen Recording prompts, menu bar icon without Dock icon, TV discovered by Bonjour.
+4. Signature trade-off: rebuild twice with the default ad-hoc identity and note whether the Keychain prompt returns. Then create the self-signed "TV Cast Local" certificate, build with `SIGN_IDENTITY="TV Cast Local"` and check the prompt stays away after a rebuild (choose Always Allow once). If the README advice is wrong, fix it.
+5. `tccutil reset All dev.tvcast.mac` from the README troubleshooting works and the prompts come back.
+6. TV side: `make tv-release` output installs with `adb install -r` and `adb shell am start -n dev.tvcast.tv/.MainActivity` starts it (check on the emulator or a real TV).

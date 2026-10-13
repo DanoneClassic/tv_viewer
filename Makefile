@@ -17,7 +17,7 @@ BASE    ?= main
 CHANGED_OUT ?= reports/changed.json
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate gate-changed \
-        tasks tasks-check next brief verdict merge-task mac-app tv-apk emu-up emu-link tv-install interop
+        tasks tasks-check next brief verdict merge-task mac-app mac-dmg tv-apk tv-release emu-up emu-link tv-install interop
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
@@ -102,8 +102,17 @@ merge-task:
 mac-app:
 	mac/scripts/bundle.sh
 
+## VERSION=x.y.z stamps the app and names the dmg. Needs macOS (swift, codesign, hdiutil).
+mac-dmg: mac-app
+	mac/scripts/dmg.sh
+
 tv-apk:
 	$(GRADLE) :app:assembleDebug
+
+## Release APK: signed with TVCAST_KEYSTORE* env vars (see README), debug-signed when unset.
+tv-release:
+	$(GRADLE) :app:assembleRelease
+	@ls -1 tv/app/build/outputs/apk/release/*.apk
 
 emu-up:
 	tools/emulator/emu-up.sh
