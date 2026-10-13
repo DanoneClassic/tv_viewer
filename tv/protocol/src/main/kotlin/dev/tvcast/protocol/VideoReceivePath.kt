@@ -3,6 +3,12 @@ package dev.tvcast.protocol
 /** Where decodable frames go (the video decoder); false when it could not take [frame]. */
 fun interface VideoFrameSink {
     fun offer(frame: ReassembledFrame): Boolean
+
+    /**
+     * Whether there is somewhere to render right now (docs/protocol.md §4.9). A frame that is
+     * declined while this is false is not a loss.
+     */
+    val canRender: Boolean get() = true
 }
 
 /** The video side of RECEIVER_REPORT (docs/protocol.md §2.2), since the previous report. */
@@ -40,6 +46,9 @@ class VideoReceivePath(
         val declinedRequest = !sink.offer(frame) && gate.onFrameLost(nowMs)
         return admitted.sendKeyframeRequest || declinedRequest
     }
+
+    /** A video surface appeared (docs/protocol.md §4.9); true when KEYFRAME_REQUEST should be sent now. */
+    fun onSurfaceAvailable(nowMs: Long): Boolean = false
 
     /** The counts since the previous report; the next report starts from zero. */
     fun takeReport(): VideoReport {

@@ -13,6 +13,8 @@ Feature: Video receive path
     audio   an audio datagram (stream 1)
     junk    a 5-byte datagram, shorter than a media header
     +150ms  no datagram: the receiver's clock moves on by 150 ms
+    nosurface  no datagram: the video surface goes away (the app moved to the background)
+    surface    no datagram: a video surface appears
   Video datagrams carry sequence numbers 0, 1, 2, … in the order they were sent. The clock starts at 0 ms.
 
   Rule: only decodable video frames reach the decoder, and losses are judged before the frame that revealed them
@@ -65,6 +67,32 @@ Feature: Video receive path
       | declined | datagrams   | taken   | requests | note                                          |
       | 2        | 1K,2,3,4K,5 | [1,4,5] | 1        | 3 is never offered; keyframe 4 recovers        |
       | 1        | 1K,2,3K     | [3]     | 1        | a declined keyframe leaves the gate closed     |
+
+  Rule: with no video surface nothing is lost; when one appears a keyframe is requested at once (docs/protocol.md §4.9)
+
+  @protocol-4.9
+  Scenario Outline: frames arrive while there is nowhere to render
+    Given a video receive path
+    When datagrams <datagrams> arrive
+    Then the decoder has taken <taken>
+    And <requests> KEYFRAME_REQUEST is sent
+
+    Examples: declined frames are not losses, so no request
+      | datagrams              | taken   | requests | note                                                      |
+      | 1K,nosurface,2,3       | [1]     | 0        | the decoder declines 2 and 3 without a surface             |
+      | 1K,nosurface,2,~,4,5   | [1]     | 0        | packet loss while hidden asks for nothing                  |
+      | nosurface,2,3,4K,5     | []      | 0        | not even the very first frames ask for a keyframe          |
+
+    Examples: a surface appearing asks for one keyframe at once
+      | datagrams                    | taken   | requests | note                                                     |
+      | 1K,nosurface,2,surface       | [1]     | 1        | the request does not wait for the next datagram           |
+      | 1K,nosurface,2,surface,3,4K,5 | [1,4,5] | 1        | 3 is dropped until the keyframe; no second request        |
+      | 1K,nosurface,2,+500ms,surface | [1]     | 1        | no earlier request is held against it                     |
+
+    Examples: the request still obeys the 250 ms limit
+      | datagrams                 | taken | requests | note                                                  |
+      | 1K,~,3,nosurface,surface  | [1]   | 1        | a loss request just went out: this one is rate-limited |
+      | 1K,~,3,nosurface,+250ms,surface | [1] | 2 | 250 ms later the surface request is allowed            |
 
   Rule: RECEIVER_REPORT counts video packets and late or stale frames since the previous report
 
