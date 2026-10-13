@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name" translatable="false">TV Cast</string>
+    <string name="service_channel">Ready for your Mac</string>
+    <string name="service_text">Waiting for your Mac</string>
 </resources>

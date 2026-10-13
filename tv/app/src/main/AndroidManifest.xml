@@ -17,6 +17,24 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- The Wi-Fi low-latency lock held while streaming (T8.5). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- ADR-007: serve from a foreground service while the app is not shown, from boot on.
+         connectedDevice needs one of its listed permissions at start; CHANGE_WIFI_MULTICAST_STATE
+         (above, for mDNS) is one. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- ADR-007: "Display over other apps", granted once by the person, lets a Mac's connect bring the app forward. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- The settings screens the idle prompt opens (package visibility, Android 11+). -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+        </intent>
+    </queries>
 
     <application
         android:name=".TvCastApplication"
@@ -31,6 +49,7 @@
             android:name=".MainActivity"
             android:colorMode="default"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -41,5 +60,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- ADR-007: serving while the app is not shown. connectedDevice may be started after boot,
+             also on Android 15, which restricts only dataSync, camera, mediaPlayback, phoneCall,
+             mediaProjection and microphone there. -->
+        <service
+            android:name=".ReceiverService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
