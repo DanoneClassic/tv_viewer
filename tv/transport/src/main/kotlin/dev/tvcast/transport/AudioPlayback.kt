@@ -63,7 +63,11 @@ class AudioPlayback(
     }
 
     private fun play(stream: Playing, source: PcmSource) {
-        onPlaybackThread()
+        try {
+            onPlaybackThread()
+        } catch (e: Exception) {
+            // No audio priority (e.g. refused by the system): play at normal priority rather than not at all.
+        }
         try {
             while (stream.running) stream.output.write(source.nextChunk())
         } catch (e: Exception) {
