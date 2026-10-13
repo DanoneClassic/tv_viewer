@@ -11,7 +11,7 @@ import org.assertj.core.api.Assertions.assertThat
 
 /**
  * Step definitions for specs/features/session/receiver_lifecycle.feature. Every state is reached
- * through the events the app reports (foreground changes, network reports), and every check looks
+ * through the events the app reports (its service starting and stopping, foreground changes, network reports), and every check looks
  * only at what the app is asked to do.
  */
 class ReceiverLifecycleSteps {
@@ -23,10 +23,14 @@ class ReceiverLifecycleSteps {
     fun appIs(state: String) {
         when (state) {
             "not started" -> Unit
-            "serving" -> on(LifecycleEvent.CameToForeground)
-            "stopped" -> {
+            "serving" -> on(LifecycleEvent.ServiceStarted)
+            "shown" -> {
+                on(LifecycleEvent.ServiceStarted)
                 on(LifecycleEvent.CameToForeground)
-                on(LifecycleEvent.LeftForeground)
+            }
+            "stopped" -> {
+                on(LifecycleEvent.ServiceStarted)
+                on(LifecycleEvent.ServiceStopped)
             }
             else -> error("unknown lifecycle state '$state'")
         }
@@ -35,9 +39,15 @@ class ReceiverLifecycleSteps {
     @Given("the receiver app is serving on network {network}")
     fun servingOn(addresses: Set<String>) {
         on(LifecycleEvent.NetworkChanged(addresses))
-        on(LifecycleEvent.CameToForeground)
+        on(LifecycleEvent.ServiceStarted)
         assertThat(effects).containsExactly(LifecycleEffect.START_SERVING)
     }
+
+    @When("the service starts")
+    fun serviceStarts() = on(LifecycleEvent.ServiceStarted)
+
+    @When("the service stops")
+    fun serviceStops() = on(LifecycleEvent.ServiceStopped)
 
     @When("the app comes to the foreground")
     fun comesToForeground() = on(LifecycleEvent.CameToForeground)
@@ -58,6 +68,21 @@ class ReceiverLifecycleSteps {
         assertThat(effects).containsExactly(LifecycleEffect.STOP_SERVING)
     }
 
+    @Then("the receiver is shown")
+    fun receiverShown() {
+        assertThat(effects).containsExactly(LifecycleEffect.REPORT_SHOWN)
+    }
+
+    @Then("the receiver is hidden")
+    fun receiverHidden() {
+        assertThat(effects).containsExactly(LifecycleEffect.REPORT_HIDDEN)
+    }
+
+    @Then("serving starts and the receiver is shown")
+    fun servingStartsShown() {
+        assertThat(effects).containsExactly(LifecycleEffect.START_SERVING, LifecycleEffect.REPORT_SHOWN)
+    }
+
     @Then("the service is advertised again")
     fun advertisedAgain() {
         assertThat(effects).containsExactly(LifecycleEffect.READVERTISE)
@@ -68,7 +93,7 @@ class ReceiverLifecycleSteps {
         assertThat(effects).isEmpty()
     }
 
-    @ParameterType("not started|serving|stopped")
+    @ParameterType("not started|serving|shown|stopped")
     fun lifecycleState(state: String): String = state
 
     /** A network named by its addresses, comma separated, or "none". */
