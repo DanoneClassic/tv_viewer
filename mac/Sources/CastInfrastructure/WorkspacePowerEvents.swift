@@ -7,12 +7,14 @@ import Foundation
 /// stream is dropped.
 public struct WorkspacePowerEvents: SystemPowerEvents {
     private let center: NotificationCenter
-    private let sleep = NSWorkspace.willSleepNotification
-    private let wake = NSWorkspace.didWakeNotification
+    private let sleep: Notification.Name
+    private let wake: Notification.Name
 
-    /// Reads the workspace's notification center, which AppKit hands out on the main actor.
+    /// Reads the workspace's notification center and names, which AppKit hands out on the main actor.
     @MainActor public init() {
         center = NSWorkspace.shared.notificationCenter
+        sleep = NSWorkspace.willSleepNotification
+        wake = NSWorkspace.didWakeNotification
     }
 
     public func events() -> AsyncStream<PowerEvent> {
