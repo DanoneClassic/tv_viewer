@@ -100,6 +100,21 @@ Feature: Sender reconnect after a lost session
       | BYE with reason version_mismatch       | failed(version_mismatch) | the connection is closed, an error is shown     |
       | BYE with reason pairing_failed         | failed(pairing_failed)   | the connection is closed, an error is shown     |
 
+  Rule: an attempt whose connection never opens is given up after 5 s (T8.6: a Bonjour name that no longer resolves reports no error, and TCP's own timeout does not cover resolution)
+
+  @resilience
+  Scenario Outline: an attempt still opening its connection
+    Given a retry whose attempt opened its connection at 500 ms
+    When the connection is still not open <afterMs> ms later
+    Then the session moves to state <nextState>
+    And the effects are <effects>
+    And the next attempt is <next>
+
+    Examples: 5000 ms is still in time, 5001 ms is not
+      | afterMs | nextState                | effects                  | next          |
+      | 5000    | reconnecting(connecting) | none                     | not scheduled |
+      | 5001    | reconnecting(waiting)    | the connection is closed | due at 6501   |
+
   Rule: sleep says BYE at once; a stream comes back after the wake
 
   @resilience

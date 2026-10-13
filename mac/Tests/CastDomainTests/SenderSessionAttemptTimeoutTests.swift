@@ -6,6 +6,22 @@ import TestSupport
 /// T8.6: an attempt whose connection never opens (a Bonjour name that no longer resolves sits in
 /// "preparing" with no error) must not hold the retry forever. After 5 s it counts as failed.
 @Suite struct SenderSessionAttemptTimeoutTests {
+    /// specs/features/session/sender_reconnect.feature "an attempt still opening its connection".
+    @Test(arguments: try ExamplesTable.load(feature: "session/sender_reconnect", outline: "an attempt still opening its connection"))
+    func aHangingAttemptEndsAsTheFeatureSays(row: ExampleRow) throws {
+        var harness = try lostHarness()
+        harness.tick(at: 500)
+        let named: [String: [SenderEffect]] = ["none": [], "the connection is closed": [.closeConnection]]
+
+        let effects = harness.tick(at: 500 + Int64(try row.int("afterMs")))
+
+        #expect(retryLabel(harness.session.state) == (try row.string("nextState")))
+        #expect(effects == named[try row.string("effects")])
+        let next: String
+        if case .waiting(let due)? = harness.retryPhase { next = "due at \(due)" } else { next = "not scheduled" }
+        #expect(next == (try row.string("next")))
+    }
+
     @Test func anAttemptStillConnectingAtTheLimitKeepsWaiting() throws {
         var harness = try lostHarness()
         harness.tick(at: 500)
