@@ -22,7 +22,8 @@ enum Composition {
             proofSigner: HMACPairingProofSigner(),
             clock: SystemClock()
         )
-        let driver = SessionDriver(session: session, connector: NWControlConnector(), trustSaver: keychain)
+        let driver = SessionDriver(
+            session: session, connector: NWControlConnector(), trustSaver: keychain, mirroring: MacMirroringFactory())
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
         Task { await tick(driver) }
