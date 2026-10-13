@@ -3,8 +3,10 @@ import Foundation
 /// "Pick a TV → the screen is on the TV": as soon as the handshake (HELLO_ACK ok, or a successful
 /// pairing) leaves the session `ready`, the stream is requested, negotiated for that TV
 /// (docs/protocol.md §5.2–5.3). A `ready` reached any other way (the TV sent STREAM_STOP) stays
-/// without a stream. Audio is not offered yet (M5).
+/// without a stream. Sound (48 kHz stereo PCM, §3.3) is offered when the TV plays PCM.
 public struct StreamAutoStart: Sendable {
+    static let pcm = AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2)
+
     private let profile: StreamProfile
     private let display: any CaptureDisplay
 
@@ -18,7 +20,7 @@ public struct StreamAutoStart: Sendable {
     public func event(from previous: SenderState, to state: SenderState) -> SenderEvent? {
         guard previous.isHandshaking, case .ready(let link) = state else { return nil }
         guard let video = negotiate(for: link.receiver) else { return .mirroringFailed }
-        return .startRequested(StreamStart(video: video, audio: nil))
+        return .startRequested(StreamStart(video: video, audio: link.receiver.audioCodecs.contains(Self.pcm.codec) ? Self.pcm : nil))
     }
 
     private func negotiate(for receiver: ReceiverInfo) -> StreamConfig? {
