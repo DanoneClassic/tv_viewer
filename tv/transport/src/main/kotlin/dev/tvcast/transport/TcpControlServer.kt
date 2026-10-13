@@ -264,6 +264,8 @@ class TcpControlServer(
                 if (delivered++ > 0) gate?.await()
                 serving.inputs.send(Input.Received(connection, it))
             }
+            // Its end waits too, so a parked sender has one input held at most: its first frame, or its end.
+            if (delivered > 0) gate?.await()
             serving.inputs.send(Input.Ended(connection))
         }
     }
