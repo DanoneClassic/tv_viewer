@@ -18,7 +18,7 @@ import Testing
 
     /// NSMenu's selection: a small corner radius, the label kept where it was (the highlight
     /// reaches into the margin instead).
-    @Test func theHighlightLooksLikeAMenuSelection() {
+    @Test func theHighlightUsesTheMenuSelectionMetrics() {
         #expect(MenuRowHighlight.cornerRadius == 4)
         #expect(MenuRowHighlight.horizontalInset == 6)
         #expect(MenuRowHighlight.verticalInset == 3)

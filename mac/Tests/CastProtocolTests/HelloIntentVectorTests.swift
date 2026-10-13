@@ -23,7 +23,7 @@ import CastProtocol
     }
 
     @Test(arguments: vectors)
-    func aHelloWithThatIntentEncodesToTheVectorBytes(_ vector: GoldenCase) throws {
+    func aHelloWithThatIntentDecodesBackToTheVectorMessage(_ vector: GoldenCase) throws {
         let hello = HelloPayload(
             protocolVersion: 1, deviceId: "mac-1", deviceName: "MacBook",
             pairingToken: try Self.intent(of: vector) == nil ? nil : "tok-1", intent: try Self.intent(of: vector))
