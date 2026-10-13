@@ -106,7 +106,7 @@ public struct SenderSession: Sendable {
             let pending = PendingPairing(tv: tv, receiver: ack.receiver, flow: PairingFlow(nonce: nonce))
             return Transition(.awaitingPin(pending), [.showPinPrompt(attemptsLeft: pending.attemptsLeft)])
         case .versionMismatch:
-            return failed(.versionMismatch, [.sendBye(.versionMismatch), .closeConnection])
+            return versionMismatch()
         }
     }
 
@@ -224,6 +224,11 @@ public struct SenderSession: Sendable {
         default:
             return Transition(current)
         }
+    }
+
+    /// docs/protocol.md §2.3: a receiver of another protocol version is told so and left.
+    func versionMismatch() -> Transition {
+        failed(.versionMismatch, [.sendBye(.versionMismatch), .closeConnection])
     }
 
     /// docs/protocol.md §2.1: undo what the state started, tell the receiver BYE protocol_error, close.

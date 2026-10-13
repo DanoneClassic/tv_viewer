@@ -57,7 +57,7 @@ extension SenderSession {
         switch ack.status {
         case .ok: return Transition(.ready(LiveLink(tv: retry.tv, receiver: ack.receiver, openedAt: now)))
         case .pairingRequired: return Transition(.idle, [.sendBye(.user), .closeConnection])
-        case .versionMismatch: return failed(.versionMismatch, [.sendBye(.versionMismatch), .closeConnection])
+        case .versionMismatch: return versionMismatch()
         }
     }
 
