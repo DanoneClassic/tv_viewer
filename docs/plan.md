@@ -67,6 +67,7 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T4.3 | mac `UDPMediaSender` + `MirroringPipeline` (capture → encode → AnnexB → packetize → send; back-pressure: drop the oldest frame, never queue) | mac-engineer | **L** | T4.1, T4.2 |
 | T4.4 | tv `UdpMediaReceiver` (`:transport`) → reassembler → gate (use `DecodabilityGate.admit`, loss-first order); `MediaCodecVideoSink` (KEY_LOW_LATENCY, render immediately, csd from the first config frame). `LossTracker`: duplicates do not count as received; reset per report | tv-engineer | **L** | CP-A |
 | T4.5 | Receiver reports + keyframe requests wired end-to-end; `BitrateController` → `STREAM_RECONFIGURE`. `RECEIVER_REPORT.lateFrames` = late + stale frames (update docs/protocol.md). Suppress KEYFRAME_REQUEST while there is no video surface (declined-no-surface ≠ lost frame); one immediate request when the surface appears | mac-engineer | M | T4.3, T4.4 |
+| T4.6 | mac media host for Bonjour-discovered TVs: expose the resolved peer of the control connection (`NWConnection.currentPath?.remoteEndpoint` once ready) through the `ControlConnection` port and use it as the UDP host in `MediaDestination` (today only manual `host:port` works) | mac-engineer | M | T4.3 |
 | **CP-B** | **Emulator:** the Mac screen appears on the TV; a moving window stays smooth; packet loss is simulated (`tc`-like drop in a debug toggle) and recovers via keyframe | emulator-tester | M | T4.5 |
 
 ## M5 — Audio

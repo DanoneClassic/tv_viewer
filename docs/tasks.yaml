@@ -372,7 +372,7 @@
       "deps": [
         "CP-A"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T4.2",
@@ -382,7 +382,7 @@
       "deps": [
         "CP-A"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T4.3",
@@ -393,7 +393,7 @@
         "T4.1",
         "T4.2"
       ],
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T4.4",
@@ -413,6 +413,16 @@
       "deps": [
         "T4.3",
         "T4.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T4.6",
+      "title": "mac media host for Bonjour-discovered TVs: expose the resolved peer of the control connection (`NWConnection.currentPath?.remoteEndpoint` once ready) through the `ControlConnection` port and use it as the UDP host in `MediaDestination` (today only manual `host:port` works)",
+      "agent": "mac-engineer",
+      "tier": "M",
+      "deps": [
+        "T4.3"
       ],
       "status": "todo"
     },
