@@ -22,15 +22,8 @@ public struct AudioMirroringStream: MirroringStream {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { [audio, announce] in
                 // The cancellation that follows the video's end, or the caller's, is not a failure;
-                // any other end of the audio is.
-                do {
-                    try await audio.run()
-                } catch where Task.isCancelled {
-                    return
-                } catch {
-                    announce.yield(.audioFailed)
-                    return
-                }
+                // any other end of the audio, with an error or without, is.
+                try? await audio.run()
                 if !Task.isCancelled { announce.yield(.audioFailed) }
             }
             try await video.run()
