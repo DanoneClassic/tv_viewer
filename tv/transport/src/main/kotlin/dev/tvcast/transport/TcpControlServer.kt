@@ -100,7 +100,13 @@ class TcpControlServer(
     @Volatile
     internal var connectionFactory: (Socket) -> ControlChannel = { ControlConnection(it, io) }
 
-    /** Starts listening on [port] (0 = ephemeral) and returns the bound port; again after a [close], too. */
+    /**
+     * Starts listening on [port] (0 = ephemeral) and returns the bound port; again after a [close], too.
+     *
+     * [start] and [close] need a single caller, alternating (the app's lifecycle driver is one): a
+     * second start without a close in between would start a second period over the first, whose
+     * sockets and threads nothing would close any more.
+     */
     fun start(port: Int = 0, address: InetAddress? = null): Int {
         if (run.closed) run = Run()
         val serving = run
