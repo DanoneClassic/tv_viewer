@@ -17,6 +17,12 @@ class RecordingVideoSink(
     private val throwing: Set<Long> = emptySet(),
     private val failOnStart: Boolean = false,
 ) : VideoSink {
+    /** Whether there is a surface to render to; declined frames are then not losses (docs/protocol.md §4.9). */
+    @Volatile
+    var surface = true
+
+    override val canRender: Boolean get() = surface
+
     val started = CopyOnWriteArrayList<VideoConfig>()
     val offered = CopyOnWriteArrayList<Long>()
     val taken = CopyOnWriteArrayList<ReassembledFrame>()
@@ -32,6 +38,7 @@ class RecordingVideoSink(
 
     override fun offer(frame: ReassembledFrame): Boolean {
         offered += frame.frameId
+        if (!surface) return false
         if (frame.frameId in throwing) throw IllegalStateException("codec error")
         if (frame.frameId in declined) return false
         taken += frame
