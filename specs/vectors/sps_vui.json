@@ -1,5 +1,5 @@
 {
-  "description": "H.264 SPS VUI video signal (ITU-T H.264 E.1.1): video_full_range_flag and colour_description. Input is one SPS NAL unit without start code, with emulation prevention bytes as on the wire. The SPS bytes come from x264 (ffmpeg libx264) and were checked with ffmpeg's trace_headers. `videoSignal` null: the VUI carries no video signal type.",
+  "description": "H.264 SPS VUI video signal (ITU-T H.264 E.1.1): video_full_range_flag and colour_description. Input is one SPS NAL unit without start code, with emulation prevention bytes as on the wire. The SPS bytes come from x264 (ffmpeg libx264) or the quality gate; every expected value was checked with ffmpeg's trace_headers. `videoSignal` null: the VUI carries no video signal type.",
   "cases": [
     {
       "name": "1080p60 High, BT.709 limited range (what the Mac must send, docs/protocol.md \u00a73.2)",
@@ -50,6 +50,62 @@
       },
       "expected": {
         "videoSignal": null
+      }
+    },
+    {
+      "name": "High with Extended_SAR 7:5 and overscan info before the video signal, BT.709 limited range",
+      "input": {
+        "hex": "6764000dacd941419f9fff00070005f501010140000003004000000f03c50a6580"
+      },
+      "expected": {
+        "videoSignal": {
+          "fullRange": false,
+          "primaries": 1,
+          "transfer": 1,
+          "matrix": 1
+        }
+      }
+    },
+    {
+      "name": "High 4:4:4 Predictive (chroma_format_idc 3, separate_colour_plane_flag read), full range, 5/5/5",
+      "input": {
+        "hex": "67f4000d919b282833f1b80b70505054000003000400000300f03c50a658"
+      },
+      "expected": {
+        "videoSignal": {
+          "fullRange": true,
+          "primaries": 5,
+          "transfer": 5,
+          "matrix": 5
+        }
+      }
+    },
+    {
+      "name": "Interlaced (frame_mbs_only_flag 0, mb_adaptive_frame_field_flag read), BT.709 limited range",
+      "input": {
+        "hex": "67640015acd941433f2602d40404050000030001000003003c1f142996"
+      },
+      "expected": {
+        "videoSignal": {
+          "fullRange": false,
+          "primaries": 1,
+          "transfer": 1,
+          "matrix": 1
+        }
+      }
+    },
+    {
+      "name": "Limited range with SMPTE 170M colour (6/6/6): limited but not BT.709",
+      "input": {
+        "hex": "6764000dacd941419f9f016a0c0c0c80000003008000001e078a14cb"
+      },
+      "expected": {
+        "videoSignal": {
+          "fullRange": false,
+          "primaries": 6,
+          "transfer": 6,
+          "matrix": 6
+        }
       }
     },
     {
