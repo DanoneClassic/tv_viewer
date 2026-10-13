@@ -74,7 +74,7 @@ class ReceiverViewModelTest {
 
         session.value = SessionState.Streaming("mac-1", streamConfig, lastFrameAt = 0, lastPingSentAt = 0)
 
-        assertThat(vm.ui.value).isEqualTo(ReceiverUiState.Streaming)
+        assertThat(vm.ui.value).isEqualTo(ReceiverUiState.Streaming(hintVisible = true))
     }
 
     private val streamConfig = StreamConfig(VideoConfig("h264", 1280, 720, 30, 4_000_000), audio = null)
