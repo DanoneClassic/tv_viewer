@@ -21,7 +21,7 @@ public enum StreamProfile: String, Sendable, CaseIterable {
         switch self {
         case .lowLatency: 12_000_000
         case .balanced: 20_000_000
-        case .quality: 35_000_000
+        case .quality: 50_000_000
         }
     }
 }
