@@ -115,6 +115,113 @@ class NsdAdvertiserTest {
         assertThat(registrar.registered.last().port).isEqualTo(47801)
     }
 
+    /** The app stops advertising when it leaves the foreground and starts again when it is back, often quickly. */
+    @Test
+    fun `starting again while the stop is still in flight registers once the stop has landed`() {
+        advertiser.start(47800)
+        registrar.callback.onRegistered("Living Room TV")
+        advertiser.stop()
+
+        advertiser.start(47800)
+        assertThat(registrar.registered).hasSize(1)
+
+        registrar.callback.onUnregistered()
+        assertThat(registrar.registered).hasSize(2)
+        assertThat(advertiser.state.value).isEqualTo(AdvertiserState.Registering)
+    }
+
+    @Test
+    fun `starting again before a pending registration lands keeps that registration`() {
+        advertiser.start(47800)
+        advertiser.stop()
+        advertiser.start(47800)
+
+        registrar.callback.onRegistered("Living Room TV")
+
+        assertThat(registrar.unregisterCalls).isEqualTo(0)
+        assertThat(advertiser.state.value).isEqualTo(AdvertiserState.Registered("Living Room TV"))
+    }
+
+    /** docs/architecture.md "Resilience (T7.3)": on a network change the service is published again, on the new address. */
+    @Test
+    fun `refreshing a registered service registers it again once the old registration is gone`() {
+        advertiser.start(47800)
+        registrar.callback.onRegistered("Living Room TV")
+
+        advertiser.refresh()
+        assertThat(registrar.unregisterCalls).isEqualTo(1)
+        assertThat(advertiser.state.value).isEqualTo(AdvertiserState.Stopping)
+
+        registrar.callback.onUnregistered()
+        assertThat(registrar.registered).hasSize(2)
+        assertThat(registrar.registered.last()).isEqualTo(registrar.registered.first())
+        assertThat(advertiser.state.value).isEqualTo(AdvertiserState.Registering)
+    }
+
+    @Test
+    fun `refreshing while the registration is pending registers again once it has landed`() {
+        advertiser.start(47800)
+
+        advertiser.refresh()
+        assertThat(registrar.unregisterCalls).isEqualTo(0)
+
+        registrar.callback.onRegistered("Living Room TV")
+        assertThat(registrar.unregisterCalls).isEqualTo(1)
+        registrar.callback.onUnregistered()
+        assertThat(registrar.registered).hasSize(2)
+    }
+
+    @Test
+    fun `refreshing twice before the old registration is gone registers only once more`() {
+        advertiser.start(47800)
+        registrar.callback.onRegistered("Living Room TV")
+
+        advertiser.refresh()
+        advertiser.refresh()
+        registrar.callback.onUnregistered()
+
+        assertThat(registrar.unregisterCalls).isEqualTo(1)
+        assertThat(registrar.registered).hasSize(2)
+    }
+
+    @Test
+    fun `refreshing after a failed registration tries again`() {
+        advertiser.start(47800)
+        registrar.callback.onFailed(3)
+
+        advertiser.refresh()
+
+        assertThat(registrar.registered).hasSize(2)
+        assertThat(advertiser.state.value).isEqualTo(AdvertiserState.Registering)
+    }
+
+    @Test
+    fun `refreshing an advertiser that was never started or was stopped publishes nothing`() {
+        advertiser.refresh()
+        advertiser.start(47800)
+        registrar.callback.onRegistered("Living Room TV")
+        advertiser.stop()
+        registrar.callback.onUnregistered()
+
+        advertiser.refresh()
+
+        assertThat(registrar.registered).hasSize(1)
+        assertThat(advertiser.state.value).isEqualTo(AdvertiserState.Idle)
+    }
+
+    @Test
+    fun `stopping cancels a refresh that is still waiting for the old registration to go`() {
+        advertiser.start(47800)
+        registrar.callback.onRegistered("Living Room TV")
+        advertiser.refresh()
+
+        advertiser.stop()
+        registrar.callback.onUnregistered()
+
+        assertThat(registrar.registered).hasSize(1)
+        assertThat(advertiser.state.value).isEqualTo(AdvertiserState.Idle)
+    }
+
     private class FakeRegistrar : NsdRegistrar {
         val registered = mutableListOf<ServiceRegistration>()
         var unregisterCalls = 0

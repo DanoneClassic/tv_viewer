@@ -44,7 +44,15 @@ sealed interface AdvertiserState {
     data object Stopping : AdvertiserState
 }
 
-/** Advertises `_tvcast._tcp` so the Mac menu bar lists this TV. */
+/**
+ * Advertises `_tvcast._tcp` so the Mac menu bar lists this TV.
+ *
+ * NSD answers every request later, on its own thread, and cannot cancel one in flight, so the
+ * advertiser keeps what is wanted ([start]: this port; [stop]: nothing; [refresh]: the same again,
+ * freshly published) apart from what NSD is doing, and each time NSD settles it takes the next
+ * step towards what is wanted. However fast the app stops, starts and refreshes, NSD sees one
+ * request at a time and ends up with what was asked last.
+ */
 class NsdAdvertiser(
     private val registrar: NsdRegistrar,
     private val identity: ReceiverIdentity,
@@ -53,46 +61,85 @@ class NsdAdvertiser(
     private val mutableState = MutableStateFlow<AdvertiserState>(AdvertiserState.Idle)
     val state: StateFlow<AdvertiserState> = mutableState.asStateFlow()
 
-    // NSD cannot cancel a pending registration, so a stop during one is honoured when it lands.
-    private var stopRequested = false
+    /** The control port to publish, or null when nothing should be. */
+    private var wantedPort: Int? = null
+
+    /** The port of the registration that is pending or in place. */
+    private var publishedPort: Int? = null
+
+    /** The registration in place must be replaced by a fresh one (the network changed). */
+    private var refreshWanted = false
 
     @Synchronized
     fun start(port: Int) {
-        if (mutableState.value !is AdvertiserState.Idle && mutableState.value !is AdvertiserState.Failed) return
-        stopRequested = false
-        mutableState.value = AdvertiserState.Registering
-        val registration = ServiceRegistration(identity.deviceName, SERVICE_TYPE, port, ServiceTxtRecord.of(identity, model))
-        registrar.register(registration, this)
+        wantedPort = port
+        if (mutableState.value is AdvertiserState.Failed) mutableState.value = AdvertiserState.Idle
+        settle()
     }
 
     @Synchronized
     fun stop() {
-        when (mutableState.value) {
-            is AdvertiserState.Registered -> unregister()
-            AdvertiserState.Registering -> stopRequested = true
-            else -> Unit
-        }
+        wantedPort = null
+        refreshWanted = false
+        settle()
+    }
+
+    /**
+     * Publishes the service again (docs/architecture.md "Resilience (T7.3)": after a network change,
+     * so it is announced on the new address). Does nothing unless the advertiser is started.
+     */
+    @Synchronized
+    fun refresh() {
+        if (wantedPort == null) return
+        refreshWanted = true
+        if (mutableState.value is AdvertiserState.Failed) mutableState.value = AdvertiserState.Idle
+        settle()
     }
 
     @Synchronized
     override fun onRegistered(name: String) {
         mutableState.value = AdvertiserState.Registered(name)
-        if (stopRequested) unregister()
+        settle()
     }
 
+    /** Not retried on its own: a registration NSD refused is tried again on the next start or refresh. */
     @Synchronized
     override fun onFailed(errorCode: Int) {
+        publishedPort = null
         mutableState.value = AdvertiserState.Failed(errorCode)
     }
 
     @Synchronized
-    override fun onUnregistered() {
+    override fun onUnregistered() = unregistered()
+
+    /**
+     * Treated as gone, so a start or refresh still wanted registers again. If NSD in fact kept the
+     * old registration, the new one is renamed on the conflict (e.g. "Living Room TV (2)", shown in
+     * [state]) rather than leaving the TV unadvertised; the Mac finds it either way.
+     */
+    @Synchronized
+    override fun onUnregistrationFailed(errorCode: Int) = unregistered()
+
+    private fun unregistered() {
+        publishedPort = null
         mutableState.value = AdvertiserState.Idle
+        settle()
     }
 
-    @Synchronized
-    override fun onUnregistrationFailed(errorCode: Int) {
-        mutableState.value = AdvertiserState.Idle
+    /** One step towards what is wanted, unless NSD is still busy with the previous one. */
+    private fun settle() {
+        when (mutableState.value) {
+            AdvertiserState.Idle -> wantedPort?.let(::register)
+            is AdvertiserState.Registered -> if (refreshWanted || wantedPort != publishedPort) unregister()
+            else -> Unit
+        }
+    }
+
+    private fun register(port: Int) {
+        refreshWanted = false
+        publishedPort = port
+        mutableState.value = AdvertiserState.Registering
+        registrar.register(ServiceRegistration(identity.deviceName, SERVICE_TYPE, port, ServiceTxtRecord.of(identity, model)), this)
     }
 
     private fun unregister() {

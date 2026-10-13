@@ -75,8 +75,6 @@ class TcpControlServer(
      */
     val notices: SharedFlow<ReceiverNotice> = mutableNotices.asSharedFlow()
 
-    private val scope = CoroutineScope(SupervisorJob() + io)
-
     /**
      * The receiver-wide pairing back-off (docs/protocol.md §2.4): it outlives every session, so it is
      * kept here rather than in the per-session state. Same thread rule as [current].
@@ -84,13 +82,13 @@ class TcpControlServer(
     private var backoff = PairingBackoff()
 
     /**
-     * Bounded: a reader that gets ahead of the loop suspends, stops reading its socket, and TCP
-     * flow control holds its peer back. Connections still queued when the server closes are hung up on.
+     * The sockets, threads and queues of one period of serving, from [start] to [close]. The app
+     * closes the server when it leaves the foreground and starts it again when it is back
+     * (docs/architecture.md "Resilience (T7.3)"), so each start after a close gets a fresh one,
+     * while what is receiver-wide ([backoff], the state and the flows the screen observes) stays.
      */
-    private val inputs = Channel<Input>(INPUT_CAPACITY) { if (it is Input.Accepted) it.connection.abort() }
-
-    /** Conflated and served before [inputs], so timeouts fire on time however busy the peers are. */
-    private val ticks = Channel<Unit>(Channel.CONFLATED)
+    @Volatile
+    private var run = Run()
 
     /** The sender whose session is active; only the input loop (or close(), after joining it) touches it. */
     private var current: ControlChannel? = null
@@ -98,49 +96,49 @@ class TcpControlServer(
     /** A sender the session parked while [current] was active; same thread rule as [current]. */
     private var parked: ControlChannel? = null
 
-    @Volatile
-    private var listener: ServerSocket? = null
-
-    @Volatile
-    private var acceptor: Thread? = null
-
-    @Volatile
-    private var loop: Job? = null
-
     /** How an accepted socket becomes a channel; replaceable so tests can make setup fail. */
     @Volatile
     internal var connectionFactory: (Socket) -> ControlChannel = { ControlConnection(it, io) }
 
-    /** Starts listening on [port] (0 = ephemeral) and returns the bound port. */
+    /**
+     * Starts listening on [port] (0 = ephemeral) and returns the bound port; again after a [close], too.
+     *
+     * [start] and [close] need a single caller, alternating (the app's lifecycle driver is one): a
+     * second start without a close in between would start a second period over the first, whose
+     * sockets and threads nothing would close any more.
+     */
     fun start(port: Int = 0, address: InetAddress? = null): Int {
+        if (run.closed) run = Run()
+        val serving = run
         val socket = ServerSocket(port, BACKLOG, address)
-        listener = socket
-        // accept() blocks its thread for the server's whole life, so it gets its own thread.
-        acceptor = thread(name = "tvcast-control-accept", isDaemon = true) { acceptLoop(socket) }
-        loop = scope.launch { runLoop() }
-        scope.launch { ticker.ticks().collect { ticks.trySend(Unit) } }
+        serving.listener = socket
+        // accept() blocks its thread until the server closes, so it gets its own thread.
+        serving.acceptor = thread(name = "tvcast-control-accept", isDaemon = true) { acceptLoop(serving, socket) }
+        serving.loop = serving.scope.launch { runLoop(serving) }
+        serving.scope.launch { ticker.ticks().collect { serving.ticks.trySend(Unit) } }
         return socket.localPort
     }
 
     /**
      * Stops listening and ends the active session through [ReceiverSession] (so e.g. a running
-     * stream is stopped and the state is back to advertising when this returns).
+     * stream is stopped, the sender has been told BYE user and the state is back to advertising
+     * when this returns).
      *
-     * The input loop is stopped and joined first, which makes this thread the only one touching
-     * the session. A thread blocked in accept() keeps the listening socket alive until it wakes
-     * up, so close() also waits for the accept loop: when it returns, the port can be bound again.
-     * The input channel is cancelled before that, so a sender that slips through in that window
-     * finds no one to hand it to and is hung up on at once; senders still queued are hung up on too.
+     * The session is ended by the input loop itself, as its last input, while the connection is
+     * still read and written as usual: that is what lets the goodbye reach the sender. The loop is
+     * joined before anything else is torn down, which makes this thread the only one touching the
+     * session afterwards. A thread blocked in accept() keeps the listening socket alive until it
+     * wakes up, so close() also waits for the accept loop: when it returns, the port can be bound
+     * again. The input channel is cancelled before that, so a sender that slips through in that
+     * window finds no one to hand it to and is hung up on at once; senders still queued are hung up on too.
      *
      * Blocks the calling thread until all of that is done (usually milliseconds, at most one
      * effect's worth of adapter work), so the app must not call it on the Android main thread.
      */
     fun close() {
-        scope.cancel()
-        runBlocking { loop?.join() }
-        inputs.cancel()
-        listener?.close()
-        acceptor?.join()
+        val serving = run
+        serving.endLoop()
+        serving.tearDown()
         endSession()
     }
 
@@ -150,25 +148,34 @@ class TcpControlServer(
      * is the only writer of the control channel, and is dropped if the queue is full or the server closed.
      */
     fun requestKeyframe() {
-        inputs.trySend(Input.KeyframeRequested)
+        run.inputs.trySend(Input.KeyframeRequested)
     }
 
+    /**
+     * Whatever the loop's own stop left behind (or all of it, for a server that never started):
+     * the session's effects have closed what it knew about, so this only hangs up on leftovers.
+     */
     private fun endSession() {
         current?.abort()
         current = null
         apply(SessionEvent.ReceiverStopped)
     }
 
-    private suspend fun runLoop() {
-        while (true) {
+    private suspend fun runLoop(serving: Run) {
+        var running = true
+        while (running) {
             select {
-                ticks.onReceive { apply(SessionEvent.Tick) }
-                inputs.onReceive { handle(it) }
+                serving.stops.onReceive {
+                    apply(SessionEvent.ReceiverStopped)
+                    running = false
+                }
+                serving.ticks.onReceive { apply(SessionEvent.Tick) }
+                serving.inputs.onReceive { handle(it) }
             }
         }
     }
 
-    private fun acceptLoop(listener: ServerSocket) {
+    private fun acceptLoop(serving: Run, listener: ServerSocket) {
         while (true) {
             val socket = try {
                 listener.accept()
@@ -176,7 +183,7 @@ class TcpControlServer(
                 return
             }
             val channel = setUp(socket) ?: continue
-            if (!attach(channel)) return
+            if (!serving.attach(channel)) return
         }
     }
 
@@ -197,13 +204,7 @@ class TcpControlServer(
      * handler has then hung up on the sender already.
      * Internal so tests can attach scripted channels and control the order of their inputs.
      */
-    internal fun attach(channel: ControlChannel): Boolean = try {
-        runBlocking { inputs.send(Input.Accepted(channel)) }
-        true
-    } catch (e: IllegalStateException) {
-        // Cancelled channel (CancellationException is an IllegalStateException too).
-        false
-    }
+    internal fun attach(channel: ControlChannel): Boolean = run.attach(channel)
 
     private fun handle(input: Input) {
         when (input) {
@@ -226,9 +227,11 @@ class TcpControlServer(
 
     private fun startReading(connection: ControlChannel) {
         current = connection
-        scope.launch {
-            connection.incoming().collect { inputs.send(Input.Received(connection, it)) }
-            inputs.send(Input.Ended(connection))
+        // Only the loop calls this, so [run] is the period that loop serves.
+        val serving = run
+        serving.scope.launch {
+            connection.incoming().collect { serving.inputs.send(Input.Received(connection, it)) }
+            serving.inputs.send(Input.Ended(connection))
         }
     }
 
@@ -341,6 +344,58 @@ class TcpControlServer(
     private fun dropCurrent() {
         current?.close()
         current = null
+    }
+
+    /** One period of serving; see [run]. Its channels are closed for good by [close]. */
+    private inner class Run {
+        val scope = CoroutineScope(SupervisorJob() + io)
+
+        /**
+         * Bounded: a reader that gets ahead of the loop suspends, stops reading its socket, and TCP
+         * flow control holds its peer back. Connections still queued when the server closes are hung up on.
+         */
+        val inputs = Channel<Input>(INPUT_CAPACITY) { if (it is Input.Accepted) it.connection.abort() }
+
+        /** Conflated and served before [inputs], so timeouts fire on time however busy the peers are. */
+        val ticks = Channel<Unit>(Channel.CONFLATED)
+
+        /** [close]'s request to end the session; served before anything else, and the loop's last input. */
+        val stops = Channel<Unit>(Channel.CONFLATED)
+
+        @Volatile
+        var closed = false
+
+        @Volatile
+        var listener: ServerSocket? = null
+
+        @Volatile
+        var acceptor: Thread? = null
+
+        @Volatile
+        var loop: Job? = null
+
+        /** Has the loop end the session as its last input, and waits for it; [start] then needs a new period. */
+        fun endLoop() {
+            closed = true
+            stops.trySend(Unit)
+            runBlocking { loop?.join() }
+        }
+
+        /** Once the loop is done: stops the readers, hangs up on queued senders and frees the port. */
+        fun tearDown() {
+            scope.cancel()
+            inputs.cancel()
+            listener?.close()
+            acceptor?.join()
+        }
+
+        fun attach(channel: ControlChannel): Boolean = try {
+            runBlocking { inputs.send(Input.Accepted(channel)) }
+            true
+        } catch (e: IllegalStateException) {
+            // Cancelled channel (CancellationException is an IllegalStateException too).
+            false
+        }
     }
 
     private sealed interface Input {
