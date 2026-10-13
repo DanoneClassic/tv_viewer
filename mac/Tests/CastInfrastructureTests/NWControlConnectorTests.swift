@@ -56,4 +56,25 @@ import Testing
         let frames = decoder.feed(try await peer.readToEnd()).map { try? $0.get() }
         #expect(frames == [.ping(PingPayload(t: 7))])
     }
+
+    /// A Bonjour TV is reached through a service name; the media needs the address behind it.
+    @Test func anEstablishedConnectionReportsTheAddressItReached() async throws {
+        let listener = try await LoopbackListener.start()
+        let connection = NWControlConnector().open(endpoint(listener))
+        var events = connection.events().makeAsyncIterator()
+        _ = await events.next()
+
+        #expect(connection.resolvedPeer()?.host == "127.0.0.1")
+        connection.close()
+    }
+
+    @Test func aConnectionThatNeverConnectedHasNoPeerYet() async throws {
+        let refusing = try RefusingPort()
+        let connection = NWControlConnector().open(.hostPort(host: "127.0.0.1", port: refusing.port))
+        var events = connection.events().makeAsyncIterator()
+        _ = await events.next()
+
+        #expect(connection.resolvedPeer() == nil)
+        withExtendedLifetime(refusing) {}
+    }
 }

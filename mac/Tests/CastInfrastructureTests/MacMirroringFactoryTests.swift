@@ -9,16 +9,15 @@ private let start = StreamStart(
     audio: nil)
 
 @Suite struct MacMirroringFactoryTests {
-    @Test func buildsAScreenToUDPPipelineForAHostReceiver() throws {
-        let stream = try MacMirroringFactory().makeStream(
-            start, receiver: .hostPort(host: "127.0.0.1", port: 47800), mediaPort: 47801)
+    @Test func buildsAScreenToUDPPipelineForAHost() throws {
+        let stream = try MacMirroringFactory().makeStream(start, host: PeerAddress(host: "127.0.0.1"), mediaPort: 47801)
 
         #expect(stream is MirroringPipeline<PixelBufferImage>)
     }
 
-    @Test func aReceiverKnownOnlyByServiceNameCannotBeStreamedTo() {
-        #expect(throws: MediaDestinationError.receiverNotResolved) {
-            try MacMirroringFactory().makeStream(start, receiver: .service(name: "Living Room TV"), mediaPort: 47801)
+    @Test func aMediaPortUDPCannotUseIsRefused() {
+        #expect(throws: MediaDestinationError.invalidMediaPort(0)) {
+            try MacMirroringFactory().makeStream(start, host: PeerAddress(host: "127.0.0.1"), mediaPort: 0)
         }
     }
 }
