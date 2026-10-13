@@ -4,6 +4,14 @@ import Foundation
 /// policy schedules, then reconnect to the same TV with its trusted token.
 extension SenderSession {
     func reconnecting(_ current: SenderState, _ retry: Reconnection, _ event: SenderEvent, _ now: Int64) -> Transition {
+        switch event {
+        case .stopRequested: return Transition(.idle, retry.phase.closing)
+        case .connectRequested(let tv): return Transition(.connecting(tv), retry.phase.closing + [.openConnection(tv.endpoint)])
+        default: return attempt(current, retry, event, now)
+        }
+    }
+
+    private func attempt(_ current: SenderState, _ retry: Reconnection, _ event: SenderEvent, _ now: Int64) -> Transition {
         switch retry.phase {
         case .waiting(let due): return waitingForAttempt(current, retry, due, event, now)
         case .connecting: return attemptConnecting(current, retry, event, now)
@@ -65,5 +73,16 @@ extension SenderSession {
     private func attemptFailed(_ retry: Reconnection, _ effects: [SenderEffect], _ now: Int64) -> Transition {
         guard let next = retry.afterFailedAttempt(at: now, policy: reconnectPolicy) else { return ended(retry.outcome, effects) }
         return Transition(.reconnecting(next), effects)
+    }
+}
+
+private extension ReconnectPhase {
+    /// What ends the attempt this phase has open when the user cancels the retry.
+    var closing: [SenderEffect] {
+        switch self {
+        case .waiting: return []
+        case .connecting: return [.closeConnection]
+        case .handshaking: return [.sendBye(.user), .closeConnection]
+        }
     }
 }
