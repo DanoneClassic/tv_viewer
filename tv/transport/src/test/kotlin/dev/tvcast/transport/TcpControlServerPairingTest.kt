@@ -111,6 +111,29 @@ class TcpControlServerPairingTest {
         }
     }
 
+    @Test
+    fun `wrong PINs of a sender that hung up still count on its next connection`() {
+        fixture.connect().use { sender ->
+            val ack = sender.helloAsNewSender()
+            val pin = fixture.awaitState<SessionState.ShowingPin>().pin
+            val wrongProof = proofs.proofFor(wrong(pin), Nonce(ack.nonce!!), "mac-new")
+            repeat(2) { sender.send(ControlMessage.PairConfirm(wrongProof)) }
+            repeat(2) { sender.receive() }
+        }
+        fixture.awaitState<SessionState.Advertising>()
+
+        fixture.connect().use { sender ->
+            val ack = sender.helloAsNewSender()
+            val pin = fixture.awaitState<SessionState.ShowingPin>().pin
+            sender.send(ControlMessage.PairConfirm(proofs.proofFor(wrong(pin), Nonce(ack.nonce!!), "mac-new")))
+
+            assertThat(sender.receiveUntilClosed()).containsExactly(
+                ControlMessage.PairResult(ok = false, pairingToken = null, attemptsLeft = 0),
+                ControlMessage.Bye("pairing_failed"),
+            )
+        }
+    }
+
     /** Spends a whole pairing window on wrong PINs, at the fixture clock's current time. */
     private fun failOneWindow() {
         fixture.connect().use { sender ->
