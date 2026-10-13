@@ -1,0 +1,60 @@
+{
+  "description": "Audio sample conversion, docs/protocol.md §3.3: Float32 planar channels (-1.0...1.0) become signed 16-bit little-endian interleaved PCM. Rule: s = clamp(x, -1, 1) * 32767, rounded half away from zero, so the scale is symmetric (+1.0 -> 32767, -1.0 -> -32767; -32768 is never produced); NaN -> 0. 'channels' holds one array of samples per channel (equal length); the JSON strings \"NaN\", \"Infinity\" and \"-Infinity\" stand for the values JSON cannot carry. 'hex' is the interleaved output (frame 0 of every channel, then frame 1, ...), lowercase.",
+  "cases": [
+    {
+      "name": "silence stays zero, negative zero too",
+      "input": { "channels": [[0.0, -0.0], [0.0, 0.0]] },
+      "expected": { "hex": "0000000000000000" }
+    },
+    {
+      "name": "full scale is symmetric: +1.0 -> 32767, -1.0 -> -32767",
+      "input": { "channels": [[1.0, -1.0], [-1.0, 1.0]] },
+      "expected": { "hex": "ff7f01800180ff7f" }
+    },
+    {
+      "name": "half scale rounds half away from zero: +-16383.5 -> +-16384",
+      "input": { "channels": [[0.5], [-0.5]] },
+      "expected": { "hex": "004000c0" }
+    },
+    {
+      "name": "a quarter rounds to the nearest: +-8191.75 -> +-8192",
+      "input": { "channels": [[0.25], [-0.25]] },
+      "expected": { "hex": "002000e0" }
+    },
+    {
+      "name": "below one half rounds toward zero: 0.32767 -> 0",
+      "input": { "channels": [[0.00001], [-0.00001]] },
+      "expected": { "hex": "00000000" }
+    },
+    {
+      "name": "above one half rounds away from zero: +-1.31068 -> +-1",
+      "input": { "channels": [[0.00004], [-0.00004]] },
+      "expected": { "hex": "0100ffff" }
+    },
+    {
+      "name": "values beyond full scale clip",
+      "input": { "channels": [[1.5, 100.0], [-1.5, -100.0]] },
+      "expected": { "hex": "ff7f0180ff7f0180" }
+    },
+    {
+      "name": "infinities clip",
+      "input": { "channels": [["Infinity"], ["-Infinity"]] },
+      "expected": { "hex": "ff7f0180" }
+    },
+    {
+      "name": "NaN becomes silence",
+      "input": { "channels": [["NaN", 0.5], [0.5, "NaN"]] },
+      "expected": { "hex": "0000004000400000" }
+    },
+    {
+      "name": "channels are interleaved frame by frame, little-endian",
+      "input": { "channels": [[0.5, 0.25, 0.0], [-0.5, 0.0, 1.0]] },
+      "expected": { "hex": "004000c0002000000000ff7f" }
+    },
+    {
+      "name": "no frames, no bytes",
+      "input": { "channels": [[], []] },
+      "expected": { "hex": "" }
+    }
+  ]
+}
