@@ -165,6 +165,76 @@ Feature: Receiver session state machine
       | the sender sends a malformed frame |
 
   @protocol-2.4
+  Scenario Outline: the next window starts with only the attempts that are left
+    Given an unpaired sender says HELLO at time 0 ms
+    And it enters <before> wrong PINs
+    And that pairing window ends because the sender disconnects
+    When an unpaired sender says HELLO right away
+    And it enters 1 wrong PIN
+    Then PAIR_RESULT ok false reports attemptsLeft <left>
+
+    Examples: a window with no wrong proof costs nothing; 1 wrong proof costs one attempt of the next window
+      | before | left |
+      | 0      | 2    |
+      | 1      | 1    |
+
+  @protocol-2.4
+  Scenario: one wrong proof in each of three windows is a failure
+    Given an unpaired sender says HELLO at time 0 ms
+    And it enters 1 wrong PIN
+    And that pairing window ends because the sender disconnects
+    And an unpaired sender says HELLO right away
+    And it enters 1 wrong PIN
+    And that pairing window ends because the sender says BYE
+    When an unpaired sender says HELLO right away
+    And it enters 1 wrong PIN
+    Then pairing fails with attemptsLeft 0
+    And pairing stays locked for 30000 ms after the last failure
+
+  @protocol-2.4
+  Scenario: a successful pairing reports the carried attempts and clears the carried wrong proofs
+    Given an unpaired sender says HELLO at time 0 ms
+    And it enters 1 wrong PIN
+    And that pairing window ends because the sender disconnects
+    And an unpaired sender says HELLO right away
+    When PAIR_CONFIRM with a correct proof is received occurs
+    Then attemptsLeft is 2
+    When BYE with reason user is received occurs
+    And an unpaired sender says HELLO right away
+    And it enters 2 wrong PINs
+    Then PAIR_RESULT ok false reports attemptsLeft 1
+
+  @protocol-2.4
+  Scenario Outline: carried wrong proofs are forgotten when the last one is more than 1 h old
+    Given an unpaired sender says HELLO at time 0 ms
+    And it enters 2 wrong PINs
+    And that pairing window ends because the sender disconnects
+    When an unpaired sender says HELLO at time <at> ms
+    And it enters 1 wrong PIN
+    Then <outcome>
+
+    Examples: exactly 1 h still counts
+      | at      | outcome                                   |
+      | 3600000 | pairing fails with attemptsLeft 0         |
+      | 3600001 | PAIR_RESULT ok false reports attemptsLeft 2 |
+
+  # The 1 h is counted from the last wrong proof, not from the last failure.
+  @protocol-2.4
+  Scenario Outline: a wrong proof after a failure keeps the failure count alive for another hour
+    Given 1 pairing window has failed in a row, 20 minutes apart
+    And an unpaired sender says HELLO 3000000 ms after the last failure
+    And it enters 1 wrong PIN
+    And that pairing window ends because the sender disconnects
+    When an unpaired sender says HELLO <at> ms after the last failure
+    And that pairing window fails as well
+    Then pairing stays locked for <lock> ms after the last failure
+
+    Examples: 2nd failure (1 min) while the last wrong proof is at most 1 h old; afterwards both counts start over
+      | at      | lock  |
+      | 6600000 | 60000 |
+      | 6600001 | 30000 |
+
+  @protocol-2.4
   Scenario Outline: a successful pairing resets the count
     Given <failures> pairing windows have failed in a row, 20 minutes apart
     And an unpaired sender says HELLO 1200000 ms after the last failure
@@ -203,6 +273,7 @@ Feature: Receiver session state machine
       | a paired sender with its valid pairingToken | 30000   | the sender is connected without a PIN |
       | a paired sender with a wrong pairingToken   | 0       | pairing is refused                 |
       | a paired sender with a wrong pairingToken   | 30001   | pairing is offered                 |
+      | a sender speaking another protocol version  | 0       | the effect is HELLO_ACK version_mismatch and BYE are sent |
 
   @protocol-2.4
   Scenario: a paired sender connecting during the lock does not lift it

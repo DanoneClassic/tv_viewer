@@ -145,7 +145,7 @@ class ReceiverSessionSteps {
         }
     }
 
-    @Given("^(an unpaired sender|a paired sender with its valid pairingToken|a paired sender with a wrong pairingToken) says HELLO (\\d+) ms after the last failure$")
+    @Given("^(an unpaired sender|a paired sender with its valid pairingToken|a paired sender with a wrong pairingToken|a sender speaking another protocol version) says HELLO (\\d+) ms after the last failure$")
     fun saysHelloAfterLastFailure(sender: String, elapsed: Long) {
         helloFrom(sender, lastFailureAt + elapsed)
     }
@@ -170,6 +170,14 @@ class ReceiverSessionSteps {
             Effect.CloseConnection,
         )
         lastFailureAt = tv.now
+    }
+
+    @Then("PAIR_RESULT ok false reports attemptsLeft {int}")
+    fun wrongPinReports(attemptsLeft: Int) {
+        assertThat(nameOf(tv.state)).isEqualTo("showingPin")
+        assertThat(tv.effects).containsExactly(
+            Effect.SendPairResult(ok = false, pairingToken = null, attemptsLeft = attemptsLeft),
+        )
     }
 
     @When("an unpaired sender says HELLO right away")
@@ -234,6 +242,8 @@ class ReceiverSessionSteps {
             UNPAIRED -> tv.helloUnknown(at)
             "a paired sender with its valid pairingToken" -> tv.helloKnown(at)
             "a paired sender with a wrong pairingToken" -> tv.hello(SessionHarness.KNOWN_SENDER, "not-the-issued-token", at = at)
+            "a sender speaking another protocol version" ->
+                tv.hello(SessionHarness.KNOWN_SENDER, SessionHarness.KNOWN_TOKEN, version = 2, at = at)
             else -> error("unknown sender '$sender'")
         }
     }
