@@ -126,6 +126,10 @@ public enum SenderEvent: Sendable, Equatable {
     case systemWillSleep
     /// The Mac woke from sleep.
     case systemDidWake
+    /// What the network path monitor reports; the session tells real changes from noise.
+    case networkPathUpdated(NetworkPath)
+    /// The Mac's active network path changed (a new path settled).
+    case networkChanged
 
     /// True for every control frame received from the receiver (heartbeat, docs/protocol.md §2.3).
     var isFromPeer: Bool {
@@ -162,4 +166,6 @@ public enum SenderEffect: Sendable, Equatable {
     case sendPong(t: Int64)
     /// Tell the user the stream has no sound any more; the picture is unaffected.
     case reportAudioFailure
+    /// Browse for TVs again: after a network change they may have new addresses.
+    case restartDiscovery
 }

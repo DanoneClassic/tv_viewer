@@ -8,6 +8,7 @@ extension SenderSession {
         case .stopRequested: return Transition(.idle, retry.phase.closing)
         case .connectRequested(let tv): return Transition(.connecting(tv), retry.phase.closing + [.openConnection(tv.endpoint)])
         case .systemWillSleep: return Transition(retry.wasStreaming ? .reconnecting(retry.asleep()) : .idle, retry.phase.closing)
+        case .networkChanged: return networkChanged(current, retry, now)
         default: return attempt(current, retry, event, now)
         }
     }
@@ -27,6 +28,15 @@ extension SenderSession {
         guard event == .tick, now >= due else { return Transition(current) }
         guard isTrusted(retry.tv) else { return ended(retry.outcome, []) }
         return Transition(.reconnecting(retry.connecting()), [.openConnection(retry.tv.endpoint)])
+    }
+
+    /// The new network is tried soon: the open attempt is dropped and the back-off starts over,
+    /// within the same window. A sleeping retry waits for the wake.
+    private func networkChanged(_ current: SenderState, _ retry: Reconnection, _ now: Int64) -> Transition {
+        guard retry.phase != .asleep else { return Transition(current) }
+        let closing = retry.phase.closing
+        guard let next = retry.rescheduled(at: now, policy: reconnectPolicy) else { return ended(retry.outcome, closing) }
+        return Transition(.reconnecting(next), closing)
     }
 
     /// The retry window starts at the wake, however long the Mac slept.

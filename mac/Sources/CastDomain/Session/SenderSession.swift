@@ -10,6 +10,7 @@ public struct SenderSession: Sendable {
     private let proofSigner: any PairingProofSigner
     private let clock: any MonotonicClock
     let reconnectPolicy: ReconnectPolicy
+    private var network = NetworkChangeDetector()
 
     public init(
         identity: SenderIdentity,
@@ -27,10 +28,28 @@ public struct SenderSession: Sendable {
 
     public mutating func handle(_ event: SenderEvent) -> [SenderEffect] {
         let now = clock.nowMs()
+        return expanded(event, now).flatMap { step($0, now) }
+    }
+
+    private mutating func step(_ event: SenderEvent, _ now: Int64) -> [SenderEffect] {
         let current = event.isFromPeer ? state.heardFromPeer(at: now) : state
         let transition = dispatch(current, event, now)
         state = transition.state
-        return transition.effects
+        return event == .networkChanged ? transition.effects + [.restartDiscovery] : transition.effects
+    }
+
+    /// The path monitor's updates only feed the detector; a tick on which a new path settled is
+    /// a network change first.
+    private mutating func expanded(_ event: SenderEvent, _ now: Int64) -> [SenderEvent] {
+        switch event {
+        case .networkPathUpdated(let path):
+            network.observe(path, at: now)
+            return []
+        case .tick:
+            return network.settle(at: now) ? [.networkChanged, .tick] : [.tick]
+        default:
+            return [event]
+        }
     }
 
     private func dispatch(_ current: SenderState, _ event: SenderEvent, _ now: Int64) -> Transition {
@@ -198,6 +217,8 @@ public struct SenderSession: Sendable {
             return lost(current, link, .bye(reason), current.teardown + [.closeConnection], fallback: SessionFailure(bye: reason), now)
         case .systemWillSleep:
             return sleeping(current, link)
+        case .networkChanged:
+            return lost(current, link, .networkChanged, current.teardown + [.sendBye(.user), .closeConnection], fallback: .connection, now)
         case .mirroringFailed:
             // The protocol has no "internal error" BYE reason; protocol_error is the closest one.
             return failed(.mirroring, current.teardown + [.sendBye(.protocolError), .closeConnection])

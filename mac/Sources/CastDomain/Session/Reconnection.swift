@@ -29,6 +29,13 @@ public struct Reconnection: Sendable, Equatable {
         Reconnection(tv: tv, wasStreaming: wasStreaming, outcome: outcome, lostAt: now, policy: policy)
     }
 
+    /// This retry with its back-off from the start at `now`, in the same window; nil once it is over.
+    func rescheduled(at now: Int64, policy: ReconnectPolicy) -> Reconnection? {
+        guard let due = policy.nextAttemptAt(failedAttempts: 0, now: now, lostAt: lostAt) else { return nil }
+        return Reconnection(
+            tv: tv, wasStreaming: wasStreaming, phase: .waiting(untilMs: due), lostAt: lostAt, failedAttempts: 0, outcome: outcome)
+    }
+
     func asleep() -> Reconnection { with(.asleep) }
 
     func connecting() -> Reconnection { with(.connecting) }
