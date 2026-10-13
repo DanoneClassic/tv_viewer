@@ -2,6 +2,7 @@ package dev.tvcast.transport.support
 
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.TrustStore
+import dev.tvcast.protocol.VideoReport
 import dev.tvcast.transport.MediaPipeline
 import dev.tvcast.transport.MonotonicClock
 import java.util.concurrent.ConcurrentHashMap
@@ -66,9 +67,15 @@ class RecordingMediaPipeline(
 ) : MediaPipeline {
     val started = CopyOnWriteArrayList<StreamConfig>()
 
+    /** What the next [takeReport] returns; null means there is nothing to report. */
+    @Volatile
+    var report: VideoReport? = null
+
     @Volatile
     var stops = 0
         private set
+
+    override fun takeReport(): VideoReport? = report
 
     override fun start(config: StreamConfig): Int {
         if (failOnStart) throw IllegalStateException("no decoder")

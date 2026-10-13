@@ -50,7 +50,7 @@ The sender connects to `receiver:controlPort`. `TCP_NODELAY` is set on both side
 | `0x11` | `STREAM_STARTED` | R→S | `{"mediaPort":int}` (UDP port the receiver listens on) |
 | `0x12` | `STREAM_STOP` | both | `{}` |
 | `0x20` | `KEYFRAME_REQUEST` | R→S | `{}` |
-| `0x21` | `RECEIVER_REPORT` | R→S | `{"received":int,"lost":int,"lateFrames":int,"jitterMs":int,"decodeMs":int}` (since the previous report) |
+| `0x21` | `RECEIVER_REPORT` | R→S | `{"received":int,"lost":int,"lateFrames":int,"jitterMs":int,"decodeMs":int}` (since the previous report; see §4.8) |
 | `0x22` | `STREAM_RECONFIGURE` | S→R | same as `STREAM_START.video` (bitrate/resolution change without restart) |
 | `0x30` | `PING` | both | `{"t":int}` (sender monotonic ms) |
 | `0x31` | `PONG` | both | `{"t":int}` (echo) |
@@ -145,6 +145,8 @@ PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 
 5. **Stale limit:** an incomplete frame older than **100 ms** (by arrival time) is discarded.
 6. **Audio jitter buffer:** the target depth is 40 ms. Playback starts once 40 ms is buffered. If depth > 120 ms, drop the oldest packets until it is back at 40 ms (catch-up). On underrun, play silence and re-buffer.
 7. **Video render:** a decoded frame is rendered immediately. It is not scheduled by timestamp.
+8. **RECEIVER_REPORT** is sent every 1 s while streaming, over TCP. Counts cover the video stream since the previous report. `received` counts distinct packets (duplicates are not counted), `lost` counts sequence gaps (§4.4). `lateFrames` = frames discarded by freshness (§4.2) **plus** frames discarded by the stale limit (§4.5). `jitterMs` and `decodeMs` are sent as `0` until they are measured. No report is sent while not streaming.
+9. **No video surface:** while the receiver has nowhere to render (for example the app is in the background), declined frames are **not** losses and trigger no `KEYFRAME_REQUEST`. When a surface appears, the receiver sends one `KEYFRAME_REQUEST` at once (still subject to the 250 ms limit).
 
 ## 5. Sender rules
 

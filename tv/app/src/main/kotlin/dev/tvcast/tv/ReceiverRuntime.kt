@@ -44,13 +44,13 @@ class ReceiverRuntime(context: Context) {
     private val video = MediaCodecVideoSink()
 
     /**
-     * The UDP media side. KEYFRAME_REQUEST is not sent over the control channel yet (T4.5), so for
-     * now a broken picture waits for the sender's periodic keyframe.
+     * The UDP media side. Its keyframe requests are queued for the control server's input loop, the
+     * single writer of the control connection (the server is built below, hence the late lookup).
      */
-    private val media = UdpMediaReceiver(video = video, port = MEDIA_PORT)
+    private val media = UdpMediaReceiver(video = video, onKeyframeRequest = { server.requestKeyframe() }, port = MEDIA_PORT)
 
     private val random = SecureRandomSource()
-    private val server = TcpControlServer(
+    private val server: TcpControlServer = TcpControlServer(
         session = ReceiverSession(
             identity = identity,
             trustStore = trustStore,
@@ -82,7 +82,11 @@ class ReceiverRuntime(context: Context) {
     }
 
     /** The surface the video is rendered to; null when it is gone (call before it is destroyed). */
-    fun setVideoSurface(surface: Surface?) = video.setSurface(surface)
+    fun setVideoSurface(surface: Surface?) {
+        video.setSurface(surface)
+        // A decoder released with the old surface needs a keyframe to start again (docs/protocol.md §4.9).
+        if (surface != null) media.onSurfaceAvailable()
+    }
 
     private companion object {
         const val PREFS_NAME = "tvcast"

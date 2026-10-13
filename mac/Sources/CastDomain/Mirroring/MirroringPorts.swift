@@ -35,3 +35,9 @@ public enum MirroringError: Error, Equatable, Sendable {
     /// The capture stopped although nobody asked it to.
     case captureEnded
 }
+
+/// The display the stream captures (the main display), as the stream planner sees it.
+public protocol CaptureDisplay: Sendable {
+    /// Its size in pixels (not points), or nil when there is no display to capture.
+    func pixelSize() -> Resolution?
+}

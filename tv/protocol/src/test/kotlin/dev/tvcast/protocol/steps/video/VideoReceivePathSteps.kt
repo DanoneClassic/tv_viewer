@@ -17,9 +17,14 @@ class VideoReceivePathSteps {
     private val declined = mutableSetOf<Long>()
     private val offered = mutableListOf<Long>()
     private val taken = mutableListOf<Long>()
-    private val decoder = VideoFrameSink { frame: ReassembledFrame ->
-        offered += frame.frameId
-        (frame.frameId !in declined).also { if (it) taken += frame.frameId }
+    private var surface = true
+    private val decoder = object : VideoFrameSink {
+        override val canRender: Boolean get() = surface
+
+        override fun offer(frame: ReassembledFrame): Boolean {
+            offered += frame.frameId
+            return (surface && frame.frameId !in declined).also { if (it) taken += frame.frameId }
+        }
     }
     private val path = VideoReceivePath(decoder)
 
@@ -76,9 +81,16 @@ class VideoReceivePathSteps {
             token == "dup" -> deliver(checkNotNull(previous) { "dup needs a datagram before it" })
             token == "audio" -> deliver(audioDatagram())
             token == "junk" -> deliver(ByteArray(JUNK_SIZE))
+            token == "nosurface" -> surface = false
+            token == "surface" -> surfaceAppears()
             token.startsWith("+") -> nowMs += token.removePrefix("+").removeSuffix("ms").toLong()
             else -> deliver(videoDatagram(token))
         }
+    }
+
+    private fun surfaceAppears() {
+        surface = true
+        if (path.onSurfaceAvailable(nowMs)) requests++
     }
 
     private fun deliver(datagram: ByteArray) {

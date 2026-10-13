@@ -320,6 +320,21 @@ class ReceiverSessionSteps {
         assertThat(tv.keepaliveSent).noneMatch { it.startsWith("PING ") }
     }
 
+    @Then("a RECEIVER_REPORT is sent")
+    fun aReportSent() {
+        assertThat(tv.effects).contains(Effect.SendReceiverReport)
+    }
+
+    @Then("no RECEIVER_REPORT is sent")
+    fun noReportSent() {
+        assertThat(tv.effects).doesNotContain(Effect.SendReceiverReport)
+    }
+
+    @Then("a KEYFRAME_REQUEST is sent")
+    fun aKeyframeRequestSent() {
+        assertThat(tv.effects).containsExactly(Effect.SendKeyframeRequest)
+    }
+
     @Then("PONG with t {long} is sent")
     fun pongWithTSent(t: Long) {
         assertThat(tv.keepaliveSent).contains("PONG $t")
@@ -372,6 +387,7 @@ class ReceiverSessionSteps {
             "BYE with reason user is received" to { it.bye(ByeReason.USER) },
             "the sender disconnects" to { it.on(SessionEvent.Disconnected) },
             "a malformed frame is received" to { it.on(SessionEvent.ProtocolErrorReceived) },
+            "the video path asks for a keyframe" to { it.on(SessionEvent.KeyframeRequested) },
             "an unknown message type is received" to { it.on(SessionEvent.UnknownMessageReceived) },
         )
 

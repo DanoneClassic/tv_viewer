@@ -14,6 +14,7 @@ import dev.tvcast.protocol.ControlDecodeError
 import dev.tvcast.protocol.ControlDecodeResult
 import dev.tvcast.protocol.ControlMessage
 import dev.tvcast.protocol.PROTOCOL_VERSION
+import dev.tvcast.protocol.VideoReport
 import dev.tvcast.transport.support.ServerFixture
 import kotlinx.serialization.json.JsonObject
 import org.assertj.core.api.Assertions.assertThat
@@ -78,6 +79,20 @@ class ControlWireMappingTest {
                 audioCodecs = listOf("pcm", "opus"),
             ),
         )
+    }
+
+    @Test
+    fun `a video report becomes RECEIVER_REPORT with jitter and decode time not measured yet`() {
+        assertThat(VideoReport(received = 120, lost = 3, lateFrames = 2).toWireMessage())
+            .isEqualTo(ControlMessage.ReceiverReport(received = 120, lost = 3, lateFrames = 2, jitterMs = 0, decodeMs = 0))
+    }
+
+    @Test
+    fun `counts beyond the wire's int range are clamped, not wrapped`() {
+        val huge = Int.MAX_VALUE.toLong() + 1
+
+        assertThat(VideoReport(received = huge, lost = huge, lateFrames = huge).toWireMessage())
+            .isEqualTo(ControlMessage.ReceiverReport(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE, 0, 0))
     }
 
     companion object {
@@ -202,6 +217,8 @@ class ControlWireMappingTest {
             case("dropping a parked client says nothing", Effect.DropParkedClient, null),
             case("STREAM_STARTED", Effect.SendStreamStarted(mediaPort = 51_234), ControlMessage.StreamStarted(51_234)),
             case("PING", Effect.SendPing(t = 1_000), ControlMessage.Ping(1_000)),
+            case("KEYFRAME_REQUEST", Effect.SendKeyframeRequest, ControlMessage.KeyframeRequest()),
+            case("RECEIVER_REPORT is built from the media counts, not from the effect", Effect.SendReceiverReport, null),
             case("PONG", Effect.SendPong(t = 12_345), ControlMessage.Pong(12_345)),
             case("show PIN is local", Effect.ShowPin("0420", "MacBook"), null),
             case("hide PIN is local", Effect.HidePin, null),

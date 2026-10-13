@@ -3,10 +3,13 @@ import Foundation
 /// Carries out the session's mirroring effects: starts a stream from the factory on
 /// `startMirroring`, cancels it on `stopMirroring`, and passes keyframe requests and bitrate
 /// changes to it. A stream that fails, or cannot be built, is reported as `mirroringFailed`.
+/// Receiver reports adapt the running stream; a changed bitrate goes back to the session as
+/// `reconfigureRequested`, which sends STREAM_RECONFIGURE and comes back here as `setBitrate`.
 actor MirroringRunner {
     private let factory: (any MirroringFactory)?
     private let inbound: AsyncStream<SenderEvent>.Continuation
     private var stream: (any MirroringStream)?
+    private var adaptation: StreamAdaptation?
     private var running: Task<Void, Never>?
 
     init(factory: (any MirroringFactory)?, inbound: AsyncStream<SenderEvent>.Continuation) {
@@ -21,6 +24,7 @@ actor MirroringRunner {
         case .stopMirroring: end()
         case .forceKeyframe: await stream?.forceKeyframe()
         case .sendStreamReconfigure(let video): await setBitrate(video.bitrate)
+        case .applyReceiverReport(let report): adapt(to: report)
         default: break
         }
     }
@@ -31,6 +35,7 @@ actor MirroringRunner {
         do {
             let made = try factory.makeStream(start, receiver: receiver, mediaPort: mediaPort)
             stream = made
+            adaptation = StreamAdaptation(video: start.video)
             running = Task { [inbound] in
                 do {
                     try await made.run()
@@ -48,6 +53,12 @@ actor MirroringRunner {
         running?.cancel()
         running = nil
         stream = nil
+        adaptation = nil
+    }
+
+    private func adapt(to report: ReceiverReport) {
+        guard let video = adaptation?.apply(report) else { return }
+        inbound.yield(.reconfigureRequested(video))
     }
 
     private func setBitrate(_ bitrate: Int) async {

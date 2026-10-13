@@ -83,6 +83,18 @@ private let lowerVideo = StreamConfig(
         #expect(effects == [.stopMirroring, .sendBye(.protocolError), .closeConnection, .reportFailure(.mirroring)])
     }
 
+    /// A stream that cannot even be planned (no common codec, no display to capture) fails a
+    /// connected session before STREAM_START, so the user sees why nothing is mirrored.
+    @Test func aMirroringFailureBeforeTheStreamEndsTheConnectedSession() throws {
+        var harness = SessionHarness()
+        try harness.drive(to: "ready")
+
+        let effects = harness.send(.mirroringFailed)
+
+        #expect(harness.label == "failed(mirroring)")
+        #expect(effects == [.sendBye(.protocolError), .closeConnection, .reportFailure(.mirroring)])
+    }
+
     /// The pairing already succeeded on the TV; an unsaved token only means pairing again next time.
     @Test func aTrustStoreFailureDoesNotEndThePairedSession() throws {
         var harness = SessionHarness()

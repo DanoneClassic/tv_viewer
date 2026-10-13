@@ -70,6 +70,7 @@ idle ─connect(tv)→ connecting ─tcp ok→ handshaking ─ack ok→ ready �
                       └ fail → failed(reason)   └ version_mismatch → failed          └ wrong → awaitingPin (attemptsLeft) / failed
 streaming ─stop / BYE / heartbeat timeout→ idle | failed(reason)
 ```
+- **Auto-start** (driver policy, `StreamAutoStart`): when the session steps from `handshaking` or `pairing` into `ready`, the driver submits `start` with a config negotiated from HELLO_ACK and the main display. Any other entry into `ready` (the TV's `STREAM_STOP`, a stray HELLO_ACK) starts nothing. If capture or encoding cannot start while `ready`, the session fails with `mirroring` (BYE protocol_error).
 
 ### ReceiverSession (TV)
 ```

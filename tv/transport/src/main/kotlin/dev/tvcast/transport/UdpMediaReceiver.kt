@@ -55,7 +55,7 @@ class UdpMediaReceiver(
             bound.close()
             throw e
         }
-        val path = VideoReceivePath(::offerToDecoder)
+        val path = VideoReceivePath(DecoderSink())
         val receiveThread = thread(name = "tvcast-media-receive", isDaemon = true) { receiveLoop(bound, path) }
         running = Running(bound, receiveThread, path)
         return bound.localPort
@@ -74,9 +74,19 @@ class UdpMediaReceiver(
      * The RECEIVER_REPORT counts since the previous call (docs/protocol.md §2.2), or null when no
      * stream is running. Safe to call from any thread.
      */
-    fun takeReport(): VideoReport? {
+    override fun takeReport(): VideoReport? {
         val stream = running ?: return null
         return synchronized(stream.path) { stream.path.takeReport() }
+    }
+
+    /**
+     * A video surface appeared: asks for a keyframe at once (docs/protocol.md §4.9), as far as the
+     * 250 ms limit allows. Safe to call from any thread; does nothing while no stream is running.
+     */
+    fun onSurfaceAvailable() {
+        val stream = running ?: return
+        val request = synchronized(stream.path) { stream.path.onSurfaceAvailable(clock.nowMs()) }
+        if (request) requestKeyframe()
     }
 
     /** A decoder that throws (e.g. a codec error) loses that frame like any undecodable one; the loop goes on. */
@@ -110,6 +120,13 @@ class UdpMediaReceiver(
         } catch (e: Exception) {
             // Dropped like a lost datagram: the gate asks again at its limited rate.
         }
+    }
+
+    /** The decoder as the video path sees it: offering is guarded, whether there is a surface is the decoder's own word. */
+    private inner class DecoderSink : VideoFrameSink {
+        override val canRender: Boolean get() = video.canRender
+
+        override fun offer(frame: ReassembledFrame): Boolean = offerToDecoder(frame)
     }
 
     private class Running(val socket: DatagramSocket, val receiveThread: Thread, val path: VideoReceivePath)

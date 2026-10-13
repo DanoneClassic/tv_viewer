@@ -23,6 +23,8 @@ import dev.tvcast.transport.VideoSink
  */
 class MediaCodecVideoSink : VideoSink {
     private val lock = Any()
+
+    @Volatile
     private var surface: Surface? = null
     private var policy: VideoDecoderPolicy? = null
     private var session: DecoderSession? = null
@@ -33,6 +35,9 @@ class MediaCodecVideoSink : VideoSink {
         release()
         this.surface = surface
     }
+
+    /** Read from the receive thread without [lock]: a stale answer only delays the next decision by one datagram. */
+    override val canRender: Boolean get() = surface != null
 
     override fun start(video: VideoConfig) = synchronized(lock) {
         release()

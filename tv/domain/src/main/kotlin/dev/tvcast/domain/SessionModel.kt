@@ -59,11 +59,13 @@ sealed class SessionState(
         override fun withParked(since: Long?): SessionState = copy(parkedSince = since)
     }
 
+    /** [lastReportAt]: when the last RECEIVER_REPORT was due (or the stream began), for the 1 s report schedule. */
     data class Streaming(
         val senderId: String,
         val config: StreamConfig,
         val lastFrameAt: Long,
         val lastPingSentAt: Long,
+        val lastReportAt: Long = lastFrameAt,
         override val parkedSince: Long? = null,
     ) : SessionState(teardown = listOf(Effect.StopMedia)) {
         override fun heardFromPeer(now: Long): SessionState = copy(lastFrameAt = now)
@@ -144,6 +146,12 @@ sealed class SessionEvent(
     /** The receiver itself is shutting down (e.g. the app stops serving): end everything, admit no one. */
     data object ReceiverStopped : SessionEvent(fromPeer = false)
 
+    /**
+     * The video path wants a keyframe (docs/protocol.md §4.3, §4.9). It has already applied the
+     * 250 ms limit; the session only decides whether a stream is running to ask.
+     */
+    data object KeyframeRequested : SessionEvent(fromPeer = false)
+
     /** The control connection was closed or broke. */
     data object Disconnected : SessionEvent(fromPeer = false)
 }
@@ -201,6 +209,15 @@ sealed interface Effect {
 
     /** PONG{t} echoing the t of a received PING. */
     data class SendPong(val t: Long) : Effect
+
+    /** KEYFRAME_REQUEST{} (docs/protocol.md §4.3): the picture cannot continue before the next keyframe. */
+    data object SendKeyframeRequest : Effect
+
+    /**
+     * RECEIVER_REPORT is due (docs/protocol.md §4.8). The counts belong to the media adapter, which
+     * collects what it has seen since the previous report.
+     */
+    data object SendReceiverReport : Effect
 }
 
 /**
