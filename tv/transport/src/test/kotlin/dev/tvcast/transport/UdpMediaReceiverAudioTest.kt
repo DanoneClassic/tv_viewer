@@ -10,6 +10,7 @@ import dev.tvcast.transport.support.RecordingVideoSink
 import dev.tvcast.transport.support.audioDatagram
 import dev.tvcast.transport.support.eventually
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -31,7 +32,7 @@ class UdpMediaReceiverAudioTest {
     @AfterEach
     fun tearDown() = opened.forEach(UdpMediaReceiver::stop)
 
-    private fun receiver(audio: AudioSink) = UdpMediaReceiver(
+    private fun receiver(audio: AudioSink, video: VideoSink = this.video) = UdpMediaReceiver(
         video = video,
         audio = audio,
         onKeyframeRequest = { keyframeRequests.incrementAndGet() },
@@ -106,6 +107,17 @@ class UdpMediaReceiverAudioTest {
 
         media.start(StreamConfig(videoConfig, audio = null))
         media.stop()
+        assertThat(speaker.stops).isEqualTo(1)
+    }
+
+    @Test
+    fun `a decoder that fails to stop does not keep the speaker playing`() {
+        val speaker = RecordingAudioSink()
+        val media = receiver(speaker, video = RecordingVideoSink(failOnStop = true))
+        media.start(StreamConfig(videoConfig, pcm48kStereo))
+
+        assertThatThrownBy { media.stop() }.isInstanceOf(IllegalStateException::class.java)
+
         assertThat(speaker.stops).isEqualTo(1)
     }
 

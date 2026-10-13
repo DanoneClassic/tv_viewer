@@ -16,6 +16,7 @@ class RecordingVideoSink(
     private val declined: Set<Long> = emptySet(),
     private val throwing: Set<Long> = emptySet(),
     private val failOnStart: Boolean = false,
+    private val failOnStop: Boolean = false,
 ) : VideoSink {
     /** Whether there is a surface to render to; declined frames are then not losses (docs/protocol.md §4.9). */
     @Volatile
@@ -47,6 +48,7 @@ class RecordingVideoSink(
 
     override fun stop() {
         stops++
+        if (failOnStop) throw IllegalStateException("decoder already broken")
     }
 }
 
