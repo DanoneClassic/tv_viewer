@@ -557,6 +557,56 @@
         "CP-D"
       ],
       "status": "done"
+    },
+    {
+      "id": "T8.1",
+      "title": "mac menu rows highlight on hover like a native menu (accent background, white text)",
+      "agent": "mac-engineer",
+      "tier": "S",
+      "deps": [
+        "T6.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.2",
+      "title": "tv picture keeps the stream aspect ratio (fit, centre, black bars; docs/protocol.md §4.7); report the real display mode in HELLO_ACK and TXT `res` instead of 1920x1080",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T4.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.3",
+      "title": "colour: BT.709 limited range end to end (VUI on the Mac, explicit decoder colour keys on the TV; §3.2)",
+      "agent": "mac-engineer + tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T4.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.4",
+      "title": "ADR-007: TV app starts itself on a user connect from the Mac (foreground service, boot start, HELLO `intent`, no Mac retry after a TV `BYE{user}`)",
+      "agent": "tv-engineer + mac-engineer",
+      "tier": "L",
+      "deps": [
+        "T7.3"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.5",
+      "title": "periodic video delays: keyframe every 10 s; Mac App Nap off while mirroring; TV Wi-Fi low-latency lock while streaming; HUD counts stalls (frame gaps > 100 ms)",
+      "agent": "mac-engineer + tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T7.1"
+      ],
+      "status": "todo"
     }
   ]
 }

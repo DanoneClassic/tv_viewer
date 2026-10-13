@@ -42,7 +42,7 @@ The sender connects to `receiver:controlPort`. `TCP_NODELAY` is set on both side
 
 | code | name | dir | payload |
 |---|---|---|---|
-| `0x01` | `HELLO` | S→R | `{"protocolVersion":1,"deviceId":str,"deviceName":str,"pairingToken":str?}` |
+| `0x01` | `HELLO` | S→R | `{"protocolVersion":1,"deviceId":str,"deviceName":str,"pairingToken":str?,"intent":"user"\|"reconnect"?}` (`intent`: ADR-007; missing = `"user"`) |
 | `0x02` | `HELLO_ACK` | R→S | `{"protocolVersion":1,"deviceId":str,"deviceName":str,"status":"ok"\|"pairing_required"\|"version_mismatch","nonce":str?,"display":{"width":int,"height":int,"refreshHz":int},"videoCodecs":[str],"audioCodecs":[str]}` |
 | `0x03` | `PAIR_CONFIRM` | S→R | `{"proof":str}` (base64) |
 | `0x04` | `PAIR_RESULT` | R→S | `{"ok":bool,"pairingToken":str?,"attemptsLeft":int}` |
@@ -122,7 +122,9 @@ The receiver sends all feedback over TCP. That keeps NAT and emulator setups sim
 
 ### 3.2 Video payload
 
-H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every keyframe the sender puts SPS and PPS before the IDR and sets `KEYFRAME|CODEC_CONFIG` on all of that frame's fragments. The encoder runs in real time with no B-frames (no reordering). A keyframe comes every 2 s and also on request.
+H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every keyframe the sender puts SPS and PPS before the IDR and sets `KEYFRAME|CODEC_CONFIG` on all of that frame's fragments. The encoder runs in real time with no B-frames (no reordering). A keyframe comes every **10 s** and also on request (a periodic IDR is the largest frame of the stream; recovery from loss does not wait for it but for `KEYFRAME_REQUEST`, §4.3).
+
+**Colour.** The stream is BT.709 primaries, BT.709 transfer, BT.709 matrix, **limited (video) range**. The SPS carries this in its VUI (`video_full_range_flag = 0`, `colour_description_present_flag = 1`, primaries/transfer/matrix = 1). The receiver also configures its decoder explicitly with BT.709 / limited range / SDR video, so a decoder that ignores the VUI does not show limited range as full range (washed-out blacks).
 
 **AVCC to Annex-B conversion** (VideoToolbox emits AVCC; vectors `specs/vectors/annexb.json`, scenarios `specs/features/sender/annexb_conversion.feature`):
 - An AVCC access unit is a sequence of NALs, each preceded by a **big-endian** length field of `nalLengthSize` bytes. `nalLengthSize` is **1..4** (the encoder reports it, normally 4). Any other value is the error `unsupported_length_size`, checked before any data is read.
@@ -144,7 +146,7 @@ PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 
 4. **Loss accounting:** sequence gaps are computed modulo 2¹⁶ per stream. A packet that is more than 32768 behind the highest sequence seen is treated as a wrap-around, not as a reordered packet.
 5. **Stale limit:** an incomplete frame older than **100 ms** (by arrival time) is discarded.
 6. **Audio jitter buffer:** the target depth is 40 ms. Playback starts once 40 ms is buffered. If depth > 120 ms, drop the oldest packets until it is back at 40 ms (catch-up). On underrun, play silence and re-buffer. Packets are placed by sample index (modulo 2³², signed): the next 240-sample step is in order; a gap of up to 40 ms (8 packets) is filled with silence; a duplicate or a packet up to 40 ms late is dropped; any larger jump either way is a discontinuity and is queued as is. An audio datagram whose payload is not exactly 960 bytes or whose `fragmentCount` is not 1 is dropped. If STREAM_START carries an audio format the receiver cannot play, it plays video only (no error).
-7. **Video render:** a decoded frame is rendered immediately. It is not scheduled by timestamp.
+7. **Video render:** a decoded frame is rendered immediately. It is not scheduled by timestamp. The picture keeps the stream's aspect ratio: it is fitted into the screen and centred, with black bars where the aspect ratios differ (a 16:10 Mac on a 16:9 TV gets bars left and right). It is never stretched or cropped.
 8. **RECEIVER_REPORT** is sent every 1 s while streaming, over TCP. Counts cover the video stream since the previous report. `received` counts distinct packets (duplicates are not counted), `lost` counts sequence gaps (§4.4). `lateFrames` = frames discarded by freshness (§4.2) **plus** frames discarded by the stale limit (§4.5). `jitterMs` is the mean absolute deviation of video frame inter-arrival times (arrival of a frame's last fragment) from the frame interval implied by their 90 kHz timestamps, over the report period, rounded to ms. `decodeMs` is the mean time from a frame's last fragment arriving to its output buffer being released for render, over frames rendered in the period, rounded to ms. Both are `0` when no frame was rendered in the period. No report is sent while not streaming.
 9. **No video surface:** while the receiver has nowhere to render (for example the app is in the background), declined frames are **not** losses and trigger no `KEYFRAME_REQUEST`. When a surface appears, the receiver sends one `KEYFRAME_REQUEST` at once (still subject to the 250 ms limit).
 10. **Latency metrics (T7.1).** No wire change: each side measures **RTT** from its own `PING` and the matching `PONG` (`now − t`), smoothed as an EWMA with α = 1/8. The TV estimates one-way network delay as RTT/2. The TV debug HUD (toggled by a long press of DPAD center while streaming, hidden by default, never shown to a casual viewer) shows RTT, `decodeMs`, `jitterMs`, rendered fps, received bitrate, loss % and the estimated frame age at render = RTT/2 + receive→render time. The Mac shows the smoothed RTT as a quiet caption in the menu while streaming.

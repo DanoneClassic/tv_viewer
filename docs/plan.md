@@ -96,3 +96,13 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | T7.3 | Resilience: Wi-Fi change, Mac sleep/wake, TV app backgrounded → clean stop and fast reconnect | mac-engineer + tv-engineer | **L** | CP-D |
 | T7.5 | ADR + implementation: back-off after repeated failed pairing windows (each reconnect currently grants 3 more PIN attempts) | tv-engineer | **L** | T2.4 |
 | T7.4 | Packaging: ad-hoc signed `TVCast.app` + `.dmg`; release `.apk`; README for install | tools-engineer | S | CP-D |
+
+## M8 — Field feedback (real TV + Mac)
+
+| id | task | agent | tier | deps |
+|---|---|---|---|---|
+| T8.1 | mac menu rows highlight on hover like a native menu (accent background, white text) | mac-engineer | S | T6.1 |
+| T8.2 | tv picture keeps the stream aspect ratio (fit, centre, black bars; docs/protocol.md §4.7); report the real display mode in HELLO_ACK and TXT `res` instead of 1920x1080 | tv-engineer | M | T4.4 |
+| T8.3 | colour: BT.709 limited range end to end (VUI on the Mac, explicit decoder colour keys on the TV; §3.2) | mac-engineer + tv-engineer | M | T4.4 |
+| T8.4 | ADR-007: TV app starts itself on a user connect from the Mac (foreground service, boot start, HELLO `intent`, no Mac retry after a TV `BYE{user}`) | tv-engineer + mac-engineer | **L** | T7.3 |
+| T8.5 | periodic video delays: keyframe every 10 s; Mac App Nap off while mirroring; TV Wi-Fi low-latency lock while streaming; HUD counts stalls (frame gaps > 100 ms) | mac-engineer + tv-engineer | M | T7.1 |
