@@ -23,7 +23,7 @@ extension SessionHarness {
 }
 
 private var helloWithToken: HelloRequest {
-    HelloRequest(protocolVersion: 1, deviceId: "mac-1", deviceName: "MacBook", pairingToken: Fixture.token)
+    HelloRequest(protocolVersion: 1, deviceId: "mac-1", deviceName: "MacBook", pairingToken: Fixture.token, intent: .reconnect)
 }
 
 /// docs/architecture.md "Resilience (T7.3)": each attempt reconnects to the same TV with the
