@@ -62,3 +62,50 @@ public struct FakeAudioPacketizer: AudioPacketizing {
         return [Data([UInt8(truncatingIfNeeded: audio.presentationTimeUs)])]
     }
 }
+
+/// A running audio stream the test ends by hand: `run()` lasts until cancelled or failed.
+public final class FakeAudioStream: AudioStreaming, @unchecked Sendable {
+    private let lock = NSLock()
+    private var running: CheckedContinuation<Void, Error>?
+    private var ended: Error?
+    private var cancels = 0
+    private let startedSignal: AsyncStream<Void>
+    private let startedSink: AsyncStream<Void>.Continuation
+
+    public init() {
+        (startedSignal, startedSink) = AsyncStream.makeStream(of: Void.self)
+    }
+
+    public func run() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let early = lock.withLock { () -> Error? in
+                    if ended == nil { running = continuation }
+                    return ended
+                }
+                if let early { continuation.resume(throwing: early) }
+                startedSink.yield()
+            }
+        } onCancel: {
+            lock.withLock { cancels += 1 }
+            fail(CancellationError())
+        }
+    }
+
+    /// Waits until `run()` is running.
+    public func started() async {
+        var iterator = startedSignal.makeAsyncIterator()
+        _ = await iterator.next()
+    }
+
+    public func fail(_ error: Error) {
+        let waiting = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+            defer { running = nil }
+            if ended == nil { ended = error }
+            return running
+        }
+        waiting?.resume(throwing: error)
+    }
+
+    public var cancelCount: Int { lock.withLock { cancels } }
+}
