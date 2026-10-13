@@ -4,6 +4,14 @@ import Foundation
 import Testing
 @testable import CastInfrastructure
 
+/// docs/architecture.md: the switch lives only as long as the app; `.forSession` would outlive a
+/// crash until logout. Checked without a display.
+@Suite struct CGDisplayModesOptionTests {
+    @Test func theSwitchLastsOnlyWhileTheAppRuns() {
+        #expect(CGDisplayModes.configureOption == .forAppOnly)
+    }
+}
+
 /// The real display modes (T8.7). Needs a display: skipped, visibly, on a headless Mac (CI).
 /// The switch goes to the current mode only, so the screen of the Mac running the tests does not change.
 @Suite(.enabled(if: CGDisplayModes.mainDisplayHasModes, "needs a display (headless Mac)"))
