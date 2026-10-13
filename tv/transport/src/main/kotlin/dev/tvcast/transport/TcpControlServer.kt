@@ -202,6 +202,8 @@ class TcpControlServer(
         while (running) {
             select {
                 serving.stops.onReceive {
+                    // Presence changes told before the stop still count: the next start serves with them.
+                    drainPresences(serving)
                     apply(SessionEvent.ReceiverStopped)
                     running = false
                 }
@@ -210,6 +212,11 @@ class TcpControlServer(
                 serving.inputs.onReceive { handle(it) }
             }
         }
+    }
+
+    /** Applies every presence change still queued, in order; the stop is served first, so some may wait. */
+    private fun drainPresences(serving: Run) {
+        while (true) apply(serving.presences.tryReceive().getOrNull() ?: return)
     }
 
     private fun acceptLoop(serving: Run, listener: ServerSocket) {
@@ -455,7 +462,11 @@ class TcpControlServer(
         /** [close]'s request to end the session; served before anything else, and the loop's last input. */
         val stops = Channel<Unit>(Channel.CONFLATED)
 
-        /** [setPresence]'s changes, every one in order (they are rare): shown, hidden and shown again must end a session. */
+        /**
+         * [setPresence]'s changes, every one in order (they are rare): shown, hidden and shown again
+         * must end a session. Those still queued when [close] stops the loop are applied before the
+         * stop, so none is lost for the next start.
+         */
         val presences = Channel<SessionEvent>(Channel.UNLIMITED)
 
         @Volatile
