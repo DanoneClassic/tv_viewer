@@ -24,6 +24,7 @@
 "menu.addTV" = "Add TV…";
 "status.streaming" = "Mirroring to %@";
 "status.noAudio" = "The sound stopped. The picture continues.";
+"status.roundTrip" = "Round trip ~%ld ms";
 "action.startMirroring" = "Start mirroring";
 "action.stop" = "Stop";
 "action.cancel" = "Cancel";
