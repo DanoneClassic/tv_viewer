@@ -11,7 +11,7 @@ import org.assertj.core.api.Assertions.assertThat
 
 /**
  * Drives [AudioReceivePath] for audio_receive_path.feature. Packet "A" carries PCM bytes of 1,
- * "B" of 2, so every chunk the player takes can be named: all zero is "silence".
+ * "B" of 2, "C" of 3, so every chunk the player takes can be named: all zero is "silence".
  */
 class AudioReceivePathSteps {
     private lateinit var path: AudioReceivePath
@@ -92,6 +92,6 @@ class AudioReceivePathSteps {
 
     private companion object {
         const val PCM_BYTES = 960
-        val MARKERS = mapOf("silence" to 0.toByte(), "A" to 1.toByte(), "B" to 2.toByte())
+        val MARKERS = mapOf("silence" to 0.toByte(), "A" to 1.toByte(), "B" to 2.toByte(), "C" to 3.toByte())
     }
 }

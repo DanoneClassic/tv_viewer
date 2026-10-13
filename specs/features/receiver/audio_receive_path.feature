@@ -53,3 +53,19 @@ Feature: Audio receive path
     Given an audio receive path
     When the player takes the next chunk
     Then it gets 960 bytes of silence
+
+  Rule: a dropped duplicate or late packet does not move the order; the next one is placed against the last queued packet
+
+  @protocol-3.1 @protocol-4.6
+  Scenario Outline: what is played after packets A, B and C arrive when B is dropped
+    Given an audio receive path that starts playback at once
+    And audio packet A with timestamp <first> has arrived
+    And audio packet B with timestamp <second> has arrived
+    When audio packet C with timestamp <third> arrives
+    Then the player plays <played>
+
+    Examples: B late or duplicate, C placed after A
+      | first | second | third | played           |
+      | 480   | 240    | 720   | A, C             |
+      | 1920  | 0      | 2400  | A, silence, C    |
+      | 240   | 240    | 480   | A, C             |
