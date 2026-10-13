@@ -12,7 +12,7 @@ private struct MirroringRig {
     let driver: SessionDriver
     var updates: AsyncStream<SessionUpdate>.AsyncIterator
 
-    init(factory: FakeMirroringFactory? = FakeMirroringFactory()) {
+    init(factory: FakeMirroringFactory? = FakeMirroringFactory(), autoStart: StreamAutoStart? = nil) {
         self.factory = factory
         let session = SenderSession(
             identity: Fixture.identity,
@@ -20,7 +20,8 @@ private struct MirroringRig {
             proofSigner: FakePairingProofSigner(),
             clock: FakeClock()
         )
-        driver = SessionDriver(session: session, connector: connector, trustSaver: FakeTrustSaver(), mirroring: factory)
+        driver = SessionDriver(
+            session: session, connector: connector, trustSaver: FakeTrustSaver(), mirroring: factory, autoStart: autoStart)
         updates = driver.updates.makeAsyncIterator()
     }
 
@@ -58,6 +59,21 @@ private struct MirroringRig {
 
 @Suite(.timeLimit(.minutes(1)))
 struct SessionDriverMirroringTests {
+    /// "Pick a TV → the screen is on the TV": nobody has to ask for the stream after connecting.
+    @Test func aConnectedTvIsSentStreamStartWithoutAskingTheUser() async {
+        let display = FakeCaptureDisplay(Resolution(width: 1920, height: 1080))
+        var rig = MirroringRig(autoStart: StreamAutoStart(profile: .lowLatency, display: display))
+        let expected = StreamStart(video: Fixture.video, audio: nil)
+
+        await rig.submit(.connectRequested(Fixture.tv))
+        await rig.receive(.connectionEstablished)
+        await rig.receive(.helloAckReceived(Fixture.ack(.ok)))
+        let update = await rig.next { $0.event == .startRequested(expected) }
+
+        #expect(update?.effects == [.sendStreamStart(expected)])
+        #expect(rig.connector.connections[0].sent.last == .sendStreamStart(expected))
+    }
+
     @Test func streamStartedRunsAStreamToTheReceiversMediaPort() async {
         var rig = MirroringRig()
 
