@@ -3,6 +3,8 @@ import Foundation
 import Testing
 import TestSupport
 
+private let capture = AudioCaptureConfiguration(for: AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2))
+
 /// An audio pipeline over fakes, plus its running `run()` task.
 private struct Rig {
     let source: FakeAudioSource
@@ -11,7 +13,7 @@ private struct Rig {
 
     init(source: FakeAudioSource = FakeAudioSource(), packetizer: FakeAudioPacketizer = FakeAudioPacketizer()) {
         self.source = source
-        pipeline = AudioPipeline(source: source, packetizer: packetizer, sender: sender)
+        pipeline = AudioPipeline(source: source, packetizer: packetizer, sender: sender, capture: capture)
     }
 
     /// Runs the pipeline and returns once capture has been started.
@@ -33,6 +35,14 @@ private func failure(of task: Task<Void, Error>) async -> Error? {
 
 @Suite(.timeLimit(.minutes(1)))
 struct AudioPipelineTests {
+    @Test func capturesWithTheConfigurationItWasGiven() async {
+        let rig = Rig()
+        let task = await rig.run()
+
+        #expect(rig.source.configuration == capture)
+        task.cancel()
+    }
+
     @Test func aCapturedBufferIsPacketizedAndSent() async {
         let rig = Rig()
         let task = await rig.run()

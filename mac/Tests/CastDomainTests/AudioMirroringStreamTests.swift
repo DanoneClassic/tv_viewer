@@ -95,7 +95,9 @@ struct AudioMirroringStreamTests {
             video: MirroringPipeline<Int>(
                 source: source, encoder: encoder, packetizer: FakeVideoPacketizer(), sender: sender,
                 capture: capture, bitrate: 12_000_000),
-            audio: AudioPipeline(source: audioSource, packetizer: FakeAudioPacketizer(), sender: sender))
+            audio: AudioPipeline(
+                source: audioSource, packetizer: FakeAudioPacketizer(), sender: sender,
+                capture: AudioCaptureConfiguration(for: AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2))))
         let task = Task { try await stream.run() }
         await source.started()
         await audioSource.started()

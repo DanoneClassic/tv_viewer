@@ -6,6 +6,7 @@ public final class FakeAudioSource: AudioSource, @unchecked Sendable {
     private let lock = NSLock()
     private var sink: AudioSink?
     private var stops = 0
+    private var startedWith: AudioCaptureConfiguration?
     private let startFailure: Error?
     private let startedSignal: AsyncStream<Void>
     private let startedSink: AsyncStream<Void>.Continuation
@@ -15,7 +16,8 @@ public final class FakeAudioSource: AudioSource, @unchecked Sendable {
         (startedSignal, startedSink) = AsyncStream.makeStream(of: Void.self)
     }
 
-    public func start(into sink: AudioSink) async throws {
+    public func start(_ configuration: AudioCaptureConfiguration, into sink: AudioSink) async throws {
+        lock.withLock { startedWith = configuration }
         defer { startedSink.yield() }
         if let startFailure { throw startFailure }
         lock.withLock { self.sink = sink }
@@ -46,6 +48,7 @@ public final class FakeAudioSource: AudioSource, @unchecked Sendable {
         lock.withLock { sink }?.finish()
     }
 
+    public var configuration: AudioCaptureConfiguration? { lock.withLock { startedWith } }
     public var stopCount: Int { lock.withLock { stops } }
 }
 
