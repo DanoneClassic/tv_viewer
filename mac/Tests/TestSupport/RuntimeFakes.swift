@@ -79,3 +79,15 @@ public final class FakeTrustSaver: TrustSaver, @unchecked Sendable {
 
     public var tokens: [String: String] { lock.withLock { saved } }
 }
+
+/// A session log that keeps every entry for inspection.
+public final class FakeSessionLog: SessionLog, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [SessionLogEntry] = []
+
+    public init() {}
+
+    public func record(_ entry: SessionLogEntry) { lock.withLock { recorded.append(entry) } }
+
+    public var entries: [SessionLogEntry] { lock.withLock { recorded } }
+}
