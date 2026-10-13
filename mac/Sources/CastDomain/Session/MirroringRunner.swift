@@ -17,10 +17,11 @@ actor MirroringRunner {
         self.inbound = inbound
     }
 
-    /// `receiver` is the endpoint of the current control connection.
-    func perform(_ effect: SenderEffect, receiver: Endpoint?) async {
+    /// `receiver` is the endpoint of the current control connection, `peer` the address it reached.
+    func perform(_ effect: SenderEffect, receiver: Endpoint?, peer: PeerAddress?) async {
         switch effect {
-        case .startMirroring(let start, let mediaPort): begin(start, receiver: receiver, mediaPort: mediaPort)
+        case .startMirroring(let start, let mediaPort):
+            begin(start, receiver: receiver, peer: peer, mediaPort: mediaPort)
         case .stopMirroring: end()
         case .forceKeyframe: await stream?.forceKeyframe()
         case .sendStreamReconfigure(let video): await setBitrate(video.bitrate)
@@ -29,11 +30,12 @@ actor MirroringRunner {
         }
     }
 
-    private func begin(_ start: StreamStart, receiver: Endpoint?, mediaPort: Int) {
+    private func begin(_ start: StreamStart, receiver: Endpoint?, peer: PeerAddress?, mediaPort: Int) {
         end()
         guard let factory, let receiver else { return }
         do {
-            let made = try factory.makeStream(start, receiver: receiver, mediaPort: mediaPort)
+            let host = try MediaHostSelection.choose(resolved: peer, endpoint: receiver)
+            let made = try factory.makeStream(start, host: host, mediaPort: mediaPort)
             stream = made
             adaptation = StreamAdaptation(video: start.video)
             running = Task { [inbound] in

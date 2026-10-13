@@ -11,12 +11,15 @@ public enum ControlChannelError: Error, Equatable, Sendable {
 /// The Mac's control connection to one receiver (docs/protocol.md §2): TCP with TCP_NODELAY,
 /// frames encoded by ControlFrameCodec and decoded by ControlFrameDecoder. A thin shell over
 /// NWConnection; ControlLink decides what every callback means.
-/// Unchecked Sendable: `link` and `sink` are only touched on `queue`, where NWConnection calls back.
+/// Unchecked Sendable: `link` and `sink` are only touched on `queue`, where NWConnection calls back;
+/// `peer` is written on `queue` and read from anywhere, under `peerLock`.
 public final class NWControlChannel: @unchecked Sendable {
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "dev.tvcast.control-channel")
     private var link = ControlLink()
     private var sink: AsyncStream<ControlChannelEvent>.Continuation?
+    private let peerLock = NSLock()
+    private var peer: PeerAddress?
 
     public init(endpoint: Endpoint) {
         connection = NWConnection(
@@ -29,13 +32,28 @@ public final class NWControlChannel: @unchecked Sendable {
         connection.parameters.defaultProtocolStack.transportProtocol
     }
 
+    /// The address the connection reached (what a Bonjour service name resolved to), or nil until
+    /// it is ready. Captured on `queue` when the connection becomes ready, before `connected` is
+    /// emitted, and read from any thread under `peerLock`.
+    public func resolvedPeer() -> PeerAddress? {
+        peerLock.withLock { peer }
+    }
+
+    private func capturePeer(in state: NWConnection.State) {
+        guard case .ready = state, case .hostPort(let host, _)? = connection.currentPath?.remoteEndpoint else { return }
+        peerLock.withLock { peer = PeerAddress(host) }
+    }
+
     /// Connects and reports what happens on the connection; call once.
     public func start() -> AsyncStream<ControlChannelEvent> {
         let (stream, continuation) = AsyncStream.makeStream(of: ControlChannelEvent.self)
         continuation.onTermination = { [weak self] _ in self?.close() }
         queue.async { [self] in
             sink = continuation
-            connection.stateUpdateHandler = { [self] state in perform(link.stateChanged(state)) }
+            connection.stateUpdateHandler = { [self] state in
+                capturePeer(in: state)
+                perform(link.stateChanged(state))
+            }
             connection.start(queue: queue)
         }
         return stream

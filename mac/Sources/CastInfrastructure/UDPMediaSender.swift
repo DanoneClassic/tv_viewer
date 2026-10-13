@@ -33,9 +33,9 @@ public final class UDPMediaSender: MediaSender, @unchecked Sendable {
     private let lock = NSLock()
     private var closed = false
 
-    public init(host: String, port: UInt16) {
+    public init(host: NWEndpoint.Host, port: UInt16) {
         connection = NWConnection(
-            host: NWEndpoint.Host(host), port: NWEndpoint.Port(integerLiteral: port), using: UDPMediaSetup.parameters())
+            host: host, port: NWEndpoint.Port(integerLiteral: port), using: UDPMediaSetup.parameters())
         connection.start(queue: DispatchQueue(label: "dev.tvcast.media-sender", qos: .userInteractive))
     }
 

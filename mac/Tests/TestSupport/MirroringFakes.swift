@@ -223,12 +223,12 @@ public final class FakeMirroringStream: MirroringStream, @unchecked Sendable {
 public final class FakeMirroringFactory: MirroringFactory, @unchecked Sendable {
     public struct Request: Sendable, Equatable {
         public let start: StreamStart
-        public let receiver: Endpoint
+        public let host: PeerAddress
         public let mediaPort: Int
 
-        public init(start: StreamStart, receiver: Endpoint, mediaPort: Int) {
+        public init(start: StreamStart, host: PeerAddress, mediaPort: Int) {
             self.start = start
-            self.receiver = receiver
+            self.host = host
             self.mediaPort = mediaPort
         }
     }
@@ -239,10 +239,10 @@ public final class FakeMirroringFactory: MirroringFactory, @unchecked Sendable {
 
     public init(failingWith failure: Error? = nil) { self.failure = failure }
 
-    public func makeStream(_ start: StreamStart, receiver: Endpoint, mediaPort: Int) throws -> any MirroringStream {
+    public func makeStream(_ start: StreamStart, host: PeerAddress, mediaPort: Int) throws -> any MirroringStream {
         if let failure { throw failure }
         let stream = FakeMirroringStream()
-        lock.withLock { made.append((Request(start: start, receiver: receiver, mediaPort: mediaPort), stream)) }
+        lock.withLock { made.append((Request(start: start, host: host, mediaPort: mediaPort), stream)) }
         return stream
     }
 

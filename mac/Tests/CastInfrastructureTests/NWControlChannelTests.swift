@@ -46,6 +46,21 @@ private struct Connected {
         link.channel.close()
     }
 
+    /// The peer is captured before `connected` is emitted, so a session reacting to the event can ask.
+    @Test func thePeerIsKnownWhenTheConnectedEventArrives() async throws {
+        let link = try await Connected.open()
+
+        #expect(link.channel.resolvedPeer()?.host == "127.0.0.1")
+        link.channel.close()
+    }
+
+    @Test func thereIsNoPeerBeforeTheConnectionIsReady() async throws {
+        let listener = try await LoopbackListener.start()
+        let channel = NWControlChannel(endpoint: .hostPort(host: "127.0.0.1", port: listener.port))
+
+        #expect(channel.resolvedPeer() == nil)
+    }
+
     @Test func tcpNoDelayIsSetOnTheConnection() async throws {
         let link = try await Connected.open()
         let tcp = link.channel.transportOptions as? NWProtocolTCP.Options

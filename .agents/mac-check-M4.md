@@ -34,3 +34,20 @@ Domain parts pass 242 tests on Linux (CastDomain, CastProtocol minus PairingProo
 - Same file `:8`: the `.enabled(if:)` trait skips on a headless runner; run with a display attached.
 - Line refs above: KEYFRAME_REQUEST is `MirroringRunner.swift:25`, `setBitrate` is `:64-70`.
 - Product gap (M6): no UI action resubmits `start`, so after a TV-side `STREAM_STOP` the user can only disconnect.
+
+# Mac check for T4.6 (media host for Bonjour-discovered TVs; branch `feature/T4.6-media-host`)
+
+Domain parts pass 248 tests on Linux (CastDomain, CastProtocol minus PairingProof, MediaDestination). The Network.framework code and the Mac-only tests were only syntax-checked (`swiftc -parse`).
+
+Design: `ControlConnection.resolvedPeer() -> PeerAddress?` (domain port). `PeerAddress` carries the host text plus the adapter's own `NWEndpoint.Host` (opaque `native`), so an IPv6 link-local scope (`fe80::1%en0`) is never round-tripped through a string. `MediaHostSelection.choose` (domain): resolved peer, else the manual endpoint's host, else `receiverNotResolved` (session fails with `failure.mirroring`). No IPv4-over-IPv6 preference: the connection already settled on one address (connection racing), media follows the same path. `MirroringFactory.makeStream` now takes `host: PeerAddress` instead of the endpoint.
+
+1. `make test-mac arch crap` — the only new Mac-only code:
+   - `PeerAddress+Network.swift` (`NWEndpoint.Host.debugDescription` as the host text; confirm it prints `fe80::1%lo0` with the scope, and `PeerAddressNetworkTests` equality `PeerAddress(host).networkHost == host`).
+   - `NWControlChannel.swift` `capturePeer(in:)`: pattern `case .hostPort(let host, _)? = connection.currentPath?.remoteEndpoint`, run on `queue` in `stateUpdateHandler` on `.ready` before `connected` is emitted; `resolvedPeer()` reads a lock-protected field. New `NWControlChannelTests`: peer known once `.connected` arrived, nil before start.
+   - `NWControlConnectorTests`: `resolvedPeer()?.host == "127.0.0.1"` after `.connectionEstablished`, and `nil` after a refused connection (the peer is captured only on `.ready`).
+   - `UDPMediaSender.init(host: NWEndpoint.Host, port:)` (existing tests pass string literals, which still compile).
+   - `MacMirroringFactoryTests` (rewritten: host pipeline, invalid port 0 refused).
+2. End to end: `make emu-up emu-link tv-install`, pick the TV from the menu bar list (Bonjour, not manual): mirroring must start (no `failure.mirroring`). Check with `log stream --predicate 'subsystem == "dev.tvcast"'` or Wireshark that the UDP goes to the address of the control connection.
+3. Real TV on Wi-Fi: if Bonjour resolves to an IPv6 link-local address, UDP must still reach it (scope kept). If `currentPath?.remoteEndpoint` at `.ready` is not `.hostPort` for a service connection on some macOS version, log `connection.currentPath?.remoteEndpoint` and fall back to resolving the service through `NWBrowser` results.
+
+Known gap closed: Bonjour-discovered TVs failed with `.mirroring` (no UDP host).

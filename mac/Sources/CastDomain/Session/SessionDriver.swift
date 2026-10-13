@@ -81,7 +81,8 @@ private actor SessionWorker {
         let effects = session.handle(event)
         for effect in effects {
             await perform(effect)
-            await media.perform(effect, receiver: endpoint)
+            let peer = effect.startsMirroring ? connection?.resolvedPeer() : nil
+            await media.perform(effect, receiver: endpoint, peer: peer)
         }
         outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
         if let next = autoStart?.event(from: previous, to: session.state) { inbound.yield(next) }
@@ -124,6 +125,12 @@ private actor SessionWorker {
 }
 
 private extension SenderEffect {
+    /// Only this effect needs the peer address, so the connection is asked only then.
+    var startsMirroring: Bool {
+        if case .startMirroring = self { return true }
+        return false
+    }
+
     /// Effects that become a control frame; the rest is for the UI or the mirroring pipeline.
     var isFrame: Bool {
         switch self {

@@ -5,15 +5,23 @@ import TestSupport
 
 private let mediaPort = 47801
 
+private let serviceTv = TVDevice(
+    id: "tv-1", name: "Living Room TV", model: nil, endpoint: .service(name: "Living Room TV"),
+    maxResolution: nil, videoCodecs: ["h264"], source: .discovered)
+
 /// A driver whose session reaches `streaming`, with a fake mirroring factory.
 private struct MirroringRig {
-    let connector = FakeControlConnector()
+    let connector: FakeControlConnector
     let factory: FakeMirroringFactory?
     let driver: SessionDriver
     var updates: AsyncStream<SessionUpdate>.AsyncIterator
 
-    init(factory: FakeMirroringFactory? = FakeMirroringFactory(), autoStart: StreamAutoStart? = nil) {
+    init(
+        factory: FakeMirroringFactory? = FakeMirroringFactory(), autoStart: StreamAutoStart? = nil,
+        resolvedPeer: PeerAddress? = nil
+    ) {
         self.factory = factory
+        connector = FakeControlConnector(resolvedPeer: resolvedPeer)
         let session = SenderSession(
             identity: Fixture.identity,
             trustStore: InMemoryTrustStore(),
@@ -46,8 +54,8 @@ private struct MirroringRig {
     }
 
     /// Connects, starts the stream and lets the receiver answer STREAM_STARTED.
-    mutating func startStreaming() async {
-        await submit(.connectRequested(Fixture.tv))
+    mutating func startStreaming(to tv: TVDevice = Fixture.tv) async {
+        await submit(.connectRequested(tv))
         await receive(.connectionEstablished)
         await receive(.helloAckReceived(Fixture.ack(.ok)))
         await submit(.startRequested(Fixture.config))
@@ -80,9 +88,38 @@ struct SessionDriverMirroringTests {
         await rig.startStreaming()
 
         #expect(rig.factory?.requests == [
-            FakeMirroringFactory.Request(start: Fixture.config, receiver: Fixture.tv.endpoint, mediaPort: mediaPort),
+            FakeMirroringFactory.Request(start: Fixture.config, host: PeerAddress(host: "192.168.1.20"), mediaPort: mediaPort),
         ])
         #expect(await rig.stream?.nextAction() == .started)
+    }
+
+    /// A Bonjour TV is known by name only; the media goes to the address its control connection resolved.
+    @Test func aDiscoveredTvGetsItsMediaAtTheResolvedPeer() async {
+        let peer = PeerAddress(host: "fe80::1%en0")
+        var rig = MirroringRig(resolvedPeer: peer)
+
+        await rig.startStreaming(to: serviceTv)
+
+        #expect(rig.factory?.requests == [FakeMirroringFactory.Request(start: Fixture.config, host: peer, mediaPort: mediaPort)])
+    }
+
+    @Test func aResolvedPeerWinsOverTheManualHost() async {
+        let peer = PeerAddress(host: "10.0.0.7")
+        var rig = MirroringRig(resolvedPeer: peer)
+
+        await rig.startStreaming()
+
+        #expect(rig.factory?.requests.first?.host == peer)
+    }
+
+    @Test func aDiscoveredTvWithoutAResolvedPeerFailsTheSessionWithoutBuildingAStream() async {
+        var rig = MirroringRig()
+        await rig.startStreaming(to: serviceTv)
+
+        let update = await rig.next { $0.event == .mirroringFailed }
+
+        #expect(update?.state == .failed(.mirroring))
+        #expect(rig.factory?.requests == [])
     }
 
     @Test func stoppingTheSessionCancelsTheRunningStream() async {
