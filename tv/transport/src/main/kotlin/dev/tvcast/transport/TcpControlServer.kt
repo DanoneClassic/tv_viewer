@@ -3,6 +3,7 @@ package dev.tvcast.transport
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.PairingBackoff
 import dev.tvcast.domain.ReceiverNotice
+import dev.tvcast.domain.ReceiverPresence
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
@@ -82,6 +83,9 @@ class TcpControlServer(
      * kept here rather than in the per-session state. Same thread rule as [current].
      */
     private var backoff = PairingBackoff()
+
+    /** Whether the TV app is shown (ADR-007), receiver-wide like [backoff]. Same thread rule as [current]. */
+    private var presence = ReceiverPresence.SHOWN
 
     /**
      * The sockets, threads and queues of one period of serving, from [start] to [close]. The app
@@ -287,9 +291,10 @@ class TcpControlServer(
         var notice: ReceiverNotice? = null
         var next: SessionEvent? = event
         while (next != null) {
-            val transition = session.transition(state, next, clock.nowMs(), backoff)
+            val transition = session.transition(state, next, clock.nowMs(), backoff, presence)
             state = transition.state
             backoff = transition.backoff
+            presence = transition.presence
             transition.notice?.let { notice = it }
             next = executeUntilAnswered(transition.effects, newcomer)
         }

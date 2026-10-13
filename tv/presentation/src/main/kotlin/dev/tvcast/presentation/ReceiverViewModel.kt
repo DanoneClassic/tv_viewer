@@ -183,7 +183,9 @@ class ReceiverViewModel(
         is SessionState.Streaming -> ReceiverUiState.Streaming(hintVisible, hud = if (hudVisible) ReceiverUiState.Hud(latestMetrics) else null)
         is SessionState.ShowingPin -> ReceiverUiState.Pairing(current.pin, current.senderName)
         is SessionState.Connected -> ReceiverUiState.Connected
-        SessionState.Advertising, is SessionState.Handshaking -> error ?: ReceiverUiState.Idle(deviceName)
+        // A sender waiting for the app to come forward (ADR-007) is answered as soon as it is shown.
+        SessionState.Advertising, is SessionState.Handshaking, is SessionState.AwaitingForeground ->
+            error ?: ReceiverUiState.Idle(deviceName)
     }
 
     private fun isIdle(current: SessionState) = current is SessionState.Advertising || current is SessionState.Handshaking
