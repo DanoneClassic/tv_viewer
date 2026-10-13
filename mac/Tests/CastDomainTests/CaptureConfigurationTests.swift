@@ -47,3 +47,32 @@ struct CaptureConfigurationTests {
         #expect(CaptureConfiguration(for: config, displayId: 7).displayId == 7)
     }
 }
+
+@Suite
+struct CaptureDisplayChoiceTests {
+    private static let main: UInt32 = 1
+    private static let config = StreamConfig(
+        codec: "h264", resolution: Resolution(width: 1920, height: 1080), fps: 60,
+        bitrate: 12_000_000, maxBitrate: 12_000_000)
+
+    @Test(arguments: [
+        ([UInt32(4), 1, 7], UInt32(1)),
+        ([4, 7], 4),
+        ([], nil),
+    ] as [([UInt32], UInt32?)])
+    func withoutAChoiceTheMainDisplayIsCapturedOrElseTheFirst(available: [UInt32], chosen: UInt32?) {
+        let capture = CaptureConfiguration(for: Self.config)
+
+        #expect(capture.display(among: available, main: Self.main) == chosen)
+    }
+
+    @Test(arguments: [
+        ([UInt32(4), 1, 7], UInt32(7)),
+        ([4, 1], nil),
+    ] as [([UInt32], UInt32?)])
+    func aChosenDisplayIsCapturedOnlyWhileItIsConnected(available: [UInt32], chosen: UInt32?) {
+        let capture = CaptureConfiguration(for: Self.config, displayId: 7)
+
+        #expect(capture.display(among: available, main: Self.main) == chosen)
+    }
+}
