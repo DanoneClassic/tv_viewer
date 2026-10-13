@@ -19,6 +19,7 @@ public final class SessionDriver: Sendable {
     /// Without `mirroring`, the stream effects reach no pipeline (the session still runs).
     /// Without `autoStart`, a connected session waits for `startRequested`.
     /// `power` and `network` feed sleep, wake and network path updates to the session.
+    /// `log` gets one entry per update that did something (T8.6).
     public init(
         session: SenderSession,
         connector: any ControlConnector,
@@ -26,14 +27,15 @@ public final class SessionDriver: Sendable {
         mirroring: (any MirroringFactory)? = nil,
         autoStart: StreamAutoStart? = nil,
         power: (any SystemPowerEvents)? = nil,
-        network: (any NetworkPathEvents)? = nil
+        network: (any NetworkPathEvents)? = nil,
+        log: (any SessionLog)? = nil
     ) {
         let (events, inbound) = AsyncStream.makeStream(of: SenderEvent.self)
         let (updates, outbound) = AsyncStream.makeStream(of: SessionUpdate.self)
         let worker = SessionWorker(
             session: session, connector: connector, trustSaver: trustSaver,
             media: MirroringRunner(factory: mirroring, inbound: inbound), autoStart: autoStart,
-            inbound: inbound, outbound: outbound
+            inbound: inbound, outbound: outbound, log: log
         )
         Task {
             for await event in events { await worker.process(event) }
@@ -77,6 +79,7 @@ private actor SessionWorker {
     private let autoStart: StreamAutoStart?
     private let inbound: AsyncStream<SenderEvent>.Continuation
     private let outbound: AsyncStream<SessionUpdate>.Continuation
+    private let log: (any SessionLog)?
     private var connection: (any ControlConnection)?
     private var relay: Task<Void, Never>?
     /// Where the current control connection goes; the media stream goes to the same receiver.
@@ -89,8 +92,10 @@ private actor SessionWorker {
         media: MirroringRunner,
         autoStart: StreamAutoStart?,
         inbound: AsyncStream<SenderEvent>.Continuation,
-        outbound: AsyncStream<SessionUpdate>.Continuation
+        outbound: AsyncStream<SessionUpdate>.Continuation,
+        log: (any SessionLog)?
     ) {
+        self.log = log
         self.session = session
         self.connector = connector
         self.trustSaver = trustSaver
@@ -104,6 +109,7 @@ private actor SessionWorker {
         guard let event = planned(received) else { return }
         let previous = session.state
         let effects = session.handle(event)
+        record(SessionLogEntry(event: event, from: previous, to: session.state, effects: effects))
         for effect in effects {
             await perform(effect)
             let peer = effect.startsMirroring ? connection?.resolvedPeer() : nil
@@ -111,6 +117,11 @@ private actor SessionWorker {
         }
         outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
         if let next = autoStart?.event(from: previous, to: session.state) { inbound.yield(next) }
+    }
+
+    private func record(_ entry: SessionLogEntry) {
+        guard !entry.isQuiet else { return }
+        log?.record(entry)
     }
 
     /// The event the session should handle: a user's request for a stream becomes a planned
