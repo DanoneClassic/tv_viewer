@@ -15,7 +15,8 @@ private let teardownByState: [String: [SenderEffect]] = [
 private let connectedStates = ["handshaking", "awaitingPin", "pairing", "ready", "streaming"]
 
 @Suite struct SenderSessionEndingTests {
-    @Test(arguments: connectedStates)
+    /// In `handshaking` a BYE user means the TV app is not open (ADR-007, SenderSessionTvAppClosedTests).
+    @Test(arguments: connectedStates.filter { $0 != "handshaking" })
     func byeUserFromAnyConnectedStateUndoesItAndReturnsToIdle(stateName: String) throws {
         var harness = SessionHarness()
         try harness.drive(to: stateName)

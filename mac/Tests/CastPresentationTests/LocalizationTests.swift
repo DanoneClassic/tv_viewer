@@ -32,7 +32,7 @@ import TestSupport
     }
 
     @Test func failureKeysAreAllListed() {
-        let failures: [SessionFailure] = [.connection, .timeout, .versionMismatch, .pairingFailed, .protocolError, .busy, .mirroring]
+        let failures: [SessionFailure] = [.connection, .timeout, .versionMismatch, .pairingFailed, .protocolError, .busy, .mirroring, .tvAppNotOpen]
         #expect(Set(failures.map(\.messageKey)).isSubset(of: Set(L10n.allKeys)))
     }
 }
