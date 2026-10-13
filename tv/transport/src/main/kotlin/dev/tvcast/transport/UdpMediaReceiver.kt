@@ -2,6 +2,7 @@ package dev.tvcast.transport
 
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
+import dev.tvcast.protocol.ReassembledFrame
 import dev.tvcast.protocol.VideoFrameSink
 import dev.tvcast.protocol.VideoReceivePath
 import java.io.IOException
@@ -40,20 +41,32 @@ class UdpMediaReceiver(
     @Volatile
     private var receiveThread: Thread? = null
 
+    /** Opens the media port for a new stream (closing a running one first) and returns it. */
     override fun start(config: StreamConfig): Int {
+        stop()
         val bound = DatagramSocket(InetSocketAddress(address, port))
         socket = bound
         video.start(config.video)
-        val path = VideoReceivePath(video)
+        val path = VideoReceivePath(::offerToDecoder)
         receiveThread = thread(name = "tvcast-media-receive", isDaemon = true) { receiveLoop(bound, path) }
         return bound.localPort
     }
 
+    /** Closes the port and waits for the receive thread, so the decoder is offered nothing after it stops. */
     override fun stop() {
-        socket?.close()
+        val running = socket ?: return
+        running.close()
         receiveThread?.join()
         socket = null
         receiveThread = null
+        video.stop()
+    }
+
+    /** A decoder that throws (e.g. a codec error) loses that frame like any undecodable one; the loop goes on. */
+    private fun offerToDecoder(frame: ReassembledFrame): Boolean = try {
+        video.offer(frame)
+    } catch (e: Exception) {
+        false
     }
 
     private fun receiveLoop(socket: DatagramSocket, path: VideoReceivePath) {
