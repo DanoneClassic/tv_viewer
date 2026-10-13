@@ -25,9 +25,10 @@ import dev.tvcast.domain.SessionState.Streaming
 
 /**
  * The receiver's session state machine (docs/architecture.md "ReceiverSession (TV)",
- * docs/protocol.md §2.3–2.4) as a pure function: `(state, event, now) → (state, effects)`.
+ * docs/protocol.md §2.3–2.4) as a pure function: `(state, event, now, backoff) → (state, effects, backoff)`.
  *
- * It holds no mutable state and reads no clock: the caller keeps the current state,
+ * It holds no mutable state and reads no clock: the caller keeps the current state (and the
+ * receiver-wide [PairingBackoff], which outlives every session),
  * feeds every control-channel event plus a periodic [SessionEvent.Tick] with a
  * monotonic `now` in ms, and executes the returned [Effect]s through its adapters.
  * Each state has its own small handler; events shared by all live states (BYE, disconnect,
@@ -46,13 +47,15 @@ class ReceiverSession(
 ) {
     /**
      * [backoff] is the receiver-wide pairing back-off (docs/protocol.md §2.4) as the previous
-     * transition left it; the caller keeps [Transition.backoff] for the next call, across sessions.
+     * transition left it (a fresh receiver starts from `PairingBackoff()`); the caller keeps
+     * [Transition.backoff] for the next call, across sessions. It has no default, so no caller can
+     * drop it by accident.
      */
     fun transition(
         state: SessionState,
         event: SessionEvent,
         now: Long,
-        backoff: PairingBackoff = PairingBackoff(),
+        backoff: PairingBackoff,
     ): Transition {
         val current = backoff.asOf(now)
         val result = when (event) {
