@@ -12,9 +12,12 @@
          no analytics, no update checks. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- The default network's addresses, to advertise again on a network change (T7.3). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
+        android:name=".TvCastApplication"
         android:allowBackup="false"
         android:banner="@drawable/banner"
         android:icon="@android:drawable/sym_def_app_icon"

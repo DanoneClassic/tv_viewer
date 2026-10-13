@@ -46,7 +46,14 @@ class ServerFixture(
         ticker = ticker,
     )
 
-    val port: Int = server.start(port = 0, address = InetAddress.getLoopbackAddress())
+    /** Where senders connect; a [restart] moves it to a fresh ephemeral port. */
+    var port: Int = server.start(port = 0, address = InetAddress.getLoopbackAddress())
+        private set
+
+    /** Starts the same (closed) server again, as the app does when it is back in the foreground. */
+    fun restart() {
+        port = server.start(port = 0, address = InetAddress.getLoopbackAddress())
+    }
 
     fun connect(): TestSender = TestSender(port)
 

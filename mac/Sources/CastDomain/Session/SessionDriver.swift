@@ -13,15 +13,20 @@ public struct SessionUpdate: Sendable, Equatable {
 public final class SessionDriver: Sendable {
     public let updates: AsyncStream<SessionUpdate>
     private let inbound: AsyncStream<SenderEvent>.Continuation
+    /// Relay sleep, wake and path updates; cancelled with the driver, which ends those streams.
+    private let relays: [Task<Void, Never>]
 
     /// Without `mirroring`, the stream effects reach no pipeline (the session still runs).
     /// Without `autoStart`, a connected session waits for `startRequested`.
+    /// `power` and `network` feed sleep, wake and network path updates to the session.
     public init(
         session: SenderSession,
         connector: any ControlConnector,
         trustSaver: any TrustSaver,
         mirroring: (any MirroringFactory)? = nil,
-        autoStart: StreamAutoStart? = nil
+        autoStart: StreamAutoStart? = nil,
+        power: (any SystemPowerEvents)? = nil,
+        network: (any NetworkPathEvents)? = nil
     ) {
         let (events, inbound) = AsyncStream.makeStream(of: SenderEvent.self)
         let (updates, outbound) = AsyncStream.makeStream(of: SessionUpdate.self)
@@ -36,9 +41,28 @@ public final class SessionDriver: Sendable {
         }
         self.updates = updates
         self.inbound = inbound
+        relays = [
+            Self.relay(power?.events(), as: \.sessionEvent, into: inbound),
+            Self.relay(network?.paths(), as: SenderEvent.networkPathUpdated, into: inbound),
+        ].compactMap { $0 }
     }
 
-    deinit { inbound.finish() }
+    /// Submits what `source` reports, translated by `event`, until the source ends.
+    private static func relay<Element: Sendable>(
+        _ source: AsyncStream<Element>?,
+        as event: @escaping @Sendable (Element) -> SenderEvent,
+        into inbound: AsyncStream<SenderEvent>.Continuation
+    ) -> Task<Void, Never>? {
+        guard let source else { return nil }
+        return Task {
+            for await element in source { inbound.yield(event(element)) }
+        }
+    }
+
+    deinit {
+        relays.forEach { $0.cancel() }
+        inbound.finish()
+    }
 
     public func submit(_ event: SenderEvent) {
         _ = inbound.yield(event)

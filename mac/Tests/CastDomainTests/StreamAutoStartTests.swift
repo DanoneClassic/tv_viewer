@@ -90,3 +90,28 @@ private let paired = SenderEvent.pairResultReceived(PairResult(ok: true, pairing
         #expect(autoStart().event(from: previous, to: state) == start(Resolution(width: 1662, height: 1080), audio: nil))
     }
 }
+
+/// docs/architecture.md "Resilience (T7.3)": a successful retry streams again only if the lost
+/// session was streaming; a TV that had stopped the stream stays connected without one.
+@Suite struct StreamAutoStartResumeTests {
+    @Test(arguments: [("streaming", true), ("ready", false)])
+    func aSuccessfulRetryResumesOnlyAStreamThatWasRunning(lostFrom: String, resumes: Bool) throws {
+        var harness = try lostHarness(from: lostFrom)
+        harness.tick(at: 500)
+        harness.send(.connectionEstablished)
+        let previous = harness.session.state
+        harness.send(ackOk)
+
+        let event = autoStart().event(from: previous, to: harness.session.state)
+
+        #expect(event == (resumes ? start(Resolution(width: 1662, height: 1080)) : nil))
+    }
+
+    @Test func aRetryThatHasNotConnectedStartsNothing() throws {
+        var harness = try lostHarness()
+        let previous = harness.session.state
+        harness.tick(at: 500)
+
+        #expect(autoStart().event(from: previous, to: harness.session.state) == nil)
+    }
+}

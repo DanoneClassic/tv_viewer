@@ -103,6 +103,7 @@ func stateLabel(_ state: SenderState) -> String {
     case .pairing: return "pairing"
     case .ready: return "ready"
     case .streaming: return "streaming"
+    case .reconnecting: return "reconnecting"
     case .failed(let failure): return "failed(\(failureLabel(failure)))"
     }
 }

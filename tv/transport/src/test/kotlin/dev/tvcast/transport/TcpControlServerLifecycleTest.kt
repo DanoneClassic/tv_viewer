@@ -23,8 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class TcpControlServerLifecycleTest {
 
+    /** docs/architecture.md "Resilience (T7.3)": the sender hears why at once instead of waiting out the heartbeat. */
     @Test
-    fun `closing the server disconnects the active sender`() {
+    fun `closing the server says BYE user to the active sender and disconnects it`() {
         val fixture = ServerFixture(trustStore = InMemoryTrustStore("mac-a" to "token-a"))
         fixture.connect().use { sender ->
             sender.send(ControlMessage.Hello(1, "mac-a", "MacBook A", "token-a"))
@@ -33,7 +34,7 @@ class TcpControlServerLifecycleTest {
 
             fixture.close()
 
-            assertThat(sender.receiveUntilClosed()).isEmpty()
+            assertThat(sender.receiveUntilClosed()).containsExactly(ControlMessage.Bye("user"))
         }
     }
 
@@ -51,6 +52,7 @@ class TcpControlServerLifecycleTest {
 
             assertThat(fixture.media.stops).isEqualTo(1)
             assertThat(fixture.server.state.value).isEqualTo(SessionState.Advertising)
+            assertThat(sender.receiveUntilClosed()).containsExactly(ControlMessage.Bye("user"))
         }
     }
 
@@ -105,6 +107,7 @@ class TcpControlServerLifecycleTest {
         fixture.close()
 
         assertThat(sender.closed).isTrue()
+        assertThat(sender.sent.last()).isEqualTo(ControlMessage.Bye("user"))
         assertThat(fixture.server.state.value).isEqualTo(SessionState.Advertising)
     }
 

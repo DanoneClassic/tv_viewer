@@ -379,6 +379,23 @@ Feature: Receiver session state machine
     Then the session moves to state advertising
     And client B is hung up on without a reply
 
+  Rule: the receiver stopping (the TV app leaves the foreground, docs/architecture.md "Resilience (T7.3)")
+    says goodbye to the active sender with BYE user, so it stops at once instead of waiting out the heartbeat
+
+  @resilience
+  Scenario Outline: the receiver stopping ends an active session with BYE user, undoing whatever that state started
+    Given the receiver session is in state <state>
+    When the receiver stops
+    Then the session moves to state advertising
+    And the effect is <effect>
+
+    Examples: stopping from the handshake through streaming
+      | state       | effect                                      |
+      | handshaking | BYE with reason user is sent                |
+      | showingPin  | BYE with reason user is sent, PIN is hidden |
+      | connected   | BYE with reason user is sent                |
+      | streaming   | BYE with reason user is sent, media stopped |
+
   Rule: any state other than showingPin returns to advertising on BYE or on a 3 s heartbeat timeout;
     the PIN wait (showingPin) is exempt from the 3 s heartbeat and instead uses its own 120 s timeout
     (docs/protocol.md §2.3 "Handshake timeout": "The wait for the PIN is exempt from timeouts.")

@@ -12,6 +12,8 @@ public enum MenuPhase: Sendable, Equatable {
     case connected(deviceName: String)
     /// The screen is being sent to the TV.
     case streaming(deviceName: String)
+    /// The connection was lost; it is being tried again.
+    case reconnecting(deviceName: String)
     case failed(SessionFailure)
 
     init(state: SenderState) {
@@ -22,6 +24,7 @@ public enum MenuPhase: Sendable, Equatable {
         case .pairing(let pending): self = .pairing(deviceName: pending.tv.name, attemptsLeft: pending.attemptsLeft, isChecking: true)
         case .ready(let link): self = .connected(deviceName: link.tv.name)
         case .streaming(let link, _): self = .streaming(deviceName: link.tv.name)
+        case .reconnecting(let retry): self = .reconnecting(deviceName: retry.tv.name)
         case .failed(let failure): self = .failed(failure)
         }
     }
@@ -61,7 +64,8 @@ public final class MenuBarViewModel {
     private var directory = DeviceDirectory()
     private let browser: any DeviceBrowser
     private let driver: SessionDriver
-    private var tasks: [Task<Void, Never>] = []
+    private var following: Task<Void, Never>?
+    private var browsing: Task<Void, Never>?
 
     public init(browser: any DeviceBrowser, driver: SessionDriver) {
         self.browser = browser
@@ -70,23 +74,35 @@ public final class MenuBarViewModel {
 
     /// Starts discovery and follows the session; call once.
     public func start() {
-        let browsing = browser.start()
         let updates = driver.updates
-        tasks = [
-            Task { [weak self] in
-                for await event in browsing where !Task.isCancelled { self?.apply(event) }
-            },
-            // A stream hands out what it already buffered even after cancellation, so check here.
-            Task { [weak self] in
-                for await update in updates where !Task.isCancelled { self?.apply(update) }
-            },
-        ]
+        browse()
+        // A stream hands out what it already buffered even after cancellation, so check here.
+        following = Task { [weak self] in
+            for await update in updates where !Task.isCancelled { self?.apply(update) }
+        }
     }
 
     public func stop() {
         browser.stop()
-        tasks.forEach { $0.cancel() }
-        tasks = []
+        browsing?.cancel()
+        following?.cancel()
+        browsing = nil
+        following = nil
+    }
+
+    private func browse() {
+        let events = browser.start()
+        browsing = Task { [weak self] in
+            for await event in events where !Task.isCancelled { self?.apply(event) }
+        }
+    }
+
+    /// The TVs found on the old network may be gone or have moved: browse again from scratch.
+    private func restartDiscovery() {
+        browser.stop()
+        browsing?.cancel()
+        apply(.reset)
+        browse()
     }
 
     public func connect(to device: TVDevice) {
@@ -140,6 +156,7 @@ public final class MenuBarViewModel {
     }
 
     private func apply(_ update: SessionUpdate) {
+        if update.effects.contains(.restartDiscovery) { restartDiscovery() }
         phase = MenuPhase(state: update.state)
         audioLost = phase.isStreaming && (audioLost || update.effects.contains(.reportAudioFailure))
         roundTripMs = phase.isStreaming ? (update.effects.roundTripMs ?? roundTripMs) : nil

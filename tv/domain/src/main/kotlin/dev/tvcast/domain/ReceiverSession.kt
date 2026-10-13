@@ -63,7 +63,7 @@ class ReceiverSession(
         val next = when (event) {
             SecondClientConnected -> secondClient(state, now)
             ParkedClientAdmitted -> Next(state.withParked(null))
-            ReceiverStopped -> Next(Advertising, state.teardown + dropParked(state))
+            ReceiverStopped -> stopped(state)
             else -> {
                 val ended = active(state, event, now, current)
                 parkedAfter(state.parkedSince, event, ended, now).copy(wasLost = isLost(state, event, ended.state))
@@ -110,6 +110,17 @@ class ReceiverSession(
         state == Advertising -> Next(state)
         state.parkedSince == null -> Next(state.withParked(now), listOf(Effect.ParkSecondClient))
         else -> Next(state, listOf(Effect.RejectSecondClient))
+    }
+
+    /**
+     * The receiver stops serving (docs/architecture.md "Resilience (T7.3)": the app left the
+     * foreground): the active sender hears BYE user, so it ends at once instead of waiting out the
+     * heartbeat, and may come back once the TV serves again. A parked sender was never served, so it
+     * is only hung up on.
+     */
+    private fun stopped(state: SessionState): Next {
+        if (state == Advertising) return Next(Advertising)
+        return Next(Advertising, state.teardown + Effect.SendBye(ByeReason.USER) + Effect.CloseConnection + dropParked(state))
     }
 
     private fun dropParked(state: SessionState): List<Effect> =

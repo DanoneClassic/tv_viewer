@@ -82,8 +82,11 @@ idle ─connect(tv)→ connecting ─tcp ok→ handshaking ─ack ok→ ready �
                       │                    │  └ack pairing_required→ awaitingPin ─pin→ pairing ─ok→ ready
                       └ fail → failed(reason)   └ version_mismatch → failed          └ wrong → awaitingPin (attemptsLeft) / failed
 streaming ─stop / BYE / heartbeat timeout→ idle | failed(reason)
+ready | streaming ─lost, trusted TV (Resilience)→ reconnecting{waiting → connecting → handshaking} ─ack ok→ ready
+reconnecting ─window over / pairing_required / verdict→ idle | failed(reason)   ─stop / pick a TV→ idle | connecting
+streaming ─sleep→ reconnecting{asleep} ─wake→ reconnecting{waiting}
 ```
-- **Auto-start** (driver policy, `StreamAutoStart`): when the session steps from `handshaking` or `pairing` into `ready`, the driver submits `start` with a config negotiated from HELLO_ACK and the main display. Any other entry into `ready` (the TV's `STREAM_STOP`, a stray HELLO_ACK) starts nothing. If capture or encoding cannot start while `ready`, the session fails with `mirroring` (BYE protocol_error).
+- **Auto-start** (driver policy, `StreamAutoStart`): when the session steps from `handshaking` or `pairing` into `ready`, the driver submits `start` with a config negotiated from HELLO_ACK and the main display. A retry that reaches `ready` starts a stream only if the lost session was streaming. Any other entry into `ready` (the TV's `STREAM_STOP`, a stray HELLO_ACK) starts nothing. If capture or encoding cannot start while `ready`, the session fails with `mirroring` (BYE protocol_error).
 
 ### ReceiverSession (TV)
 ```
@@ -92,6 +95,23 @@ advertising ─client→ handshaking ─known token→ connected ─STREAM_START
                                         └ 3 bad → advertising (BYE pairing_failed)
 any ─BYE / timeout→ advertising
 ```
+
+## Resilience (T7.3)
+
+No wire change; these are policies on top of `BYE` and the heartbeat.
+
+**Mac (sender)**
+- **Auto-reconnect.** When a live session (`ready` or `streaming`) ends for a reason the user did not cause — heartbeat timeout, connection dropped, network path change, a `BYE` from the TV — the sender retries the same TV with a trusted token only (never shows a PIN prompt on its own): after 0.5 s, then 1, 2, 4, 8 s, then every 10 s, for at most **2 minutes** in total. A successful handshake auto-starts streaming again if the session was streaming before. A user action (Stop, Disconnect, picking another TV, Quit) cancels the retry at once. A live session that ends with `BYE{busy}`, `BYE{version_mismatch}` or `BYE{pairing_failed}`, or a TV with no stored token, never retries. A retry *attempt* answered `BYE{busy}` is only a failed attempt and the loop goes on: after a network change the TV still holds the dead session until its 3 s heartbeat ends, so the first attempts are parked and told busy (§2.3). Losses the Mac causes itself (a mirroring failure, a malformed frame) never retry, and a connect the user just asked for that fails is shown, not retried.
+- **Sleep / wake.** On system sleep the sender sends `BYE{user}` and stops capture (the TV returns to idle at once instead of waiting 3 s). On wake it reconnects as above if it was streaming before sleep.
+- **Network change.** When the active network path changes (e.g. Wi-Fi to Ethernet, another SSID), the sender drops the session without waiting for the heartbeat and enters the retry loop; discovery restarts so a TV with a new address is found by name.
+- All timing is driven by the injected clock; the retry policy is a pure domain type.
+
+**TV (receiver)**
+- **Backgrounded.** When the app leaves the foreground (`onStop`), the receiver sends `BYE{user}` to an active sender, releases the decoder and audio, closes the media port and stops advertising. On `onStart` it advertises again; a Mac in its retry window reconnects without a PIN.
+- **Network change.** On a connectivity change the receiver re-registers its NSD service (and its `res`/addresses) so the new address is advertised; an active session that lost its path ends through the heartbeat (3 s).
+- The pairing back-off (ADR-006) is in memory and survives backgrounding but not process death.
+- How (TV implementation): the decisions are a pure `ReceiverLifecycle` in `:domain` (foreground/background × the network the service was published on → start serving, stop serving, advertise again; `specs/features/session/receiver_lifecycle.feature`). `ReceiverLifecycleDriver` (`:transport`) runs them one at a time on its own thread, so `onStart`/`onStop` and the network callback never block. Stopping is `ReceiverSession`'s `ReceiverStopped`, which now says `BYE{user}` to the active sender after undoing what the state started; a **parked** sender (reconnect grace) was never served, so it is only hung up on. The `TcpControlServer` object lives for the whole process (held by the `Application`) and can be started again after `close()`, so the back-off and the state flows the screen observes stay with it; each start gets fresh sockets, threads and queues.
+- A network is named by the default network's routable IPv4 addresses (IPv6 privacy addresses rotate on their own). The first report after a start is the network the service was just published on; losing the network forgets it, so Wi-Fi off and on again re-advertises even on the same address. The NSD advertiser keeps what was asked last apart from what NSD is still doing, so a quick stop/start or a refresh during a pending (un)registration is never lost.
 
 ## Emulator topology (checkpoints)
 
