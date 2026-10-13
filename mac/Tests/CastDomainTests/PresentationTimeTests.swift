@@ -18,9 +18,11 @@ struct PresentationTimeTests {
     /// about 2.5 hours of uptime.
     @Test func hostTimeAfterWeeksOfUptimeDoesNotOverflow() {
         let threeWeeksNs: Int64 = 21 * 86_400 * 1_000_000_000 + 123_456_789
+        let threeWeeksUs: Int64 = 21 * 86_400 * 1_000_000 + 123_456
 
-        #expect(PresentationTime.microseconds(value: threeWeeksNs, timescale: 1_000_000_000)
-                == 21 * 86_400 * 1_000_000 + 123_456)
+        let micros = PresentationTime.microseconds(value: threeWeeksNs, timescale: 1_000_000_000)
+
+        #expect(micros == threeWeeksUs)
     }
 
     @Test(arguments: [Int32(0), -1])
