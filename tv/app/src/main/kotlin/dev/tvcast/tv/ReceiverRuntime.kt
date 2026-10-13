@@ -12,6 +12,7 @@ import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
 import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverNotice
+import dev.tvcast.domain.ReceiverPresence
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
@@ -125,6 +126,9 @@ class ReceiverRuntime(context: Context) : ServingControl {
     }
 
     override fun readvertise() = advertiser.refresh()
+
+    // The control server learns the app's presence in the next step (ADR-007); until then it serves as if shown.
+    override fun presenceChanged(presence: ReceiverPresence) = Unit
 
     /** What the decoder says its pictures measure (T8.2), null until it has said. */
     val decodedVideoSize: StateFlow<VideoSize?> get() = video.videoSize

@@ -3,6 +3,7 @@ package dev.tvcast.transport
 import dev.tvcast.domain.LifecycleEffect
 import dev.tvcast.domain.LifecycleEvent
 import dev.tvcast.domain.ReceiverLifecycle
+import dev.tvcast.domain.ReceiverPresence
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -16,12 +17,15 @@ interface ServingControl {
 
     /** Publish the service again on the current network. */
     fun readvertise()
+
+    /** The app is now [presence] (ADR-007): hidden ends an active session with BYE user, shown answers a waiting sender. */
+    fun presenceChanged(presence: ReceiverPresence)
 }
 
 /**
- * Feeds the app's lifecycle reports (docs/architecture.md "Resilience (T7.3)") through
+ * Feeds the service's and the app's lifecycle reports (docs/architecture.md "Resilience (T7.3)", ADR-007) through
  * [ReceiverLifecycle] and runs what it decides on [executor], one report at a time and in the
- * order reported. Reporting never blocks: the reports come from the main thread (onStart, onStop)
+ * order reported. Reporting never blocks: the reports come from the main thread (the service, onStart, onStop)
  * and the network callback's thread, and serving calls block on sockets.
  *
  * The executor must run tasks one at a time (the default is a single thread); [lifecycle] is only
@@ -53,6 +57,8 @@ class ReceiverLifecycleDriver(
                 LifecycleEffect.START_SERVING -> receiver.startServing()
                 LifecycleEffect.STOP_SERVING -> receiver.stopServing()
                 LifecycleEffect.READVERTISE -> receiver.readvertise()
+                LifecycleEffect.REPORT_SHOWN -> receiver.presenceChanged(ReceiverPresence.SHOWN)
+                LifecycleEffect.REPORT_HIDDEN -> receiver.presenceChanged(ReceiverPresence.NOT_SHOWN)
             }
         } catch (e: Exception) {
             // The screen shows the session state, which is still idle; the log says why.
