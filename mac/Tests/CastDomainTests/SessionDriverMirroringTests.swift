@@ -71,7 +71,7 @@ struct SessionDriverMirroringTests {
     @Test func aConnectedTvIsSentStreamStartWithoutAskingTheUser() async {
         let display = FakeCaptureDisplay(Resolution(width: 1920, height: 1080))
         var rig = MirroringRig(autoStart: StreamAutoStart(profile: .lowLatency, display: display))
-        let expected = StreamStart(video: Fixture.video, audio: nil)
+        let expected = Fixture.config // the fixture TV plays PCM, so the stream carries sound
 
         await rig.submit(.connectRequested(Fixture.tv))
         await rig.receive(.connectionEstablished)
