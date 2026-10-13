@@ -44,13 +44,19 @@ class TcpControlServerFeedbackTest {
         return generateSequence { receive() }.takeWhile { it != ControlMessage.Pong(t = 77) }.toList()
     }
 
+    /** The tick at 1 s sends the receiver's PING and, when due, the report right behind it in the same batch. */
+    private fun TestSender.awaitTickAt1s() {
+        fixture.clock.set(1_000)
+        while (receive() != ControlMessage.Ping(t = 1_000)) continue
+    }
+
     @Test
     fun `a stream is reported on every second with the media counts`() {
         fixture.media.report = VideoReport(received = 120, lost = 3, lateFrames = 2)
         fixture.connect().use { sender ->
             sender.stream()
 
-            fixture.clock.set(1_000)
+            sender.awaitTickAt1s()
 
             assertThat(sender.sentBeforePong()).contains(
                 ControlMessage.ReceiverReport(received = 120, lost = 3, lateFrames = 2, jitterMs = 0, decodeMs = 0),
@@ -64,7 +70,7 @@ class TcpControlServerFeedbackTest {
         fixture.connect().use { sender ->
             sender.stream()
 
-            fixture.clock.set(1_000)
+            sender.awaitTickAt1s()
 
             assertThat(sender.sentBeforePong()).noneMatch { it is ControlMessage.ReceiverReport }
         }
@@ -76,7 +82,7 @@ class TcpControlServerFeedbackTest {
         fixture.connect().use { sender ->
             sender.connect()
 
-            fixture.clock.set(1_000)
+            sender.awaitTickAt1s()
 
             assertThat(sender.sentBeforePong()).noneMatch { it is ControlMessage.ReceiverReport }
         }

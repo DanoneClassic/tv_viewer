@@ -125,7 +125,9 @@ class TcpControlServer(
      * blocks (it runs on the UDP receive thread): the request is queued for the input loop, which
      * is the only writer of the control channel, and is dropped if the queue is full or the server closed.
      */
-    fun requestKeyframe() = Unit
+    fun requestKeyframe() {
+        inputs.trySend(Input.KeyframeRequested)
+    }
 
     private fun endSession() {
         current?.abort()
@@ -184,6 +186,7 @@ class TcpControlServer(
             is Input.Accepted -> accept(input.connection)
             is Input.Received -> if (input.connection === current) apply(input.result.toSessionEvent())
             is Input.Ended -> if (input.connection === current) ended()
+            Input.KeyframeRequested -> apply(SessionEvent.KeyframeRequested)
         }
     }
 
@@ -255,6 +258,10 @@ class TcpControlServer(
             media.stop()
             null
         }
+        Effect.SendReceiverReport -> {
+            media.takeReport()?.let { current?.send(it.toWireMessage()) }
+            null
+        }
         Effect.CloseConnection -> {
             dropCurrent()
             null
@@ -305,6 +312,8 @@ class TcpControlServer(
         class Received(val connection: ControlChannel, val result: ControlDecodeResult) : Input
 
         class Ended(val connection: ControlChannel) : Input
+
+        data object KeyframeRequested : Input
     }
 
     companion object {

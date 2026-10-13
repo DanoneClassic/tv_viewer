@@ -46,11 +46,21 @@ fun Effect.toWireMessage(): ControlMessage? = when (this) {
     Effect.RejectSecondClient, Effect.RejectParkedClient -> ControlMessage.Bye(ByeReason.BUSY.wire())
     is Effect.SendPing -> ControlMessage.Ping(t)
     is Effect.SendPong -> ControlMessage.Pong(t)
+    Effect.SendKeyframeRequest -> ControlMessage.KeyframeRequest()
     else -> null
 }
 
 /** The RECEIVER_REPORT for the video counts since the previous report (docs/protocol.md §4.8). */
-fun VideoReport.toWireMessage(): ControlMessage.ReceiverReport = ControlMessage.ReceiverReport(0, 0, 0, 0, 0)
+fun VideoReport.toWireMessage(): ControlMessage.ReceiverReport = ControlMessage.ReceiverReport(
+    received = received.toWireInt(),
+    lost = lost.toWireInt(),
+    lateFrames = lateFrames.toWireInt(),
+    jitterMs = 0,
+    decodeMs = 0,
+)
+
+/** A count past the wire's int range saturates instead of wrapping to a negative number. */
+private fun Long.toWireInt(): Int = coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
 private fun ReceiverIdentity.helloAck(status: HelloStatus, nonce: Nonce?) = ControlMessage.HelloAck(
     protocolVersion = protocolVersion,
