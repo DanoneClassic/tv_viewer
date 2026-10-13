@@ -2,12 +2,19 @@ package dev.tvcast.protocol
 
 import java.util.BitSet
 
+/** RECEIVER_REPORT's packet counts (docs/protocol.md §2.2), since the previous report. */
+data class LossReport(val received: Long, val lost: Long)
+
 /**
  * Per-stream loss accounting over the u16 packet `sequence`
  * (docs/protocol.md §4 rule 4). `lost` counts sequence numbers skipped as the
  * highest sequence seen advances; a reordered packet that later fills part of
  * a gap is counted as received but does not undo the loss already counted.
  * A duplicate of a packet already received is not counted again.
+ *
+ * [received] and [lost] count since the last [takeReport]; the sequence
+ * history survives a report, so a gap or a repeat that straddles two
+ * reports is still recognised.
  *
  * Not thread-safe: owned by the single receive-loop thread or coroutine,
  * with no external synchronisation.
@@ -40,6 +47,14 @@ class LossTracker {
         highestSequence = sequence
         seen.set(sequence)
         received++
+    }
+
+    /** The counts since the previous report; the next report starts from zero. */
+    fun takeReport(): LossReport {
+        val report = LossReport(received, lost)
+        received = 0
+        lost = 0
+        return report
     }
 
     private fun onReordered(sequence: Int) {
