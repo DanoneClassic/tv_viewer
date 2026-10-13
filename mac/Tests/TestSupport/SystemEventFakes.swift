@@ -5,10 +5,18 @@ import Foundation
 public final class FakeSystemPowerEvents: SystemPowerEvents, @unchecked Sendable {
     private let stream: AsyncStream<PowerEvent>
     private let sink: AsyncStream<PowerEvent>.Continuation
+    private let lock = NSLock()
+    private var ended = false
 
     public init() {
         (stream, sink) = AsyncStream.makeStream(of: PowerEvent.self)
+        sink.onTermination = { [weak self] _ in self?.markEnded() }
     }
+
+    /// Nobody listens any more: the consumer stopped iterating.
+    public var isDropped: Bool { lock.withLock { ended } }
+
+    private func markEnded() { lock.withLock { ended = true } }
 
     public func events() -> AsyncStream<PowerEvent> { stream }
 

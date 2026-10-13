@@ -76,4 +76,22 @@ private struct SystemRig {
 
         #expect(update != nil)
     }
+
+    /// The relay ends with the driver, so the notification observers are removed with it.
+    @Test func aDriverThatIsGoneStopsFollowingTheNotifications() async {
+        let power = FakeSystemPowerEvents()
+        var driver: SessionDriver? = SessionDriver(
+            session: SenderSession(
+                identity: Fixture.identity, trustStore: InMemoryTrustStore(), proofSigner: FakePairingProofSigner(),
+                clock: FakeClock()),
+            connector: FakeControlConnector(), trustSaver: FakeTrustSaver(), power: power)
+        #expect(driver != nil)
+
+        driver = nil
+        for _ in 0..<2_000 where !power.isDropped {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+
+        #expect(power.isDropped)
+    }
 }
