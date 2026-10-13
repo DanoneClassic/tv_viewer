@@ -3,7 +3,8 @@
 > Снимок специфики сессии для `@tv-cast-orchestrator`. Список смерженных задач здесь не ведётся: `make next` / `docs/tasks.yaml` выводят его из коммитов `merge: Tx.y`.
 
 ## Текущая точка
-- Тег `cp-A` (CP-A пройден вручную на эмуляторе).
+- Тег `cp-A` (CP-A пройден вручную на эмуляторе). В свежем клоне: `git fetch origin tag cp-A`, иначе `make next` выдаёт CP-A.
+- T7.5 (ADR-006, back-off спаривания) смержена. Дальше готовы только T4.1, T4.2 (Mac) и T4.4 (нужен Android SDK для MediaCodecVideoSink; UdpMediaReceiver в :transport можно сделать здесь).
 
 ## Облачная среда (Linux)
 - Нет Mac и Android SDK. Невозможно: все Swift-задачи (T4.1, T4.2, T4.3, T4.5-Mac, Muter), Android-модули (:platform :presentation :app), эмулятор, чекпойнты CP-B+.
