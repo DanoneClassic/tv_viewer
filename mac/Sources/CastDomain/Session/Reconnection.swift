@@ -15,8 +15,9 @@ public struct Reconnection: Sendable, Equatable {
 
     /// The retry after a loss at `now`, waiting for its first attempt; nil if the policy allows none.
     init?(tv: TVDevice, wasStreaming: Bool, outcome: SessionFailure?, lostAt now: Int64, policy: ReconnectPolicy) {
-        guard let due = policy.nextAttemptAt(failedAttempts: 0, now: now, lostAt: now) else { return nil }
-        self.init(tv: tv, wasStreaming: wasStreaming, phase: .waiting(untilMs: due), lostAt: now, failedAttempts: 0, outcome: outcome)
+        let lost = Reconnection(tv: tv, wasStreaming: wasStreaming, phase: .asleep, lostAt: now, failedAttempts: 0, outcome: outcome)
+        guard let waiting = lost.waiting(failedAttempts: 0, now: now, policy: policy) else { return nil }
+        self = waiting
     }
 
     /// A stream to `tv` paused by sleep; it is retried after the wake and ends idle if that fails.
@@ -31,9 +32,12 @@ public struct Reconnection: Sendable, Equatable {
 
     /// This retry with its back-off from the start at `now`, in the same window; nil once it is over.
     func rescheduled(at now: Int64, policy: ReconnectPolicy) -> Reconnection? {
-        guard let due = policy.nextAttemptAt(failedAttempts: 0, now: now, lostAt: lostAt) else { return nil }
-        return Reconnection(
-            tv: tv, wasStreaming: wasStreaming, phase: .waiting(untilMs: due), lostAt: lostAt, failedAttempts: 0, outcome: outcome)
+        waiting(failedAttempts: 0, now: now, policy: policy)
+    }
+
+    /// The retry after an attempt failed at `now`, waiting for the next one; nil once the window is over.
+    func afterFailedAttempt(at now: Int64, policy: ReconnectPolicy) -> Reconnection? {
+        waiting(failedAttempts: failedAttempts + 1, now: now, policy: policy)
     }
 
     func asleep() -> Reconnection { with(.asleep) }
@@ -42,16 +46,16 @@ public struct Reconnection: Sendable, Equatable {
 
     func handshaking(at now: Int64) -> Reconnection { with(.handshaking(helloSentAt: now)) }
 
-    /// The retry after an attempt failed at `now`, waiting for the next one; nil once the window is over.
-    func afterFailedAttempt(at now: Int64, policy: ReconnectPolicy) -> Reconnection? {
-        let failed = failedAttempts + 1
-        guard let due = policy.nextAttemptAt(failedAttempts: failed, now: now, lostAt: lostAt) else { return nil }
-        return Reconnection(
-            tv: tv, wasStreaming: wasStreaming, phase: .waiting(untilMs: due), lostAt: lostAt, failedAttempts: failed, outcome: outcome)
+    /// Waiting for the attempt the policy schedules after `failedAttempts`; nil once the window is over.
+    private func waiting(failedAttempts: Int, now: Int64, policy: ReconnectPolicy) -> Reconnection? {
+        guard let due = policy.nextAttemptAt(failedAttempts: failedAttempts, now: now, lostAt: lostAt) else { return nil }
+        return with(.waiting(untilMs: due), failedAttempts: failedAttempts)
     }
 
-    private func with(_ phase: ReconnectPhase) -> Reconnection {
-        Reconnection(tv: tv, wasStreaming: wasStreaming, phase: phase, lostAt: lostAt, failedAttempts: failedAttempts, outcome: outcome)
+    private func with(_ phase: ReconnectPhase, failedAttempts: Int? = nil) -> Reconnection {
+        Reconnection(
+            tv: tv, wasStreaming: wasStreaming, phase: phase, lostAt: lostAt,
+            failedAttempts: failedAttempts ?? self.failedAttempts, outcome: outcome)
     }
 
     private init(
