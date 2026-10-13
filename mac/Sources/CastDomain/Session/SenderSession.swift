@@ -227,7 +227,7 @@ public struct SenderSession: Sendable {
     }
 
     /// docs/protocol.md §2.1: undo what the state started, tell the receiver BYE protocol_error, close.
-    private func protocolError(_ current: SenderState) -> Transition {
+    func protocolError(_ current: SenderState) -> Transition {
         failed(.protocolError, current.teardown + [.sendBye(.protocolError), .closeConnection])
     }
 
@@ -254,7 +254,7 @@ public struct SenderSession: Sendable {
     }
 
     /// Only a TV that issued this Mac a token is retried: a retry never asks for a PIN.
-    private func isTrusted(_ tv: TVDevice) -> Bool {
+    func isTrusted(_ tv: TVDevice) -> Bool {
         trustStore.pairingToken(forReceiver: tv.id) != nil
     }
 
@@ -293,7 +293,7 @@ public struct SenderSession: Sendable {
     }
 
     /// Every way into `failed` also tells the user why.
-    private func failed(_ failure: SessionFailure, _ effects: [SenderEffect] = []) -> Transition {
+    func failed(_ failure: SessionFailure, _ effects: [SenderEffect] = []) -> Transition {
         Transition(.failed(failure), effects + [.reportFailure(failure)])
     }
 

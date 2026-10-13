@@ -15,6 +15,7 @@ extension SenderSession {
         _ current: SenderState, _ retry: Reconnection, _ due: Int64, _ event: SenderEvent, _ now: Int64
     ) -> Transition {
         guard event == .tick, now >= due else { return Transition(current) }
+        guard isTrusted(retry.tv) else { return ended(retry.outcome, []) }
         return Transition(.reconnecting(retry.connecting()), [.openConnection(retry.tv.endpoint)])
     }
 
@@ -33,14 +34,30 @@ extension SenderSession {
         _ current: SenderState, _ retry: Reconnection, _ helloSentAt: Int64, _ event: SenderEvent, _ now: Int64
     ) -> Transition {
         switch event {
-        case .helloAckReceived(let ack) where ack.status == .ok:
-            return Transition(.ready(LiveLink(tv: retry.tv, receiver: ack.receiver, openedAt: now)))
+        case .helloAckReceived(let ack):
+            return attemptAnswered(retry, ack, now)
+        case .byeReceived(let reason):
+            guard ReconnectPolicy.keepsRetrying(afterAttemptBye: reason) else {
+                return ended(SessionFailure(bye: reason), [.closeConnection])
+            }
+            return attemptFailed(retry, [.closeConnection], now)
+        case .protocolErrorReceived, .unknownMessageReceived:
+            return protocolError(current)
         case .disconnected:
             return attemptFailed(retry, [], now)
         case .tick where isOverdue(since: helloSentAt, limitMs: Self.handshakeTimeoutMs, now):
             return attemptFailed(retry, [.closeConnection], now)
         default:
             return Transition(current)
+        }
+    }
+
+    /// A retry never asks for a PIN: a TV that forgot this Mac ends it, and leaves its PIN screen.
+    private func attemptAnswered(_ retry: Reconnection, _ ack: HelloAck, _ now: Int64) -> Transition {
+        switch ack.status {
+        case .ok: return Transition(.ready(LiveLink(tv: retry.tv, receiver: ack.receiver, openedAt: now)))
+        case .pairingRequired: return Transition(.idle, [.sendBye(.user), .closeConnection])
+        case .versionMismatch: return failed(.versionMismatch, [.sendBye(.versionMismatch), .closeConnection])
         }
     }
 
