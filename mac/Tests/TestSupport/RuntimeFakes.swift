@@ -91,3 +91,16 @@ public final class FakeSessionLog: SessionLog, @unchecked Sendable {
 
     public var entries: [SessionLogEntry] { lock.withLock { recorded } }
 }
+
+/// An activity assertion that records what the driver asked of it.
+public final class FakeActivityAssertion: ActivityAssertion, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+
+    public init() {}
+
+    public func begin() { lock.withLock { recorded.append("begin") } }
+    public func end() { lock.withLock { recorded.append("end") } }
+
+    public var calls: [String] { lock.withLock { recorded } }
+}
