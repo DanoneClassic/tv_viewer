@@ -1,0 +1,65 @@
+package dev.tvcast.transport.support
+
+import dev.tvcast.domain.VideoConfig
+import dev.tvcast.protocol.MediaPacket
+import dev.tvcast.protocol.MediaPacketHeader
+import dev.tvcast.protocol.ReassembledFrame
+import dev.tvcast.protocol.Stream
+import dev.tvcast.transport.VideoSink
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Stands in for the decoder: records what it is asked to do; declines or throws on chosen frames. */
+class RecordingVideoSink(
+    private val declined: Set<Long> = emptySet(),
+    private val throwing: Set<Long> = emptySet(),
+) : VideoSink {
+    val started = CopyOnWriteArrayList<VideoConfig>()
+    val offered = CopyOnWriteArrayList<Long>()
+    val taken = CopyOnWriteArrayList<ReassembledFrame>()
+
+    @Volatile
+    var stops = 0
+        private set
+
+    override fun start(video: VideoConfig) {
+        started += video
+    }
+
+    override fun offer(frame: ReassembledFrame): Boolean {
+        offered += frame.frameId
+        if (frame.frameId in throwing) throw IllegalStateException("codec error")
+        if (frame.frameId in declined) return false
+        taken += frame
+        return true
+    }
+
+    override fun stop() {
+        stops++
+    }
+}
+
+/** Sends media datagrams to a receiver on 127.0.0.1, numbering video packets 0, 1, 2, … */
+class MediaSender(private val port: Int) : AutoCloseable {
+    private val socket = DatagramSocket(0, InetAddress.getLoopbackAddress())
+    private var sequence = 0
+
+    fun frame(
+        frameId: Long,
+        keyframe: Boolean = false,
+        index: Int = 0,
+        count: Int = 1,
+        payload: ByteArray = byteArrayOf(frameId.toByte()),
+    ) {
+        val header = MediaPacketHeader(Stream.VIDEO, keyframe, keyframe, sequence++, frameId, frameId * 1500, index, count)
+        send(MediaPacket(header, payload).encode())
+    }
+
+    fun send(datagram: ByteArray) {
+        socket.send(DatagramPacket(datagram, datagram.size, InetAddress.getLoopbackAddress(), port))
+    }
+
+    override fun close() = socket.close()
+}
