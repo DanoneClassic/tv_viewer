@@ -13,7 +13,7 @@ private let small = EncoderSettings(
 /// A 420v frame of the test size whose luma is `shade`, so consecutive frames differ.
 private func frame(_ index: Int, shade: UInt8? = nil) throws -> CapturedFrame<PixelBufferImage> {
     var created: CVPixelBuffer?
-    let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+    let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary
     CVPixelBufferCreate(kCFAllocatorDefault, 320, 180, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attributes, &created)
     let buffer = try #require(created)
     CVPixelBufferLockBaseAddress(buffer, [])
@@ -48,8 +48,10 @@ private let nonIdrSlice: UInt8 = 1
 
         #expect(first.isKeyframe)
         #expect(first.nalLengthSize == 4)
-        #expect(first.parameterSets.map { $0.first.map { $0 & 0x1f } } == [sps, pps])
-        #expect(try nalTypes(of: first).prefix(3) == [sps, pps, idr])
+        #expect(first.parameterSets.compactMap(\.first).map { $0 & 0x1f } == [sps, pps])
+        let types = try nalTypes(of: first)
+        #expect(types.prefix(2) == [sps, pps])
+        #expect(types.contains(idr))
     }
 
     @Test func laterFramesArePFramesWithoutParameterSets() async throws {
@@ -64,7 +66,8 @@ private let nonIdrSlice: UInt8 = 1
 
         #expect(!later.isEmpty)
         #expect(later.allSatisfy { !$0.isKeyframe && $0.parameterSets.isEmpty })
-        #expect(try later.allSatisfy { try nalTypes(of: $0).allSatisfy { $0 == nonIdrSlice } })
+        // SEI NALs may ride along; what matters is non-IDR slices and no IDR.
+        #expect(try later.allSatisfy { let types = try nalTypes(of: $0); return types.contains(nonIdrSlice) && !types.contains(idr) })
     }
 
     /// docs/protocol.md §5.4: KEYFRAME_REQUEST makes the next encoded frame an IDR.
@@ -75,8 +78,10 @@ private let nonIdrSlice: UInt8 = 1
 
         let forced = try #require(try await encoder.encode(try frame(4), forceKeyframe: true))
 
+        let types = try nalTypes(of: forced)
         #expect(forced.isKeyframe)
-        #expect(try nalTypes(of: forced).prefix(3) == [sps, pps, idr])
+        #expect(types.prefix(2) == [sps, pps])
+        #expect(types.contains(idr))
     }
 
     @Test func theEncodedFrameKeepsItsPresentationTime() async throws {
