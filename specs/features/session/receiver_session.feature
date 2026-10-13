@@ -439,6 +439,18 @@ Feature: Receiver session state machine
     Then the session moves to state advertising
     And client B is hung up on without a reply
 
+  # ADR-007: leaving the app ends the active session with BYE user (receiver_presence.feature), and like
+  # any end of a session it lets a waiting sender in; that sender's HELLO then meets the app hidden.
+  @adr-007 @protocol-2.3
+  Scenario: a waiting sender is let in when the person leaves the TV app
+    Given the receiver session is in state streaming with sender A already connected
+    And a client B connects at time 0 ms
+    When the person leaves the TV app
+    Then the effect is BYE with reason user is sent, media stopped, a waiting sender let in
+    And client B is let in
+    And the session moves to state handshaking
+    And no error is shown
+
   Rule: the receiver stopping (its service ends, ADR-007; leaving the app is receiver_presence.feature)
     says goodbye to the active sender with BYE user, so it stops at once instead of waiting out the heartbeat
 

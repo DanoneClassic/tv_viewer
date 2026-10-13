@@ -97,6 +97,11 @@ class ReceiverSessionSteps {
         tv.stop()
     }
 
+    @When("the person leaves the TV app")
+    fun personLeavesApp() {
+        tv.hide()
+    }
+
     @When("the sender disconnects")
     fun senderDisconnects() {
         tv.on(SessionEvent.Disconnected)
@@ -475,6 +480,14 @@ class ReceiverSessionSteps {
             },
             "BYE with reason user is sent, PIN is hidden" to { tv ->
                 assertThat(tv.effects).containsExactly(Effect.HidePin, Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
+            },
+            "BYE with reason user is sent, media stopped, a waiting sender let in" to { tv ->
+                assertThat(tv.effects).containsExactly(
+                    Effect.StopMedia,
+                    Effect.SendBye(ByeReason.USER),
+                    Effect.CloseConnection,
+                    Effect.AdmitParkedClient,
+                )
             },
             "BYE with reason user is sent, media stopped" to { tv ->
                 assertThat(tv.effects).containsExactly(Effect.StopMedia, Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
