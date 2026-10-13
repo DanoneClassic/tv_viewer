@@ -16,3 +16,15 @@ Merged into `claude/practical-albattani-q59g3s` as Linux-verified, Mac-unverifie
 6. Then the mutation run (`make mutation-mac`) only at the end of development (user rule).
 
 Known gap: Bonjour-discovered TVs fail with `.mirroring` (no UDP host) — task T4.6. Manual `host:port` and the emulator work.
+
+# Mac check for T4.5 (Mac side: feedback loop and auto-start; branch `feature/T4.5-mac-feedback`)
+
+Domain parts pass 242 tests on Linux (CastDomain, CastProtocol minus PairingProof, pure infra files). The CoreGraphics adapter and the composition root were only syntax-checked (`swiftc -parse`).
+
+1. `make test-mac arch crap` — the only new Mac-only code:
+   - `MainCaptureDisplay.swift:11-12` (`CGDisplayCopyDisplayMode` → `CGDisplayMode?`, `pixelWidth`/`pixelHeight` as `Int`).
+   - `MainCaptureDisplayTests.swift:8` (`CGDisplayIsActive` returns `boolean_t`; the `.enabled(if:)` trait skips a headless runner, which the gate forbids, so run it with a display attached), `:16-17` (`CGDisplayPixelsWide/High` return `Int`).
+   - `Composition.swift:26-31` (new `autoStart:` argument of `SessionDriver.init`).
+2. End to end on the emulator (`make emu-up emu-link tv-install`, then the app): picking the TV must start mirroring without any other click (HELLO_ACK ok or a successful PIN → STREAM_START at once). The stream is planned from the main display's backing pixels, capped by the TV display (Retina 3024×1964 on a 1080p TV → 1662×1080, lowLatency 12 Mbps).
+3. With simulated loss on the TV, RECEIVER_REPORTs with loss > 2 % or lateFrames > 0 must produce STREAM_RECONFIGURE (×0.8, floor 2 Mbps) and a VT bitrate update without a new `VTCompressionSession` (`MirroringRunner.swift:27,59-62` → `MirroringPipeline.setBitrate`); after 3 clean reports +1 Mbps up to 12 Mbps. KEYFRAME_REQUEST → the next frame is an IDR (already wired in T4.3, `MirroringRunner.swift:24`).
+4. If the Mac has no display mode (`MainCaptureDisplay` returns nil) or the TV offers no h264, the session fails with `failure.mirroring` right after connecting (`StreamAutoStart.swift:18-22`, `SenderSession.swift` `live` → `.mirroringFailed`).
