@@ -152,6 +152,6 @@ PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 
 ## 5. Sender rules
 
 1. **Adaptive bitrate (AIMD)** driven by `RECEIVER_REPORT`: if loss > 2 % or `lateFrames` > 0, multiply the bitrate by 0.8, but not below 2 Mbps. If loss is 0 and `lateFrames` is 0 for 3 reports in a row, add 1 Mbps, up to the profile max. Any other report resets that streak. `loss = lost / (received + lost)`. A report with `received + lost = 0` carries no information: it is ignored and neither changes the bitrate nor resets the streak. Changes go through `STREAM_RECONFIGURE` plus an encoder property update. The encoder is never restarted.
-2. **Profiles:** `lowLatency` (1080p60, max 12 Mbps, default), `balanced` (1080p60, 20 Mbps), `quality` (resolution limit 3840×2160 at 30 fps, 35 Mbps). The TV display size still caps it through rule 3.
+2. **Profiles:** `lowLatency` (1080p60, max 12 Mbps, default), `balanced` (1080p60, 20 Mbps), `quality` (resolution limit 3840×2160 at 30 fps, 50 Mbps). The TV display size still caps it through rule 3.
 3. **Resolution:** the smaller of (the TV display, the Mac display, the profile limit), keeping the Mac aspect ratio, with even dimensions.
 4. **KEYFRAME_REQUEST:** the next encoded frame is forced to be an IDR.

@@ -9,7 +9,7 @@ struct StreamConfigNegotiationTests {
     @Test(arguments: [
         (StreamProfile.lowLatency, 60, 12_000_000, 1662),
         (StreamProfile.balanced, 60, 20_000_000, 1662),
-        (StreamProfile.quality, 30, 35_000_000, 3024),
+        (StreamProfile.quality, 30, 50_000_000, 3024),
     ])
     func profileDeterminesFpsAndBitrateCeiling(profile: StreamProfile, fps: Int, maxBitrate: Int, width: Int) throws {
         let config = try StreamConfigNegotiator.negotiate(
