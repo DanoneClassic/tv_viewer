@@ -131,13 +131,8 @@ class TcpControlServer(
      */
     fun close() {
         val serving = run
-        serving.closed = true
-        serving.stops.trySend(Unit)
-        runBlocking { serving.loop?.join() }
-        serving.scope.cancel()
-        serving.inputs.cancel()
-        serving.listener?.close()
-        serving.acceptor?.join()
+        serving.endLoop()
+        serving.tearDown()
         endSession()
     }
 
@@ -372,6 +367,21 @@ class TcpControlServer(
 
         @Volatile
         var loop: Job? = null
+
+        /** Has the loop end the session as its last input, and waits for it; [start] then needs a new period. */
+        fun endLoop() {
+            closed = true
+            stops.trySend(Unit)
+            runBlocking { loop?.join() }
+        }
+
+        /** Once the loop is done: stops the readers, hangs up on queued senders and frees the port. */
+        fun tearDown() {
+            scope.cancel()
+            inputs.cancel()
+            listener?.close()
+            acceptor?.join()
+        }
 
         fun attach(channel: ControlChannel): Boolean = try {
             runBlocking { inputs.send(Input.Accepted(channel)) }
