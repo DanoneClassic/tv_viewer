@@ -225,6 +225,12 @@ public final class FakeMirroringFactory: MirroringFactory, @unchecked Sendable {
         public let start: StreamStart
         public let receiver: Endpoint
         public let mediaPort: Int
+
+        public init(start: StreamStart, receiver: Endpoint, mediaPort: Int) {
+            self.start = start
+            self.receiver = receiver
+            self.mediaPort = mediaPort
+        }
     }
 
     private let lock = NSLock()
