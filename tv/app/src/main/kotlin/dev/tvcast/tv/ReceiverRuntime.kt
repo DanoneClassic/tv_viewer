@@ -96,8 +96,12 @@ class ReceiverRuntime(context: Context) : ServingControl {
 
     /** Says BYE user to an active sender, releases the media and blocks until the session has ended: call off the main thread. */
     override fun stopServing() {
-        advertiser.stop()
-        server.close()
+        // Whatever NSD does, the sender must still hear its BYE and the control port must be freed.
+        try {
+            advertiser.stop()
+        } finally {
+            server.close()
+        }
     }
 
     override fun readvertise() = advertiser.refresh()
