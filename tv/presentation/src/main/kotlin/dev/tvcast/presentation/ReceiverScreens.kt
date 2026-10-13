@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -36,6 +38,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.OutlinedButtonDefaults
 import androidx.tv.material3.Text
 import dev.tvcast.domain.VideoSize
 
@@ -51,11 +57,16 @@ private val Muted = Color(0xFF8E8E93)
  * [videoSize] and centred on black (docs/protocol.md §4.7); without one it fills the screen.
  */
 @Composable
-fun ReceiverScreen(state: ReceiverUiState, videoSize: VideoSize? = null, onVideoSurface: (Surface?) -> Unit = {}) {
+fun ReceiverScreen(
+    state: ReceiverUiState,
+    videoSize: VideoSize? = null,
+    onVideoSurface: (Surface?) -> Unit = {},
+    onAutoStart: (AutoStartAnswer) -> Unit = {},
+) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         VideoSurface(videoSize, onVideoSurface)
         when (state) {
-            is ReceiverUiState.Idle -> IdleScreen(state.deviceName)
+            is ReceiverUiState.Idle -> IdleScreen(state.deviceName, state.askAutoStart, onAutoStart)
             is ReceiverUiState.Pairing -> PairingScreen(state.pin, state.senderName)
             ReceiverUiState.Connected -> CalmScreen(stringResource(R.string.connected_title), hint = null)
             is ReceiverUiState.Streaming -> {
@@ -99,9 +110,56 @@ private fun Modifier.fitted(size: VideoSize?): Modifier = layout { measurable, c
 }
 
 @Composable
-fun IdleScreen(deviceName: String) {
-    CalmScreen(title = deviceName, hint = stringResource(R.string.idle_ready))
+fun IdleScreen(deviceName: String, askAutoStart: Boolean = false, onAutoStart: (AutoStartAnswer) -> Unit = {}) {
+    if (!askAutoStart) return CalmScreen(title = deviceName, hint = stringResource(R.string.idle_ready))
+    Backdrop {
+        Text(deviceName, color = Color.White, fontSize = 64.sp)
+        Text(stringResource(R.string.idle_ready), color = Muted, fontSize = 26.sp, modifier = Modifier.padding(top = 16.dp))
+        AutoStartPrompt(onAutoStart)
+    }
 }
+
+/** What the person chose on the one-time prompt (ADR-007). */
+enum class AutoStartAnswer { OPEN_SETTINGS, NOT_NOW }
+
+/**
+ * ADR-007: one calm question under the idle title, asked once: allow "Display over other apps" so
+ * picking this TV on the Mac opens the app. Focus starts on the setting; it grows only a little.
+ */
+@Composable
+private fun AutoStartPrompt(onAnswer: (AutoStartAnswer) -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 56.dp)) {
+        Text(stringResource(R.string.autostart_title), color = Color.White, fontSize = 28.sp)
+        Text(stringResource(R.string.autostart_hint), color = Muted, fontSize = 22.sp, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Button(
+                onClick = { onAnswer(AutoStartAnswer.OPEN_SETTINGS) },
+                modifier = Modifier.focusRequester(focus),
+                scale = ButtonDefaults.scale(focusedScale = FOCUSED_SCALE),
+                colors = ButtonDefaults.colors(
+                    containerColor = Soft,
+                    contentColor = Color.White,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = Color.Black,
+                ),
+            ) { Text(stringResource(R.string.autostart_open)) }
+            OutlinedButton(
+                onClick = { onAnswer(AutoStartAnswer.NOT_NOW) },
+                scale = OutlinedButtonDefaults.scale(focusedScale = FOCUSED_SCALE),
+                colors = OutlinedButtonDefaults.colors(
+                    contentColor = Muted,
+                    focusedContentColor = Color.Black,
+                    focusedContainerColor = Color.White,
+                ),
+            ) { Text(stringResource(R.string.autostart_later)) }
+        }
+    }
+}
+
+/** Focus grows a button only a little: calm, not bouncy. */
+private const val FOCUSED_SCALE = 1.05f
 
 @Composable
 fun PairingScreen(pin: String, senderName: String) {
