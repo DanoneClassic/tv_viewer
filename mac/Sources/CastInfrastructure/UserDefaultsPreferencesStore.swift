@@ -1,0 +1,35 @@
+import CastDomain
+import Foundation
+
+/// The `PreferencesStore` of this Mac: the stream settings in UserDefaults. A value that is
+/// missing or unreadable falls back to the standard one, so a damaged file never blocks the app.
+public struct UserDefaultsPreferencesStore: PreferencesStore, @unchecked Sendable {
+    // UserDefaults is documented as thread-safe, which is why `@unchecked Sendable` is sound.
+    static let profileKey = "stream.profile"
+    static let audioKey = "stream.audioEnabled"
+    static let displayKey = "stream.displayId"
+
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    public func load() -> StreamPreferences {
+        let standard = StreamPreferences.standard
+        return StreamPreferences(
+            profile: defaults.string(forKey: Self.profileKey).flatMap(StreamProfile.init(rawValue:)) ?? standard.profile,
+            audioEnabled: defaults.object(forKey: Self.audioKey) as? Bool ?? standard.audioEnabled,
+            displayId: (defaults.object(forKey: Self.displayKey) as? Int).flatMap { UInt32(exactly: $0) })
+    }
+
+    public func save(_ preferences: StreamPreferences) {
+        defaults.set(preferences.profile.rawValue, forKey: Self.profileKey)
+        defaults.set(preferences.audioEnabled, forKey: Self.audioKey)
+        if let displayId = preferences.displayId {
+            defaults.set(Int(displayId), forKey: Self.displayKey)
+        } else {
+            defaults.removeObject(forKey: Self.displayKey)
+        }
+    }
+}
