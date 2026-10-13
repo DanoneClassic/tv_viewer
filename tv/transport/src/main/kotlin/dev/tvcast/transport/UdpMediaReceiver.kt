@@ -77,8 +77,11 @@ class UdpMediaReceiver(
         running = null
         stream.socket.close()
         stream.receiveThread.join()
-        video.stop()
-        if (stream.playout != null) audio?.stop()
+        try {
+            video.stop()
+        } finally {
+            if (stream.playout != null) audio?.stop()
+        }
     }
 
     /**
