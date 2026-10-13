@@ -296,6 +296,7 @@ class SessionHarness(
         "showingPin" -> toShowingPin(at)
         "connected" -> toConnected(at)
         "streaming" -> toStreaming(at)
+        "awaitingForeground" -> hide(at).connect(at).helloKnown(at)
         else -> error("unknown state name '$name'")
     }
 
