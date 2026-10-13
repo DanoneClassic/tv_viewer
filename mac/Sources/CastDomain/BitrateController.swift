@@ -25,8 +25,13 @@ public struct BitrateController: Sendable, Equatable {
     private var cleanStreak = 0
 
     public init(bitrate: Int, profile: StreamProfile) {
-        self.maxBitrate = profile.maxBitrate
-        self.bitrate = min(max(bitrate, Self.floorBitrate), profile.maxBitrate)
+        self.init(bitrate: bitrate, maxBitrate: profile.maxBitrate)
+    }
+
+    /// `maxBitrate` is the ceiling of the negotiated stream (its profile's).
+    init(bitrate: Int, maxBitrate: Int) {
+        self.maxBitrate = maxBitrate
+        self.bitrate = min(max(bitrate, Self.floorBitrate), maxBitrate)
     }
 
     /// Returns the new bitrate when it changed, `nil` otherwise.
