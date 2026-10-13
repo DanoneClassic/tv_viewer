@@ -248,3 +248,48 @@ private var helloWithToken: HelloRequest {
         #expect(harness.session.state == .connecting(Self.otherTv))
     }
 }
+
+/// Edges of the schedule: the connect phase has no timer of its own, and a policy can leave no room.
+@Suite struct SenderSessionRetryEdgeTests {
+    /// TCP gives up on a silent host by itself (ControlConnectionSetup, 5 s), so the timer waits.
+    @Test func anAttemptStillConnectingIsLeftToTcp() throws {
+        var harness = try lostHarness()
+        harness.tick(at: 500)
+
+        #expect(harness.tick(at: 60_000) == [])
+        #expect(harness.retryPhase == .connecting)
+    }
+
+    private func session(windowMs: Int64) -> SenderSession {
+        SenderSession(
+            identity: Fixture.identity,
+            trustStore: InMemoryTrustStore(tokens: [Fixture.tv.id: Fixture.token]),
+            proofSigner: FakePairingProofSigner(),
+            clock: FakeClock(),
+            reconnectPolicy: ReconnectPolicy(delaysMs: [500], steadyDelayMs: 500, windowMs: windowMs))
+    }
+
+    private func streaming(_ session: inout SenderSession) {
+        for event in [SenderEvent.connectRequested(Fixture.tv), .connectionEstablished, .helloAckReceived(Fixture.ack(.ok)),
+                      .startRequested(Fixture.config)] {
+            _ = session.handle(event)
+        }
+    }
+
+    @Test func aWindowTooShortForAnyAttemptEndsTheSessionAsBefore() {
+        var sut = session(windowMs: 499)
+        streaming(&sut)
+
+        #expect(sut.handle(.disconnected) == [.stopMirroring, .reportFailure(.connection)])
+        #expect(sut.state == .failed(.connection))
+    }
+
+    @Test func aWakeWithNoRoomForAnAttemptIsIdle() {
+        var sut = session(windowMs: 499)
+        streaming(&sut)
+        _ = sut.handle(.systemWillSleep)
+
+        #expect(sut.handle(.systemDidWake) == [])
+        #expect(sut.state == .idle)
+    }
+}
