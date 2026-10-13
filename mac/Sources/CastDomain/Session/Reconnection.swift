@@ -10,6 +10,8 @@ public struct Reconnection: Sendable, Equatable {
     /// When the retry window began.
     let lostAt: Int64
     let failedAttempts: Int
+    /// When the current attempt opened its connection (meaningful while `phase` is `connecting`).
+    let attemptOpenedAt: Int64
     /// How the session ends when no attempt succeeds: the failure the loss stood for, or nil for idle.
     let outcome: SessionFailure?
 
@@ -42,7 +44,7 @@ public struct Reconnection: Sendable, Equatable {
 
     func asleep() -> Reconnection { with(.asleep) }
 
-    func connecting() -> Reconnection { with(.connecting) }
+    func connecting(at now: Int64) -> Reconnection { with(.connecting, attemptOpenedAt: now) }
 
     func handshaking(at now: Int64) -> Reconnection { with(.handshaking(helloSentAt: now)) }
 
@@ -52,14 +54,16 @@ public struct Reconnection: Sendable, Equatable {
         return with(.waiting(untilMs: due), failedAttempts: failedAttempts)
     }
 
-    private func with(_ phase: ReconnectPhase, failedAttempts: Int? = nil) -> Reconnection {
+    private func with(_ phase: ReconnectPhase, failedAttempts: Int? = nil, attemptOpenedAt: Int64? = nil) -> Reconnection {
         Reconnection(
             tv: tv, wasStreaming: wasStreaming, phase: phase, lostAt: lostAt,
-            failedAttempts: failedAttempts ?? self.failedAttempts, outcome: outcome)
+            failedAttempts: failedAttempts ?? self.failedAttempts, outcome: outcome,
+            attemptOpenedAt: attemptOpenedAt ?? self.attemptOpenedAt)
     }
 
     private init(
-        tv: TVDevice, wasStreaming: Bool, phase: ReconnectPhase, lostAt: Int64, failedAttempts: Int, outcome: SessionFailure?
+        tv: TVDevice, wasStreaming: Bool, phase: ReconnectPhase, lostAt: Int64, failedAttempts: Int, outcome: SessionFailure?,
+        attemptOpenedAt: Int64 = 0
     ) {
         self.tv = tv
         self.wasStreaming = wasStreaming
@@ -67,6 +71,7 @@ public struct Reconnection: Sendable, Equatable {
         self.lostAt = lostAt
         self.failedAttempts = failedAttempts
         self.outcome = outcome
+        self.attemptOpenedAt = attemptOpenedAt
     }
 }
 
