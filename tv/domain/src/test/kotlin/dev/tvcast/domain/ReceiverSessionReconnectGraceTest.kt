@@ -184,7 +184,7 @@ class ReceiverSessionReconnectGraceTest {
 
         tv.tick(at = 1_000)
 
-        assertThat(tv.effects).containsExactly(Effect.SendPing(t = 1_000))
+        assertThat(tv.effects).containsExactly(Effect.SendPing(t = 1_000), Effect.SendReceiverReport)
         assertThat(tv.clients["B"]).isEqualTo(Client.WAITING)
     }
 
