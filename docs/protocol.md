@@ -94,6 +94,15 @@ either: STREAM_STOP / BYE
 - **Back-off** (ADR-006). Wrong proofs are counted **receiver-wide**, not per window (`senderId` is chosen by the sender, so it is not used): a window that ends early (disconnect, `BYE`, protocol error, PIN timeout) keeps its wrong proofs, and the next window starts with `3 − w` attempts, where `w` is the number of wrong proofs carried over. Every 3rd wrong proof is a **failure**: the receiver sends `BYE{reason:"pairing_failed"}`, closes, and sets `w` to 0. The receiver keeps one counter `n` of consecutive failures. After the n-th failure it opens no new pairing window for `min(30 s · 2^(n−1), 15 min)` counted from that failure (30 s, 1 min, 2 min, 4 min, 8 min, then 15 min); exactly at the limit is still locked. While locked, an untrusted `HELLO` gets `BYE{reason:"pairing_failed"}` and the connection is closed: no `HELLO_ACK`, no PIN shown. The checks on `HELLO` run in this order: `protocolVersion` (a mismatch gets `HELLO_ACK version_mismatch` even while locked; it opens no window), then a valid pairing token (never affected by the lock), then the lock, then a new window. A window with no wrong proof costs nothing. `w` and `n` reset to 0 on a successful pairing, and when the last wrong proof is more than 1 h old (exactly 1 h still counts). The counters live in memory only; a receiver restart clears them.
 - On success the receiver issues `pairingToken` = 32 random bytes, base64. The receiver stores `(senderDeviceId → token)` and the sender stores `(receiverId → token)` in the Keychain. A later `HELLO` with a known token gets `status:"ok"` right away, like reconnecting an already paired iPad.
 
+### 2.5 Encryption (protocol v2, ADR-008)
+
+Protocol v2 encrypts everything after `HELLO`/`HELLO_ACK`; ADR-008 is normative for the byte layouts, and `specs/vectors/secure_channel.json` pins them.
+- `HELLO` adds `keyShare` (base64, 65-byte uncompressed P-256 point) and replaces `pairingToken` with `tokenProof` (base64, 32 bytes). `HELLO_ACK` always carries `nonce` and adds `keyShare`. Both stay unsealed.
+- Every later control frame is outer type `0x40 SEALED` (the only binary, non-JSON payload); its plaintext is the v1 inner type byte plus the v1 JSON payload, unchanged.
+- `PAIR_CONFIRM.proof` binds the PIN to the transcript hash `th`; `PAIR_RESULT` and its token travel sealed.
+- Media datagrams gain an 8-byte packet counter after the header and a 16-byte tag at the end; the maximum payload is **1160** bytes, so all fragments except the last carry exactly 1160 bytes (§3.1 changes accordingly in v2).
+- Any authentication failure is a protocol error; on the control channel the connection is closed without `BYE`, on the media channel the datagram is dropped.
+
 ## 3. Media channel (UDP, sender → receiver only)
 
 The receiver sends all feedback over TCP. That keeps NAT and emulator setups simple, because a single UDP redirect is enough.
