@@ -7,6 +7,9 @@ public protocol ControlConnection: Sendable {
     func events() -> AsyncStream<SenderEvent>
     /// Sends the frame `effect` stands for; effects that are not frames are ignored.
     func send(_ effect: SenderEffect) async throws
+    /// The address the connection reached, once it is established; nil before that. It is what a
+    /// Bonjour service name resolved to, and where the media stream must go.
+    func resolvedPeer() -> PeerAddress?
     func close()
 }
 

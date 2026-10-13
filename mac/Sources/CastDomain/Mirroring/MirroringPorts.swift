@@ -24,9 +24,9 @@ public protocol MirroringStream: Sendable {
 }
 
 /// Builds the stream for `startMirroring`: capture, encoder, packetizer and a sender to
-/// `mediaPort` on the receiver reached through `receiver` (the control connection's endpoint).
+/// `mediaPort` on `host` (the address the control connection reached, see `MediaHostSelection`).
 public protocol MirroringFactory: Sendable {
-    func makeStream(_ start: StreamStart, receiver: Endpoint, mediaPort: Int) throws -> any MirroringStream
+    func makeStream(_ start: StreamStart, host: PeerAddress, mediaPort: Int) throws -> any MirroringStream
 }
 
 extension MirroringPipeline: MirroringStream {}
