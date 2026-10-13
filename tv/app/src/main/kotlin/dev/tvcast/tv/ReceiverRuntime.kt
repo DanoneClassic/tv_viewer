@@ -12,6 +12,7 @@ import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
+import dev.tvcast.domain.StreamMetrics
 import dev.tvcast.domain.TokenGenerator
 import dev.tvcast.platform.AndroidNsdRegistrar
 import dev.tvcast.platform.AudioTrackSink
@@ -79,6 +80,9 @@ class ReceiverRuntime(context: Context) {
     val sessionState: StateFlow<SessionState> get() = server.state
 
     val notices: Flow<ReceiverNotice> get() = server.notices
+
+    /** The debug HUD's numbers (docs/protocol.md §4.10); null whenever no stream is running. */
+    val metrics: Flow<StreamMetrics?> get() = server.metrics
 
     /** Blocking socket setup: call off the main thread. */
     fun start() {
