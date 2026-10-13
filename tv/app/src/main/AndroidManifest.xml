@@ -24,8 +24,10 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.TvCast">
 
+        <!-- colorMode default: SDR. A wide-gamut or HDR window would show the BT.709 stream (docs/protocol.md §3.2) pale. -->
         <activity
             android:name=".MainActivity"
+            android:colorMode="default"
             android:exported="true"
             android:screenOrientation="landscape">
             <intent-filter>

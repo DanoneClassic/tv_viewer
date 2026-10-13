@@ -1,7 +1,30 @@
 package dev.tvcast.protocol
 
-/** What the H.264 decoder is configured with: the stream size and its csd-0/csd-1. */
-data class DecoderFormat(val width: Int, val height: Int, val config: H264CodecConfig) {
+enum class ColorStandard { BT709 }
+
+enum class ColorRange { LIMITED }
+
+enum class ColorTransfer { SDR_VIDEO }
+
+/** The colour description of a video stream: primaries/matrix, sample range and transfer curve. */
+data class VideoColor(val standard: ColorStandard, val range: ColorRange, val transfer: ColorTransfer) {
+    companion object {
+        /** What the sender always encodes (docs/protocol.md §3.2). */
+        val STREAM = VideoColor(ColorStandard.BT709, ColorRange.LIMITED, ColorTransfer.SDR_VIDEO)
+    }
+}
+
+/**
+ * What the H.264 decoder is configured with: the stream size, its csd-0/csd-1 and its [color]. The
+ * colour is given explicitly because a decoder that ignores the SPS's VUI would otherwise guess, and
+ * a guess of full range shows the stream's limited range washed out (docs/protocol.md §3.2).
+ */
+data class DecoderFormat(
+    val width: Int,
+    val height: Int,
+    val config: H264CodecConfig,
+    val color: VideoColor = VideoColor.STREAM,
+) {
     /**
      * The decoder's input buffer size (MediaCodec's KEY_MAX_INPUT_SIZE): one raw 4:2:0 frame,
      * which no access unit of the stream outgrows, kept between 64 KiB and 8 MiB.

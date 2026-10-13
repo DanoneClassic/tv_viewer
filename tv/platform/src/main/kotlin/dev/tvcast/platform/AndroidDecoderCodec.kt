@@ -5,6 +5,9 @@ import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
 import android.view.Surface
+import dev.tvcast.protocol.ColorRange
+import dev.tvcast.protocol.ColorStandard
+import dev.tvcast.protocol.ColorTransfer
 import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderInput
 import java.nio.ByteBuffer
@@ -70,6 +73,21 @@ class AndroidDecoderCodec(private val surface: Surface, private val handler: Han
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, format.maxInputBytes)
                 setInteger(MediaFormat.KEY_PRIORITY, REALTIME_PRIORITY)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                setInteger(MediaFormat.KEY_COLOR_STANDARD, format.color.standard.key())
+                setInteger(MediaFormat.KEY_COLOR_RANGE, format.color.range.key())
+                setInteger(MediaFormat.KEY_COLOR_TRANSFER, format.color.transfer.key())
             }
+
+        fun ColorStandard.key(): Int = when (this) {
+            ColorStandard.BT709 -> MediaFormat.COLOR_STANDARD_BT709
+        }
+
+        fun ColorRange.key(): Int = when (this) {
+            ColorRange.LIMITED -> MediaFormat.COLOR_RANGE_LIMITED
+        }
+
+        fun ColorTransfer.key(): Int = when (this) {
+            ColorTransfer.SDR_VIDEO -> MediaFormat.COLOR_TRANSFER_SDR_VIDEO
+        }
     }
 }
