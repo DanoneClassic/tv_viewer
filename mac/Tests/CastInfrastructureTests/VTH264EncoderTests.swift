@@ -39,7 +39,7 @@ private let idr: UInt8 = 5
 private let nonIdrSlice: UInt8 = 1
 
 /// Real VideoToolbox H.264 encoding of synthetic frames; every Mac has an H.264 encoder.
-@Suite(.timeLimit(.minutes(1))) struct VTH264EncoderTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct VTH264EncoderTests {
     @Test func theFirstFrameIsAnIDRPrecededBySPSAndPPS() async throws {
         let encoder = try VTH264Encoder(settings: small)
         defer { encoder.invalidate() }

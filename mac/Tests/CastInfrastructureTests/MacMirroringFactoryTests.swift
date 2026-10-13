@@ -12,7 +12,7 @@ private func streamStart(audio: AudioConfig) -> StreamStart {
     StreamStart(video: video, audio: audio)
 }
 
-@Suite struct MacMirroringFactoryTests {
+@Suite(.serialized) struct MacMirroringFactoryTests {
     @Test func buildsAScreenToUDPPipelineForAHost() throws {
         let stream = try MacMirroringFactory().makeStream(start, host: PeerAddress(host: "127.0.0.1"), mediaPort: 47801)
 
