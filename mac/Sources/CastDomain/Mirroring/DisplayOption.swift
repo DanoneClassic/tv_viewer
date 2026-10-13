@@ -28,3 +28,27 @@ extension StreamPreferences {
         return displayId
     }
 }
+
+/// The display the next stream uses, taken from the settings: it is both what the stream is
+/// planned from (`CaptureDisplay`) and what the capture is pointed at, so the two never disagree.
+public struct PreferredCaptureDisplay: CaptureDisplay {
+    private let settings: StreamSettings
+    private let displays: any DisplayList
+
+    public init(settings: StreamSettings, displays: any DisplayList) {
+        self.settings = settings
+        self.displays = displays
+    }
+
+    public func pixelSize() -> Resolution? {
+        let available = displays.displays()
+        let chosen = settings.preferences.captureDisplayId(among: available)
+        let target = available.first { $0.id == chosen } ?? available.first { $0.isMain } ?? available.first
+        return target?.size
+    }
+
+    /// The display id for `CaptureConfiguration`; nil captures the main display.
+    public func captureDisplayId() -> UInt32? {
+        settings.preferences.captureDisplayId(among: displays.displays())
+    }
+}
