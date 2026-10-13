@@ -35,13 +35,13 @@ class AudioPlayoutBufferTest {
         val failure = AtomicReference<Throwable?>(null)
         val go = CountDownLatch(1)
 
-        val receiver = thread(name = "test-receive") {
+        val receiver = thread(name = "test-receive", isDaemon = true) {
             go.await()
             for (index in 0 until PACKETS) {
                 buffer.offer(audioDatagram(sequence = index, timestamp = index * 240L, pcm = numbered(index)))
             }
         }
-        val player = thread(name = "test-playback") {
+        val player = thread(name = "test-playback", isDaemon = true) {
             go.await()
             try {
                 var last = -1
