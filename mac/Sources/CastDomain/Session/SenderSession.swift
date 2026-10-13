@@ -259,7 +259,7 @@ public struct SenderSession: Sendable {
     }
 
     /// The end of a session: idle without a failure, otherwise failed and reported.
-    private func ended(_ failure: SessionFailure?, _ effects: [SenderEffect]) -> Transition {
+    func ended(_ failure: SessionFailure?, _ effects: [SenderEffect]) -> Transition {
         guard let failure else { return Transition(.idle, effects) }
         return failed(failure, effects)
     }
@@ -283,7 +283,7 @@ public struct SenderSession: Sendable {
     }
 
     /// Exactly at the limit is still in time (sender_session.feature boundary rows).
-    private func isOverdue(since: Int64, limitMs: Int64, _ now: Int64) -> Bool {
+    func isOverdue(since: Int64, limitMs: Int64, _ now: Int64) -> Bool {
         now - since > limitMs
     }
 
@@ -298,7 +298,7 @@ public struct SenderSession: Sendable {
     }
 
     /// docs/protocol.md §2.3 "Handshake timeout": at most 5 s for HELLO_ACK.
-    private static let handshakeTimeoutMs: Int64 = 5_000
+    static let handshakeTimeoutMs: Int64 = 5_000
 
     /// docs/protocol.md §2.3 "Keepalive": no frame of any type for 3 s.
     private static let heartbeatTimeoutMs: Int64 = 3_000

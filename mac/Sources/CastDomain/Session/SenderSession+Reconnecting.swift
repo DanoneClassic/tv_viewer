@@ -7,7 +7,7 @@ extension SenderSession {
         switch retry.phase {
         case .waiting(let due): return waitingForAttempt(current, retry, due, event, now)
         case .connecting: return attemptConnecting(current, retry, event, now)
-        case .handshaking: return attemptHandshaking(current, retry, event, now)
+        case .handshaking(let helloSentAt): return attemptHandshaking(current, retry, helloSentAt, event, now)
         }
     }
 
@@ -19,12 +19,34 @@ extension SenderSession {
     }
 
     private func attemptConnecting(_ current: SenderState, _ retry: Reconnection, _ event: SenderEvent, _ now: Int64) -> Transition {
-        guard event == .connectionEstablished else { return Transition(current) }
-        return Transition(.reconnecting(retry.handshaking(at: now)), [.sendHello(hello(for: retry.tv))])
+        switch event {
+        case .connectionEstablished:
+            return Transition(.reconnecting(retry.handshaking(at: now)), [.sendHello(hello(for: retry.tv))])
+        case .connectionFailed, .disconnected:
+            return attemptFailed(retry, [], now)
+        default:
+            return Transition(current)
+        }
     }
 
-    private func attemptHandshaking(_ current: SenderState, _ retry: Reconnection, _ event: SenderEvent, _ now: Int64) -> Transition {
-        guard case .helloAckReceived(let ack) = event, ack.status == .ok else { return Transition(current) }
-        return Transition(.ready(LiveLink(tv: retry.tv, receiver: ack.receiver, openedAt: now)))
+    private func attemptHandshaking(
+        _ current: SenderState, _ retry: Reconnection, _ helloSentAt: Int64, _ event: SenderEvent, _ now: Int64
+    ) -> Transition {
+        switch event {
+        case .helloAckReceived(let ack) where ack.status == .ok:
+            return Transition(.ready(LiveLink(tv: retry.tv, receiver: ack.receiver, openedAt: now)))
+        case .disconnected:
+            return attemptFailed(retry, [], now)
+        case .tick where isOverdue(since: helloSentAt, limitMs: Self.handshakeTimeoutMs, now):
+            return attemptFailed(retry, [.closeConnection], now)
+        default:
+            return Transition(current)
+        }
+    }
+
+    /// After `effects` closed the attempt: wait for the next one, or end as the loss said.
+    private func attemptFailed(_ retry: Reconnection, _ effects: [SenderEffect], _ now: Int64) -> Transition {
+        guard let next = retry.afterFailedAttempt(at: now, policy: reconnectPolicy) else { return ended(retry.outcome, effects) }
+        return Transition(.reconnecting(next), effects)
     }
 }

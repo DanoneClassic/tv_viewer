@@ -23,6 +23,14 @@ public struct Reconnection: Sendable, Equatable {
 
     func handshaking(at now: Int64) -> Reconnection { with(.handshaking(helloSentAt: now)) }
 
+    /// The retry after an attempt failed at `now`, waiting for the next one; nil once the window is over.
+    func afterFailedAttempt(at now: Int64, policy: ReconnectPolicy) -> Reconnection? {
+        let failed = failedAttempts + 1
+        guard let due = policy.nextAttemptAt(failedAttempts: failed, now: now, lostAt: lostAt) else { return nil }
+        return Reconnection(
+            tv: tv, wasStreaming: wasStreaming, phase: .waiting(untilMs: due), lostAt: lostAt, failedAttempts: failed, outcome: outcome)
+    }
+
     private func with(_ phase: ReconnectPhase) -> Reconnection {
         Reconnection(tv: tv, wasStreaming: wasStreaming, phase: phase, lostAt: lostAt, failedAttempts: failedAttempts, outcome: outcome)
     }
