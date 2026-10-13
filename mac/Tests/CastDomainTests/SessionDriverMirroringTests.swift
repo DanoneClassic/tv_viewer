@@ -8,11 +8,11 @@ private let mediaPort = 47801
 /// A driver whose session reaches `streaming`, with a fake mirroring factory.
 private struct MirroringRig {
     let connector = FakeControlConnector()
-    let factory: FakeMirroringFactory
+    let factory: FakeMirroringFactory?
     let driver: SessionDriver
     var updates: AsyncStream<SessionUpdate>.AsyncIterator
 
-    init(factory: FakeMirroringFactory = FakeMirroringFactory()) {
+    init(factory: FakeMirroringFactory? = FakeMirroringFactory()) {
         self.factory = factory
         let session = SenderSession(
             identity: Fixture.identity,
@@ -53,7 +53,7 @@ private struct MirroringRig {
         await receive(.streamStartedReceived(mediaPort: mediaPort))
     }
 
-    var stream: FakeMirroringStream? { factory.streams.first }
+    var stream: FakeMirroringStream? { factory?.streams.first }
 }
 
 @Suite(.timeLimit(.minutes(1)))
@@ -63,7 +63,7 @@ struct SessionDriverMirroringTests {
 
         await rig.startStreaming()
 
-        #expect(rig.factory.requests == [
+        #expect(rig.factory?.requests == [
             FakeMirroringFactory.Request(start: Fixture.config, receiver: Fixture.tv.endpoint, mediaPort: mediaPort),
         ])
         #expect(await rig.stream?.nextAction() == .started)
@@ -111,7 +111,7 @@ struct SessionDriverMirroringTests {
 
         #expect(await rig.stream?.nextAction() == .bitrateSet(9_600_000))
         #expect(rig.connector.connections[0].sent.last == .sendStreamReconfigure(lower))
-        #expect(rig.factory.streams.count == 1)
+        #expect(rig.factory?.streams.count == 1)
     }
 
     @Test func aFailingStreamFailsTheSession() async {
@@ -123,6 +123,20 @@ struct SessionDriverMirroringTests {
         let update = await rig.next { $0.event == .mirroringFailed }
 
         #expect(update?.state == .failed(.mirroring))
+    }
+
+    /// A driver without a factory (as in the session-only tests) keeps streaming the control side.
+    @Test func withoutAFactoryTheStreamEffectsAreIgnored() async {
+        var rig = MirroringRig(factory: nil)
+        await rig.startStreaming()
+
+        let update = await rig.receive(.keyframeRequestReceived)
+
+        guard case .streaming(_, let config) = update?.state else {
+            Issue.record("the session left streaming: \(String(describing: update?.state))")
+            return
+        }
+        #expect(config == Fixture.config)
     }
 
     @Test func aStreamThatCannotBeBuiltFailsTheSession() async {
