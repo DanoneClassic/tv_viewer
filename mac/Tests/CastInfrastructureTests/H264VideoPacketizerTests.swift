@@ -20,8 +20,10 @@ private func encoded(_ avcc: Data, keyframe: Bool, timeUs: Int64 = 0) -> Encoded
 
         let packets = try packetizer.datagrams(for: encoded(idr, keyframe: true, timeUs: 1_000_000)).map(MediaPacket.decode)
 
+        let startCode = Data([0, 0, 0, 1])
+        let annexB: Data = startCode + sps + startCode + pps + startCode + Data([0x65, 0x88])
         #expect(packets.count == 1)
-        #expect(Array(packets[0].payload) == [0, 0, 0, 1] + Array(sps) + [0, 0, 0, 1] + Array(pps) + [0, 0, 0, 1, 0x65, 0x88])
+        #expect(packets[0].payload == annexB)
         #expect(packets[0].header.keyframe && packets[0].header.codecConfig)
         #expect(packets[0].header.timestamp == 90_000)
     }
