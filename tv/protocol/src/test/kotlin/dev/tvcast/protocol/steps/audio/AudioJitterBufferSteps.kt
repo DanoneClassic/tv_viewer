@@ -21,6 +21,7 @@ class AudioJitterBufferSteps {
 
     private lateinit var buffer: AudioJitterBuffer<Unit>
     private var requestedDepthMs: Int = 0
+    private var pulled: Unit? = null
 
     @Given("an audio jitter buffer with target depth 40 ms")
     fun anAudioJitterBufferWithTargetDepth40Ms() {
@@ -47,6 +48,16 @@ class AudioJitterBufferSteps {
     fun bufferedDepthReaches(depthMs: Int) {
         requestedDepthMs = depthMs
         pushUntilDepthReaches(depthMs)
+    }
+
+    @When("the player pulls the next packet")
+    fun thePlayerPullsTheNextPacket() {
+        pulled = buffer.pull()
+    }
+
+    @Then("^the player gets (silence|a packet)$")
+    fun thePlayerGets(result: String) {
+        assertThat(pulled != null).isEqualTo(result == "a packet")
     }
 
     @Then("^playback is (.+)$")

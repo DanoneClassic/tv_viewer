@@ -46,3 +46,18 @@ Feature: Audio jitter buffer
       | 35      | silence  |
       | 40      | resumed  |
       | 45      | resumed  |
+
+  Rule: until playback has started, the player is given silence and the buffered packets are kept
+
+  @protocol-4.6
+  Scenario Outline: a pull before the 40 ms start threshold plays silence without draining the buffer
+    Given an audio jitter buffer with target depth 40 ms
+    And buffered depth reaches <depthMs> ms
+    When the player pulls the next packet
+    Then the player gets <result>
+    And the resulting depth is <resultDepthMs> ms
+
+    Examples: 35/40 ms boundary
+      | depthMs | result   | resultDepthMs |
+      | 35      | silence  | 35            |
+      | 40      | a packet | 35            |
