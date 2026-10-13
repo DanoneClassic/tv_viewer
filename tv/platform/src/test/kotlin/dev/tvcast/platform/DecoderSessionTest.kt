@@ -1,0 +1,152 @@
+package dev.tvcast.platform
+
+import dev.tvcast.protocol.DecoderFormat
+import dev.tvcast.protocol.DecoderInput
+import dev.tvcast.protocol.H264CodecConfig
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+
+/** One configured decoder instance behind the [DecoderCodec] port; MediaCodecVideoSink owns one at a time. */
+class DecoderSessionTest {
+    private val format = DecoderFormat(1920, 1080, H264CodecConfig(byteArrayOf(0, 0, 0, 1, 0x67), byteArrayOf(0, 0, 0, 1, 0x68)))
+    private val keyframe = DecoderInput(byteArrayOf(1), 0, isKeyframe = true)
+    private val pFrame = DecoderInput(byteArrayOf(2), 16_666, isKeyframe = false)
+
+    @Test
+    fun `the codec is configured for the format and started`() {
+        val codec = FakeCodec()
+
+        DecoderSession(codec, format)
+
+        assertThat(codec.calls).containsExactly("configure 1920x1080", "start")
+    }
+
+    @Test
+    fun `the configuring keyframe offered before the codec has a buffer is queued into its first buffer`() {
+        val codec = FakeCodec()
+        val session = DecoderSession(codec, format)
+
+        assertThat(session.offer(keyframe, configuring = true)).isTrue()
+        assertThat(codec.queued).isEmpty()
+
+        codec.handBack(0)
+
+        assertThat(codec.queued).containsExactly(0 to keyframe)
+    }
+
+    @Test
+    fun `later frames go into buffers the codec handed back`() {
+        val codec = FakeCodec()
+        val session = DecoderSession(codec, format)
+        codec.handBack(3)
+
+        assertThat(session.offer(pFrame, configuring = false)).isTrue()
+        assertThat(codec.queued).containsExactly(3 to pFrame)
+    }
+
+    @Test
+    fun `a frame with no free buffer is declined`() {
+        val session = DecoderSession(FakeCodec(), format)
+
+        assertThat(session.offer(pFrame, configuring = false)).isFalse()
+    }
+
+    @Test
+    fun `a frame the codec cannot take is declined`() {
+        val codec = FakeCodec(fits = false)
+        val session = DecoderSession(codec, format)
+        codec.handBack(0)
+
+        assertThat(session.offer(pFrame, configuring = false)).isFalse()
+    }
+
+    @Test
+    fun `a codec that cannot be configured is released, and the failure reported`() {
+        val codec = FakeCodec(failOn = "configure")
+
+        assertThatThrownBy { DecoderSession(codec, format) }.isInstanceOf(IllegalStateException::class.java)
+        assertThat(codec.calls).endsWith("release")
+    }
+
+    @Test
+    fun `a codec that cannot be started is released, and the failure reported`() {
+        val codec = FakeCodec(failOn = "start")
+
+        assertThatThrownBy { DecoderSession(codec, format) }.isInstanceOf(IllegalStateException::class.java)
+        assertThat(codec.calls).endsWith("release")
+    }
+
+    @Test
+    fun `a codec error marks the session failed`() {
+        val codec = FakeCodec()
+        val session = DecoderSession(codec, format)
+        assertThat(session.failed).isFalse()
+
+        codec.fail()
+
+        assertThat(session.failed).isTrue()
+    }
+
+    @Test
+    fun `a held frame the codec refuses on the callback thread marks the session failed`() {
+        val codec = FakeCodec(failOn = "queue")
+        val session = DecoderSession(codec, format)
+        session.offer(keyframe, configuring = true)
+
+        codec.handBack(0)
+
+        assertThat(session.failed).isTrue()
+    }
+
+    @Test
+    fun `closing stops and releases the codec`() {
+        val codec = FakeCodec()
+
+        DecoderSession(codec, format).close()
+
+        assertThat(codec.calls).endsWith("stop", "release")
+    }
+
+    @Test
+    fun `closing a codec that cannot stop still releases it`() {
+        val codec = FakeCodec(failOn = "stop")
+
+        DecoderSession(codec, format).close()
+
+        assertThat(codec.calls).endsWith("release")
+    }
+
+    private class FakeCodec(private val failOn: String? = null, private val fits: Boolean = true) : DecoderCodec {
+        val calls = mutableListOf<String>()
+        val queued = mutableListOf<Pair<Int, DecoderInput>>()
+        private var listener: DecoderCodec.Listener? = null
+
+        fun handBack(index: Int) = checkNotNull(listener).onInputAvailable(index)
+
+        fun fail() = checkNotNull(listener).onError()
+
+        private fun call(name: String) {
+            calls += name
+            if (name == failOn) throw IllegalStateException("$name failed")
+        }
+
+        override fun configure(format: DecoderFormat, listener: DecoderCodec.Listener) {
+            this.listener = listener
+            calls += "configure ${format.width}x${format.height}"
+            if (failOn == "configure") throw IllegalStateException("configure failed")
+        }
+
+        override fun start() = call("start")
+
+        override fun queue(index: Int, input: DecoderInput): Boolean {
+            call("queue")
+            if (fits) queued += index to input
+            return fits
+        }
+
+        override fun stop() = call("stop")
+
+        override fun release() = call("release")
+    }
+}

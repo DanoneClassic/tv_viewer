@@ -1,5 +1,6 @@
 package dev.tvcast.protocol.steps.video
 
+import dev.tvcast.protocol.LossReport
 import dev.tvcast.protocol.LossTracker
 import io.cucumber.java.en.Given
 import io.cucumber.java.en.Then
@@ -8,6 +9,7 @@ import org.assertj.core.api.Assertions.assertThat
 
 class LossTrackingSteps {
     private val tracker = LossTracker()
+    private var firstReport: LossReport? = null
 
     @Given("a loss tracker for the video stream")
     fun aLossTracker() = Unit
@@ -45,5 +47,20 @@ class LossTrackingSteps {
     @Then("the highest sequence seen is {int}")
     fun highestSequenceIs(expected: Int) {
         assertThat(tracker.highestSequence).isEqualTo(expected)
+    }
+
+    @When("a receiver report is taken")
+    fun aReportIsTaken() {
+        firstReport = tracker.takeReport()
+    }
+
+    @Then("the report has received {long} and lost {long}")
+    fun theReportHas(received: Long, lost: Long) {
+        assertThat(firstReport).isEqualTo(LossReport(received = received, lost = lost))
+    }
+
+    @Then("the next report has received {long} and lost {long}")
+    fun theNextReportHas(received: Long, lost: Long) {
+        assertThat(tracker.takeReport()).isEqualTo(LossReport(received = received, lost = lost))
     }
 }

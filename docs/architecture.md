@@ -52,7 +52,7 @@ capture ≈ 16 ms · encode ≈ 5–8 ms · network ≈ 2–10 ms · reassembly 
 | Module | Type | May depend on | Contents |
 |---|---|---|---|
 | `:domain` | Kotlin/JVM | stdlib, coroutines-core | `ReceiverSession` (state machine), `PinGenerator`, `PairingVerifier`, `TrustStore` port, `HeartbeatMonitor`, `ReceiverIdentity` |
-| `:protocol` | Kotlin/JVM | stdlib | `ControlFrameCodec`, `ControlMessage`, `MediaPacketHeader`, `FrameReassembler`, `LossTracker`, `DecodabilityGate`, `KeyframeRequestLimiter`, `AudioJitterBuffer` |
+| `:protocol` | Kotlin/JVM | stdlib | `ControlFrameCodec`, `ControlMessage`, `MediaPacketHeader`, `FrameReassembler`, `LossTracker`, `DecodabilityGate`, `KeyframeRequestLimiter`, `VideoReceivePath` (datagram to decoder), `H264CodecConfig`, `VideoDecoderPolicy`, `AudioJitterBuffer` |
 | `:transport` | Kotlin/JVM | :domain, :protocol, coroutines, java.net | `TcpControlServer`, `UdpMediaReceiver`, `ControlConnection` |
 | `:platform` | Android lib | :domain, :protocol, :transport | `NsdAdvertiser`, `MediaCodecVideoSink`, `AudioTrackSink`, `PrefsTrustStore` |
 | `:presentation` | Android lib | :domain, Compose for TV | `ReceiverViewModel`, screens `IdleScreen`, `PairingScreen`, `StreamingScreen` |

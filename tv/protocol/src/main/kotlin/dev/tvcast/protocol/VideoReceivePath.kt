@@ -1,0 +1,52 @@
+package dev.tvcast.protocol
+
+/** Where decodable frames go (the video decoder); false when it could not take [frame]. */
+fun interface VideoFrameSink {
+    fun offer(frame: ReassembledFrame): Boolean
+}
+
+/** The video side of RECEIVER_REPORT (docs/protocol.md §2.2), since the previous report. */
+data class VideoReport(val received: Long, val lost: Long, val lateFrames: Long)
+
+/**
+ * The receiver's video path from one UDP datagram to the decoder (docs/protocol.md §3.1, §4
+ * rules 1-5): decode the header, count the packet for loss, reassemble, and let the
+ * [DecodabilityGate] admit the frame, losses first. A frame the [sink] declines is a lost
+ * frame too, so the gate closes until the next keyframe.
+ *
+ * Datagrams that are not video (audio, malformed) are ignored here.
+ *
+ * Not thread-safe: owned by the single receive loop, with no external synchronisation.
+ */
+class VideoReceivePath(
+    private val sink: VideoFrameSink,
+    staleLimitMs: Long = FrameReassembler.DEFAULT_STALE_LIMIT_MS,
+    keyframeRequestIntervalMs: Long = KeyframeRequestLimiter.DEFAULT_MIN_INTERVAL_MS,
+) {
+    private val loss = LossTracker()
+    private val reassembler = FrameReassembler(staleLimitMs)
+    private val gate = DecodabilityGate(KeyframeRequestLimiter(keyframeRequestIntervalMs))
+
+    /** Late and stale frames already reported. */
+    private var reportedDiscards = 0L
+
+    /** Handles one datagram received at [nowMs]; true when KEYFRAME_REQUEST should be sent now. */
+    fun onDatagram(datagram: ByteArray, nowMs: Long): Boolean {
+        val packet = (MediaPacket.decode(datagram) as? MediaDecodeResult.Ok)?.packet ?: return false
+        if (packet.header.stream != Stream.VIDEO) return false
+        loss.onPacket(packet.header.sequence)
+        val admitted = gate.admit(reassembler.accept(packet, nowMs), nowMs)
+        val frame = admitted.frame ?: return admitted.sendKeyframeRequest
+        val declinedRequest = !sink.offer(frame) && gate.onFrameLost(nowMs)
+        return admitted.sendKeyframeRequest || declinedRequest
+    }
+
+    /** The counts since the previous report; the next report starts from zero. */
+    fun takeReport(): VideoReport {
+        val discards = reassembler.lateFrames + reassembler.staleFrames
+        val packets = loss.takeReport()
+        val report = VideoReport(packets.received, packets.lost, discards - reportedDiscards)
+        reportedDiscards = discards
+        return report
+    }
+}
