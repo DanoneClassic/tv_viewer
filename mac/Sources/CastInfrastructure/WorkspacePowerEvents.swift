@@ -37,6 +37,6 @@ private final class Observers: @unchecked Sendable {
     }
 
     func remove() {
-        tokens.forEach(center.removeObserver)
+        tokens.forEach { center.removeObserver($0) }
     }
 }
