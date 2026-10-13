@@ -2,6 +2,7 @@ package dev.tvcast.tv
 
 import android.app.Application
 import android.net.ConnectivityManager
+import android.util.Log
 import dev.tvcast.domain.LifecycleEvent
 import dev.tvcast.platform.AndroidNetworkMonitor
 import dev.tvcast.transport.ReceiverLifecycleDriver
@@ -15,12 +16,18 @@ class TvCastApplication : Application() {
     val runtime: ReceiverRuntime by lazy { ReceiverRuntime(this) }
 
     /** Foreground changes (from the activity) and network changes, applied one at a time off the main thread. */
-    val lifecycle: ReceiverLifecycleDriver by lazy { ReceiverLifecycleDriver(runtime) }
+    val lifecycle: ReceiverLifecycleDriver by lazy {
+        ReceiverLifecycleDriver(runtime, onFailure = { effect, error -> Log.w(TAG, "$effect failed", error) })
+    }
 
     override fun onCreate() {
         super.onCreate()
         AndroidNetworkMonitor(getSystemService(ConnectivityManager::class.java)) { addresses ->
             lifecycle.report(LifecycleEvent.NetworkChanged(addresses))
         }.start()
+    }
+
+    private companion object {
+        const val TAG = "TvCast"
     }
 }
