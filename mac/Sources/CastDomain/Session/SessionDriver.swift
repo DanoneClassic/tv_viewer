@@ -76,7 +76,8 @@ private actor SessionWorker {
         self.outbound = outbound
     }
 
-    func process(_ event: SenderEvent) async {
+    func process(_ received: SenderEvent) async {
+        guard let event = planned(received) else { return }
         let previous = session.state
         let effects = session.handle(event)
         for effect in effects {
@@ -86,6 +87,14 @@ private actor SessionWorker {
         }
         outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
         if let next = autoStart?.event(from: previous, to: session.state) { inbound.yield(next) }
+    }
+
+    /// The event the session should handle: a user's request for a stream becomes a planned
+    /// `startRequested`, and is dropped unless the link is ready and a planner is configured.
+    private func planned(_ event: SenderEvent) -> SenderEvent? {
+        guard event == .startMirroringRequested else { return event }
+        guard case .ready(let link) = session.state else { return nil }
+        return autoStart?.event(for: link)
     }
 
     private func perform(_ effect: SenderEffect) async {

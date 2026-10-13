@@ -84,6 +84,9 @@ public enum SenderEvent: Sendable, Equatable {
     case pinSubmitted(String)
     case pairResultReceived(PairResult)
     case startRequested(StreamStart)
+    /// The user asks for a stream on a connected link. The session never sees it: `SessionDriver`
+    /// plans the stream (`StreamAutoStart`) and submits `startRequested` in its place.
+    case startMirroringRequested
     case stopRequested
     case byeReceived(ByeReason)
     /// The control connection was closed or broke without a BYE.
