@@ -92,6 +92,9 @@ class TcpControlServer(
     /** Conflated and served before [inputs], so timeouts fire on time however busy the peers are. */
     private val ticks = Channel<Unit>(Channel.CONFLATED)
 
+    /** [close]'s request to end the session; served before anything else, and the loop's last input. */
+    private val stops = Channel<Unit>(Channel.CONFLATED)
+
     /** The sender whose session is active; only the input loop (or close(), after joining it) touches it. */
     private var current: ControlChannel? = null
 
@@ -124,20 +127,24 @@ class TcpControlServer(
 
     /**
      * Stops listening and ends the active session through [ReceiverSession] (so e.g. a running
-     * stream is stopped and the state is back to advertising when this returns).
+     * stream is stopped, the sender has been told BYE user and the state is back to advertising
+     * when this returns).
      *
-     * The input loop is stopped and joined first, which makes this thread the only one touching
-     * the session. A thread blocked in accept() keeps the listening socket alive until it wakes
-     * up, so close() also waits for the accept loop: when it returns, the port can be bound again.
-     * The input channel is cancelled before that, so a sender that slips through in that window
-     * finds no one to hand it to and is hung up on at once; senders still queued are hung up on too.
+     * The session is ended by the input loop itself, as its last input, while the connection is
+     * still read and written as usual: that is what lets the goodbye reach the sender. The loop is
+     * joined before anything else is torn down, which makes this thread the only one touching the
+     * session afterwards. A thread blocked in accept() keeps the listening socket alive until it
+     * wakes up, so close() also waits for the accept loop: when it returns, the port can be bound
+     * again. The input channel is cancelled before that, so a sender that slips through in that
+     * window finds no one to hand it to and is hung up on at once; senders still queued are hung up on too.
      *
      * Blocks the calling thread until all of that is done (usually milliseconds, at most one
      * effect's worth of adapter work), so the app must not call it on the Android main thread.
      */
     fun close() {
-        scope.cancel()
+        stops.trySend(Unit)
         runBlocking { loop?.join() }
+        scope.cancel()
         inputs.cancel()
         listener?.close()
         acceptor?.join()
@@ -153,6 +160,10 @@ class TcpControlServer(
         inputs.trySend(Input.KeyframeRequested)
     }
 
+    /**
+     * Whatever the loop's own stop left behind (or all of it, for a server that never started):
+     * the session's effects have closed what it knew about, so this only hangs up on leftovers.
+     */
     private fun endSession() {
         current?.abort()
         current = null
@@ -160,8 +171,13 @@ class TcpControlServer(
     }
 
     private suspend fun runLoop() {
-        while (true) {
+        var running = true
+        while (running) {
             select {
+                stops.onReceive {
+                    apply(SessionEvent.ReceiverStopped)
+                    running = false
+                }
                 ticks.onReceive { apply(SessionEvent.Tick) }
                 inputs.onReceive { handle(it) }
             }
