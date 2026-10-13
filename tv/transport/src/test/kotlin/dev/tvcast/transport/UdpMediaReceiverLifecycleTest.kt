@@ -116,6 +116,24 @@ class UdpMediaReceiverLifecycleTest {
     }
 
     @Test
+    fun `a keyframe request callback that throws does not stop the receiver`() {
+        val sink = RecordingVideoSink()
+        val media = UdpMediaReceiver(
+            video = sink,
+            onKeyframeRequest = { throw IllegalStateException("control channel gone") },
+            address = loopback,
+        ).also { opened += it }
+
+        MediaSender(media.start(config)).use { sender ->
+            sender.frame(1)
+            sender.frame(2, keyframe = true)
+
+            eventually { sink.taken.isNotEmpty() }
+        }
+        assertThat(sink.offered).containsExactly(2L)
+    }
+
+    @Test
     fun `a decoder that throws loses that frame, not the receiver`() {
         val sink = RecordingVideoSink(throwing = setOf(2L))
         val requests = java.util.concurrent.atomic.AtomicInteger()
