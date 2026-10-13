@@ -1,7 +1,23 @@
 package dev.tvcast.protocol
 
 /** What the H.264 decoder is configured with: the stream size and its csd-0/csd-1. */
-data class DecoderFormat(val width: Int, val height: Int, val config: H264CodecConfig)
+data class DecoderFormat(val width: Int, val height: Int, val config: H264CodecConfig) {
+    /**
+     * The decoder's input buffer size (MediaCodec's KEY_MAX_INPUT_SIZE): one raw 4:2:0 frame,
+     * which no access unit of the stream outgrows, kept between 64 KiB and 8 MiB.
+     */
+    val maxInputBytes: Int
+        get() = (width.toLong() * height * RAW_420_NUMERATOR / RAW_420_DENOMINATOR)
+            .coerceIn(MIN_INPUT_BYTES, MAX_INPUT_BYTES)
+            .toInt()
+
+    private companion object {
+        const val RAW_420_NUMERATOR = 3
+        const val RAW_420_DENOMINATOR = 2
+        const val MIN_INPUT_BYTES = 64L * 1024
+        const val MAX_INPUT_BYTES = 8L * 1024 * 1024
+    }
+}
 
 /** One access unit to queue into the decoder. */
 class DecoderInput(val data: ByteArray, val presentationTimeUs: Long, val isKeyframe: Boolean) {
