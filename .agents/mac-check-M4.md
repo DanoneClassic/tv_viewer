@@ -119,3 +119,9 @@ Known limits: display rows say "Display N (WxH)", not the monitor's name (`NSScr
 2. `settings.display.*` now use `%ld`; confirm "Display 2 (2560×1440)" renders with real sizes.
 3. Wording changes in ru: "Добавить телевизор…" (was "ТВ"), "Трансляция на %@" (was "Экран на %@"). Terminology: ru "телевизор" and "трансляция" everywhere, "Связать" for pairing on both sides. Check that the longer strings fit the 300 pt menu width.
 4. "Displays" (`menu.devices`) still names the TV list; see item 6 of the T6.1 list.
+
+## T7.1 latency metrics (Mac side, check on the Mac)
+1. `MenuBarView.swift` is uncompiled on Linux: the new caption (`Text(verbatim:)` with `.font(.caption)` and `.secondary`) under the "Mirroring to ..." row must compile and look quiet.
+2. Stream to the TV: after about a second the caption appears, en "Round trip ~12 ms", ru "Отклик ~12 мс" (value is the smoothed RTT, EWMA 1/8). Stop or let the TV stop the stream: the caption disappears. Check the width fits in 300 pt in ru.
+3. `SenderWireMapping` now maps PONG to `.pongReceived(t:)`; the interop test `ReceiverCliInteropTests` has no PONG-from-TV case, so confirm on a real TV that the caption updates (the TV must answer our PING with PONG{t}).
+4. Compare the Mac RTT with the TV debug HUD RTT (long press DPAD center); they should agree within a few ms.
