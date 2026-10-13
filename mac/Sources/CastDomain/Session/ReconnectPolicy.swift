@@ -25,4 +25,40 @@ public struct ReconnectPolicy: Sendable, Equatable {
         let due = now + delay
         return due - lostAt > windowMs ? nil : due
     }
+
+    /// Whether a live (ready or streaming) session that ended this way is tried again.
+    public static func retries(after loss: LinkLoss) -> Bool {
+        switch loss {
+        case .heartbeatTimeout, .connectionDropped, .networkChanged: return true
+        case .bye(let reason): return !reason.isVerdict && reason != .busy
+        case .mirroringFailed, .malformedFrame: return false
+        }
+    }
+
+    /// Whether a running retry goes on after the TV answered an attempt with BYE `reason`.
+    public static func keepsRetrying(afterAttemptBye reason: ByeReason) -> Bool {
+        !reason.isVerdict
+    }
+}
+
+/// How a live session ended without the user asking for it.
+public enum LinkLoss: Sendable, Equatable {
+    /// No frame from the TV for 3 s (docs/protocol.md §2.3).
+    case heartbeatTimeout
+    /// The control connection closed or broke without a BYE.
+    case connectionDropped
+    /// The Mac's active network path changed.
+    case networkChanged
+    case bye(ByeReason)
+    /// Capture, encoding or the UDP sender failed on this Mac.
+    case mirroringFailed
+    /// The TV sent a frame this Mac could not read.
+    case malformedFrame
+}
+
+private extension ByeReason {
+    /// The TV's answer about this Mac itself, which trying again does not change.
+    var isVerdict: Bool {
+        self == .versionMismatch || self == .pairingFailed
+    }
 }
