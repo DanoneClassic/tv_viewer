@@ -6,7 +6,7 @@ import Testing
 
 /// The workspace posts sleep and wake on its own notification center; a test can post them too,
 /// so no real sleep is needed.
-@Suite(.timeLimit(.minutes(1))) struct WorkspacePowerEventsTests {
+@MainActor @Suite(.timeLimit(.minutes(1))) struct WorkspacePowerEventsTests {
     @Test func sleepAndWakeAreReportedInOrder() async {
         let events = WorkspacePowerEvents().events()
         let center = NSWorkspace.shared.notificationCenter
