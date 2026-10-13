@@ -5,7 +5,7 @@ import Foundation
 public protocol AudioSource: Sendable {
     /// Starts capturing into `sink`. Throws when capture cannot start (no permission, no display).
     /// A failure after start goes to `sink.fail`.
-    func start(into sink: AudioSink) async throws
+    func start(_ configuration: AudioCaptureConfiguration, into sink: AudioSink) async throws
 
     /// Stops capturing. Safe to call when not started.
     func stop() async

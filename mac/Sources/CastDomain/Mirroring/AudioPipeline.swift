@@ -10,18 +10,23 @@ public actor AudioPipeline: AudioStreaming {
     private let source: any AudioSource
     private var packetizer: any AudioPacketizing
     private let sender: any MediaSender
+    private let capture: AudioCaptureConfiguration
     private let sink = AudioSink()
 
-    public init(source: any AudioSource, packetizer: any AudioPacketizing, sender: any MediaSender) {
+    public init(
+        source: any AudioSource, packetizer: any AudioPacketizing, sender: any MediaSender,
+        capture: AudioCaptureConfiguration
+    ) {
         self.source = source
         self.packetizer = packetizer
         self.sender = sender
+        self.capture = capture
     }
 
     /// Runs until cancelled (throws CancellationError) or until a stage fails (throws its error).
     public func run() async throws {
         do {
-            try await source.start(into: sink)
+            try await source.start(capture, into: sink)
             for try await audio in sink.buffers {
                 let datagrams = try packetizer.datagrams(for: audio)
                 if !datagrams.isEmpty { try await sender.send(datagrams) }
