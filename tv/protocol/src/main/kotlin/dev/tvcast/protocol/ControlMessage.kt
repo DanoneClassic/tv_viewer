@@ -17,6 +17,8 @@ sealed class ControlMessage(val typeCode: Int) {
         val deviceId: String,
         val deviceName: String,
         val pairingToken: String? = null,
+        /** ADR-007: "user" or "reconnect" as sent; null when an older sender sent none. */
+        val intent: String? = null,
     ) : ControlMessage(TYPE_HELLO)
 
     data class Display(val width: Int, val height: Int, val refreshHz: Int)
