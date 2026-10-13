@@ -45,11 +45,12 @@ private class AudioTrackOutput(private val track: AudioTrack) : PcmOutput {
         checkAudioTrackWrite(track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING))
     }
 
-    /** Pausing interrupts a blocked write at once; flushing drops what was queued for the old stream. */
-    override fun stop() {
-        track.pause()
-        track.flush()
-    }
+    /**
+     * Pausing interrupts a blocked write at once. No flush here: this runs on the control thread
+     * while the playback thread's write may still be returning; release() after the join drops
+     * whatever was queued anyway.
+     */
+    override fun stop() = track.pause()
 
     override fun release() = track.release()
 
