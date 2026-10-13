@@ -232,4 +232,24 @@ data class Transition(
     val effects: List<Effect> = emptyList(),
     /** The receiver-wide pairing back-off after this transition, to pass to the next one. */
     val backoff: PairingBackoff,
+    /** What the person at the TV should be told about this transition, if anything. */
+    val notice: ReceiverNotice? = null,
 )
+
+/**
+ * Why a session ended badly, in the terms of the error screens (not of the wire). Ending well, such
+ * as the sender's own BYE, a stopped stream or a cancelled pairing, tells the person nothing.
+ */
+sealed interface ReceiverNotice {
+    /** Pairing was refused; while the ADR-006 lock lasts, [retryAfterMs] says for how much longer. */
+    data class PairingFailed(val retryAfterMs: Long?) : ReceiverNotice
+
+    /** The sender speaks another protocol version. */
+    data object VersionMismatch : ReceiverNotice
+
+    /** A second sender was turned away while a session is active. */
+    data object Busy : ReceiverNotice
+
+    /** A connected or streaming sender went away without saying goodbye (silence, reset, protocol error). */
+    data object ConnectionLost : ReceiverNotice
+}
