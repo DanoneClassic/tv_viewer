@@ -13,7 +13,11 @@ interface AudioSink {
 
 /** One opened audio output (an AudioTrack on the TV). */
 interface PcmOutput {
-    /** Plays [chunk]; blocks while the output's buffer is full, which paces the playback thread in real time. */
+    /**
+     * Plays [chunk]; blocks while the output's buffer is full, which paces the playback thread in
+     * real time. Throws when the output is dead (e.g. the audio device went away), which ends
+     * playback; it must never return early over and over instead, or the thread would spin.
+     */
     fun write(chunk: ByteArray)
 
     /** Called from another thread: ends playback, so a [write] blocked in progress (and any later one) returns. */

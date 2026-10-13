@@ -28,12 +28,21 @@ class AudioTrackSink : AudioSink by AudioPlayback(
  */
 fun audioTrackBufferBytes(minBufferSize: Int): Int = maxOf(minBufferSize, MIN_TRACK_BUFFER_BYTES)
 
+/**
+ * AudioTrack.write reports a dead or broken track as a negative result instead of throwing; this
+ * turns it into the exception that ends AudioPlayback's loop (it would otherwise spin at audio
+ * priority). A short count (after a pause) is not an error.
+ */
+fun checkAudioTrackWrite(result: Int) {
+    check(result >= 0) { "AudioTrack write failed: $result" }
+}
+
 private const val MIN_TRACK_BUFFER_BYTES = 2 * AudioReceivePath.PACKET_BYTES
 
 /** One started AudioTrack: 16-bit stereo PCM in stream mode, written from the playback thread. */
 private class AudioTrackOutput(private val track: AudioTrack) : PcmOutput {
     override fun write(chunk: ByteArray) {
-        track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
+        checkAudioTrackWrite(track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING))
     }
 
     /** Pausing interrupts a blocked write at once; flushing drops what was queued for the old stream. */
