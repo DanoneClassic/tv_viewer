@@ -249,17 +249,9 @@ private var helloWithToken: HelloRequest {
     }
 }
 
-/// Edges of the schedule: the connect phase has no timer of its own, and a policy can leave no room.
+/// Edges of the schedule: a policy can leave no room. (The connect phase's own 5 s limit, T8.6,
+/// is in SenderSessionAttemptTimeoutTests: TCP's timeout does not cover a Bonjour name that never resolves.)
 @Suite struct SenderSessionRetryEdgeTests {
-    /// TCP gives up on a silent host by itself (ControlConnectionSetup, 5 s), so the timer waits.
-    @Test func anAttemptStillConnectingIsLeftToTcp() throws {
-        var harness = try lostHarness()
-        harness.tick(at: 500)
-
-        #expect(harness.tick(at: 60_000) == [])
-        #expect(harness.retryPhase == .connecting)
-    }
-
     private func session(windowMs: Int64) -> SenderSession {
         SenderSession(
             identity: Fixture.identity,
