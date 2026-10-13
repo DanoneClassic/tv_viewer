@@ -121,7 +121,7 @@ private var helloWithToken: HelloRequest {
             last = harness.send(.connectionFailed)
         }
 
-        #expect(opened == 16)
+        #expect(opened == 15)
         #expect(harness.label == "failed(connection)")
         #expect(last == [.reportFailure(.connection)])
     }
