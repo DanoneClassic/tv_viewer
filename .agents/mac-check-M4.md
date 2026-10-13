@@ -155,3 +155,58 @@ Design: every decision is in CastDomain. `ReconnectPolicy` (0.5, 1, 2, 4, 8 s, t
 6. Never a PIN from a retry: remove the pairing on the TV (clear its app data) while connected, then break the connection (Wi-Fi toggle). The retry must end quietly (menu idle, the TV leaves its PIN screen at once because of BYE user); only a click on the TV in the list asks for a PIN.
 7. User actions cancel: during "Reconnecting…", Cancel, picking another TV and Quit must stop the retry immediately (no further connection attempts in Wireshark).
 8. Russian: "Переподключение к X…" fits the 300 pt menu.
+
+# Mac check for M8 field fixes (T8.1, T8.3–T8.7 Mac parts; branch `feature/M8-mac-field-fixes`)
+
+Written and tested on Linux only (551 tests: CastDomain, CastProtocol minus PairingProof/ControlFrameCodecTests, CastPresentation without the SwiftUI files, the pure CastInfrastructure files plus `SenderWireMapping`). The Network/OSLog/VideoToolbox/CoreGraphics/SwiftUI files below were only syntax-checked (`swiftc -parse`). Run `make test-mac arch crap` first; compile risks are listed per item.
+
+## T8.6 stale "connected" / no recovery
+
+Root causes found in the wiring (the control channel itself was fine: `.waiting`, `.failed`, EOF and read errors already end in `disconnected`, and a TV BYE reaches the session):
+- A retry attempt could stay in `reconnecting(connecting)` forever. Attempts go to the TV's Bonjour name; while the TV app is closed the name does not resolve, NWConnection sits in `preparing` without an error, and TCP's 5 s `connectionTimeout` does not cover Bonjour resolution. The session had no timer for that phase. Now an attempt not connected after 5 s is closed and the next one is scheduled (`SenderSession+Reconnecting.swift`, `attemptConnecting`).
+- App Nap: a menu bar app with no window is napped, its 500 ms tick (heartbeat, PING, retry timers) is throttled. `ProcessActivityAssertion` (`userInitiated`, `latencyCritical`, `idleSystemSleepDisabled`) is now held while streaming and while retrying (`ActivityHold`), not while connected-only, idle, failed or asleep.
+- ADR-007: BYE user from the TV (Home pressed) is a choice: the Mac goes idle, no retry. A user connect answered BYE user before HELLO_ACK shows "Open TV Cast on the TV" / "Откройте TV Cast на телевизоре".
+
+Log: every session update that did something is one line under subsystem `dev.tvcast.mac`, category `session` (`OSLogSessionLog`, case names only, never tokens, PINs, proofs or addresses). Transitions are `notice`, keepalive lines (PING/PONG/RTT/receiver reports without a state change) are `debug`.
+
+```
+log stream --predicate 'subsystem == "dev.tvcast.mac"'                 # transitions
+log stream --level debug --predicate 'subsystem == "dev.tvcast.mac"'   # plus keepalive
+log show --last 10m --predicate 'subsystem == "dev.tvcast.mac"'        # after the fact
+```
+
+Reproduce and expect:
+1. Link drop: stream to a paired TV, then unplug the TV's network (or switch its Wi-Fi off). Within about 3.5 s:
+   `tick: streaming -> reconnecting(waiting) [stopMirroring, closeConnection]` (heartbeat), then every attempt
+   `tick: reconnecting(waiting) -> reconnecting(connecting) [openConnection]` and either `connectionFailed: reconnecting(connecting) -> reconnecting(waiting) []` or, if the name never resolves, `tick: reconnecting(connecting) -> reconnecting(waiting) [closeConnection]` 5 s later. Put the network back within 2 min:
+   `connectionEstablished: reconnecting(connecting) -> reconnecting(handshaking) [sendHello]`, `helloAckReceived: reconnecting(handshaking) -> ready []`, `startRequested: ready -> streaming [sendStreamStart]`, `streamStartedReceived: streaming -> streaming [startMirroring]`. The menu said "Reconnecting to X…" the whole time and streams again without a click. Wireshark: the retry HELLO has `"intent":"reconnect"`.
+2. TCP reset (kill the TV app with `adb shell am force-stop dev.tvcast.tv`): `disconnected: streaming -> reconnecting(waiting) [stopMirroring]`, then as above once the app is started again.
+3. TV Home while streaming: `byeReceived(user): streaming -> idle [stopMirroring, closeConnection]`, the menu shows the TV list at once, no retry lines follow.
+4. User connect to a TV whose app is closed (and cannot come forward, ADR-007): `byeReceived(user): handshaking -> failed(tvAppNotOpen) [closeConnection, reportFailure(tvAppNotOpen)]`, the menu shows "Open TV Cast on the TV" with Dismiss. Wireshark: that HELLO has `"intent":"user"`.
+5. Leave the TV away for more than 2 min: the last line ends in `failed(timeout)` or `failed(connection)`, never stuck in `reconnecting(...)`. If a field log ever shows `reconnecting(connecting)` for more than 5 s, the tick is not arriving: check `pmset -g assertions` shows "Mirroring the screen to a TV" (PreventUserIdleSystemSleep) while streaming or retrying, and nothing while idle.
+6. Mac checks: `OSLogSessionLogTests` reads the line back through `OSLogStore(scope: .currentProcessIdentifier)` (needs macOS 12+; if the store is empty under `swift test`, check entitlements, the line must still appear in `log stream`). `ProcessActivityAssertionTests` holds a real activity.
+
+## T8.4 HELLO intent (Mac part)
+1. `SenderWireMapping` maps `HelloIntent` (domain) to `CastProtocol.HelloIntent`; HELLO always carries `intent` now. Vectors: `specs/vectors/hello_intent.json` (Mac test `HelloIntentVectorTests`). They are not in `control_frames.json` yet, because the TV vector test re-encodes HELLO and compares all fields; move them there once the TV decodes `intent` (TV part of T8.4).
+2. `ControlFrameCodecTests` (excluded on Linux) must still pass: existing HELLO vectors have no `intent` and decode with `intent == nil`.
+
+## T8.5 Mac
+1. Keyframe every 10 s: `VTEncoderConfigurationTests` / `VTH264EncoderTests` still pass; on a static screen Wireshark shows a large IDR burst every 10 s instead of every 2 s.
+2. App Nap: Activity Monitor, column "App Nap" (or `pmset -g assertions`): "No" while streaming, while "Reconnecting…"; back to "Yes" after Stop.
+
+## T8.3 Mac colour
+1. `VTH264EncoderColourTests` (real VideoToolbox): the first SPS parsed by `SequenceParameterSet` has `video_full_range_flag = 0` and colour 1/1/1, also for a buffer tagged BT.601. If it fails without the tagging, keep `PixelBufferColour.tagBT709`; if VideoToolbox ignores buffer tags and still writes 1/1/1 from the session properties, the tagging is harmless.
+2. Capture is 420v (video range, `CaptureConfiguration.pixelFormat`); SCK also gets `colorMatrix` and `colorSpaceName` BT.709 (unchanged).
+3. On the TV: blacks are black, not grey (compare a black window against the TV's own black border).
+
+## T8.1 menu hover
+1. `MenuRowButtonStyle.swift` is new SwiftUI (not compiled on Linux). TV rows, Add TV…, Settings, the settings check rows, Cancel and Quit: on hover an accent rounded selection (radius 4, reaching 6 pt into the margin so the text does not move), white text and SF Symbol; secondary rows (Quit) are secondary again when the pointer leaves. A pressed row is highlighted too. Disabled rows never highlight.
+2. Compile risk: `.modifier(SelectedLabel…)` with an `if`/`else` body; `@Environment(\.isEnabled)` in a ButtonStyle body view.
+
+## T8.7 Match TV display mode
+Design: `DisplayModeChooser` (pure, `specs/features/sender/display_mode_match.feature`), `DisplayModeMatcher` (switch once per stream, restore once), `StreamAutoStart` matches before negotiating when `matchTV` is on, `SessionDriver` restores whenever the session is neither streaming nor retrying (same rule as `ActivityHold`), Quit restores before terminate. Adapter `CGDisplayModes` (`CGDisplayCopyAllDisplayModes` with `kCGDisplayShowDuplicateLowResolutionModes`, usable-for-GUI only, `CGBeginDisplayConfiguration` / `CGConfigureDisplayWithDisplayMode` / `CGCompleteDisplayConfiguration(.forSession)`, restore with `CGRestorePermanentDisplayConfiguration`). No settle wait (docs/architecture.md).
+1. Compile risks: `CGDisplayMode.isUsableForDesktopGUI()` (method), `[kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary`, `CGDisplayConfigRef?` with `CGBeginDisplayConfiguration(&config)`. `CGDisplayModesTests` is skipped (visibly) on a headless Mac; it only switches to the current mode.
+2. 16:10 MacBook → 16:9 TV: with "Match TV resolution" on (default), start a stream: the Mac screen blinks once into a 16:9 mode and the TV picture fills the screen, no bars. With it off: the Mac keeps its mode, the TV letterboxes.
+3. Which mode: the contract prefers HiDPI first, then the largest pixel size not above min(TV, profile). For a 1080p TV and lowLatency that is a "looks like 960×540" HiDPI mode where macOS offers one (very large UI on the Mac), otherwise 1920×1080 1x. Note what the Mac picks and whether it is acceptable; if not, the chooser order is one line in `DisplayModeChooser.ranks`, but the contract (docs/architecture.md) must change first.
+4. Restored after: Stop; TV Home (BYE user); pulling the TV's power (heartbeat → reconnecting keeps the mode for up to 2 min, then the retry gives up and the mode comes back); sleep (`pmset sleepnow`, back on wake while the stream resumes and switches again); Quit; and a crash: `kill -9 $(pgrep TVCastApp)` while streaming — macOS must put the mode back by itself (`.forSession`).
+5. ru: "Подстраивать разрешение под TV" fits the 300 pt menu.
