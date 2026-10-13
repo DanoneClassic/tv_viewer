@@ -1,0 +1,136 @@
+import CastDomain
+import Foundation
+import Testing
+import TestSupport
+
+private let mediaPort = 47801
+
+/// A driver whose session reaches `streaming`, with a fake mirroring factory.
+private struct MirroringRig {
+    let connector = FakeControlConnector()
+    let factory: FakeMirroringFactory
+    let driver: SessionDriver
+    var updates: AsyncStream<SessionUpdate>.AsyncIterator
+
+    init(factory: FakeMirroringFactory = FakeMirroringFactory()) {
+        self.factory = factory
+        let session = SenderSession(
+            identity: Fixture.identity,
+            trustStore: InMemoryTrustStore(),
+            proofSigner: FakePairingProofSigner(),
+            clock: FakeClock()
+        )
+        driver = SessionDriver(session: session, connector: connector, trustSaver: FakeTrustSaver(), mirroring: factory)
+        updates = driver.updates.makeAsyncIterator()
+    }
+
+    @discardableResult
+    mutating func next(where predicate: (SessionUpdate) -> Bool = { _ in true }) async -> SessionUpdate? {
+        while let update = await updates.next() {
+            if predicate(update) { return update }
+        }
+        return nil
+    }
+
+    @discardableResult
+    mutating func submit(_ event: SenderEvent) async -> SessionUpdate? {
+        driver.submit(event)
+        return await next { $0.event == event }
+    }
+
+    @discardableResult
+    mutating func receive(_ event: SenderEvent) async -> SessionUpdate? {
+        connector.connections[0].push(event)
+        return await next { $0.event == event }
+    }
+
+    /// Connects, starts the stream and lets the receiver answer STREAM_STARTED.
+    mutating func startStreaming() async {
+        await submit(.connectRequested(Fixture.tv))
+        await receive(.connectionEstablished)
+        await receive(.helloAckReceived(Fixture.ack(.ok)))
+        await submit(.startRequested(Fixture.config))
+        await receive(.streamStartedReceived(mediaPort: mediaPort))
+    }
+
+    var stream: FakeMirroringStream? { factory.streams.first }
+}
+
+@Suite(.timeLimit(.minutes(1)))
+struct SessionDriverMirroringTests {
+    @Test func streamStartedRunsAStreamToTheReceiversMediaPort() async {
+        var rig = MirroringRig()
+
+        await rig.startStreaming()
+
+        #expect(rig.factory.requests == [
+            FakeMirroringFactory.Request(start: Fixture.config, receiver: Fixture.tv.endpoint, mediaPort: mediaPort),
+        ])
+        #expect(await rig.stream?.nextAction() == .started)
+    }
+
+    @Test func stoppingTheSessionCancelsTheRunningStream() async {
+        var rig = MirroringRig()
+        await rig.startStreaming()
+        _ = await rig.stream?.nextAction()
+
+        await rig.submit(.stopRequested)
+
+        #expect(await rig.stream?.nextAction() == .cancelled)
+    }
+
+    @Test func streamStopFromTheReceiverCancelsTheRunningStream() async {
+        var rig = MirroringRig()
+        await rig.startStreaming()
+        _ = await rig.stream?.nextAction()
+
+        await rig.receive(.streamStopReceived)
+
+        #expect(await rig.stream?.nextAction() == .cancelled)
+    }
+
+    @Test func aKeyframeRequestReachesTheStream() async {
+        var rig = MirroringRig()
+        await rig.startStreaming()
+        _ = await rig.stream?.nextAction()
+
+        await rig.receive(.keyframeRequestReceived)
+
+        #expect(await rig.stream?.nextAction() == .keyframeForced)
+    }
+
+    /// docs/protocol.md §5.1: STREAM_RECONFIGURE plus an encoder update, without a restart.
+    @Test func aReconfigureChangesTheRunningStreamsBitrate() async {
+        var rig = MirroringRig()
+        await rig.startStreaming()
+        _ = await rig.stream?.nextAction()
+        let lower = StreamConfig(
+            codec: "h264", resolution: Fixture.video.resolution, fps: 60, bitrate: 9_600_000, maxBitrate: 12_000_000)
+
+        await rig.submit(.reconfigureRequested(lower))
+
+        #expect(await rig.stream?.nextAction() == .bitrateSet(9_600_000))
+        #expect(rig.connector.connections[0].sent.last == .sendStreamReconfigure(lower))
+        #expect(rig.factory.streams.count == 1)
+    }
+
+    @Test func aFailingStreamFailsTheSession() async {
+        var rig = MirroringRig()
+        await rig.startStreaming()
+        _ = await rig.stream?.nextAction()
+
+        rig.stream?.fail(FakeMirroringError("encoder"))
+        let update = await rig.next { $0.event == .mirroringFailed }
+
+        #expect(update?.state == .failed(.mirroring))
+    }
+
+    @Test func aStreamThatCannotBeBuiltFailsTheSession() async {
+        var rig = MirroringRig(factory: FakeMirroringFactory(failingWith: FakeMirroringError("no encoder")))
+        await rig.startStreaming()
+
+        let update = await rig.next { $0.event == .mirroringFailed }
+
+        #expect(update?.state == .failed(.mirroring))
+    }
+}

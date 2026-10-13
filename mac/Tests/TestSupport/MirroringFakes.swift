@@ -155,6 +155,95 @@ public struct FakeVideoPacketizer: VideoPacketizing {
     }
 }
 
+/// A running stream the test observes: what it was asked to do arrives in `nextAction()`.
+/// `run()` lasts until the task running it is cancelled or the test fails it.
+public final class FakeMirroringStream: MirroringStream, @unchecked Sendable {
+    public enum Action: Sendable, Equatable {
+        case started
+        case keyframeForced
+        case bitrateSet(Int)
+        case cancelled
+    }
+
+    private let lock = NSLock()
+    private let actionStream: AsyncStream<Action>
+    private let actionSink: AsyncStream<Action>.Continuation
+    private var running: CheckedContinuation<Void, Error>?
+    private var ended: Error?
+
+    public init() {
+        (actionStream, actionSink) = AsyncStream.makeStream(of: Action.self)
+    }
+
+    public func run() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let early = lock.withLock { () -> Error? in
+                    if ended == nil { running = continuation }
+                    return ended
+                }
+                if let early { continuation.resume(throwing: early) }
+                actionSink.yield(.started)
+            }
+        } onCancel: {
+            actionSink.yield(.cancelled)
+            end(CancellationError())
+        }
+    }
+
+    public func forceKeyframe() async {
+        actionSink.yield(.keyframeForced)
+    }
+
+    public func setBitrate(_ bitrate: Int) async throws {
+        actionSink.yield(.bitrateSet(bitrate))
+    }
+
+    /// Ends `run()` with `error`, as a failing capture, encoder or sender would.
+    public func fail(_ error: Error) {
+        end(error)
+    }
+
+    public func nextAction() async -> Action? {
+        var iterator = actionStream.makeAsyncIterator()
+        return await iterator.next()
+    }
+
+    private func end(_ error: Error) {
+        let waiting = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+            defer { running = nil }
+            if ended == nil { ended = error }
+            return running
+        }
+        waiting?.resume(throwing: error)
+    }
+}
+
+/// Hands out one `FakeMirroringStream` per request and remembers what was asked for.
+public final class FakeMirroringFactory: MirroringFactory, @unchecked Sendable {
+    public struct Request: Sendable, Equatable {
+        public let start: StreamStart
+        public let receiver: Endpoint
+        public let mediaPort: Int
+    }
+
+    private let lock = NSLock()
+    private var made: [(request: Request, stream: FakeMirroringStream)] = []
+    private let failure: Error?
+
+    public init(failingWith failure: Error? = nil) { self.failure = failure }
+
+    public func makeStream(_ start: StreamStart, receiver: Endpoint, mediaPort: Int) throws -> any MirroringStream {
+        if let failure { throw failure }
+        let stream = FakeMirroringStream()
+        lock.withLock { made.append((Request(start: start, receiver: receiver, mediaPort: mediaPort), stream)) }
+        return stream
+    }
+
+    public var requests: [Request] { lock.withLock { made.map(\.request) } }
+    public var streams: [FakeMirroringStream] { lock.withLock { made.map(\.stream) } }
+}
+
 /// Records every batch of datagrams; can fail sends.
 public final class FakeMediaSender: MediaSender, @unchecked Sendable {
     private let lock = NSLock()
