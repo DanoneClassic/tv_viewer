@@ -13,13 +13,28 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1"
+        versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Release signing comes from the environment so no secret is ever committed. Without it the
+    // release APK falls back to the debug key: fine for sideloading onto your own TV.
+    val releaseKeystore = System.getenv("TVCAST_KEYSTORE")
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("TVCAST_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("TVCAST_KEY_ALIAS")
+                keyPassword = System.getenv("TVCAST_KEY_PASSWORD") ?: System.getenv("TVCAST_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
