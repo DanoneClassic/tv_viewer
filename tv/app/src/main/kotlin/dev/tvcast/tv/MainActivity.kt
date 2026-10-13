@@ -6,19 +6,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.lifecycleScope
+import dev.tvcast.domain.LifecycleEvent
 import dev.tvcast.presentation.ReceiverScreen
 import dev.tvcast.presentation.ReceiverViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
-/** The single activity: starts the receiver and shows the screen for its session state. */
+/**
+ * The single activity: shows the screen for the session state, and tells the receiver when the app
+ * comes to and leaves the foreground (docs/architecture.md "Resilience (T7.3)"): it serves only
+ * while visible.
+ */
 class MainActivity : ComponentActivity() {
-    private lateinit var runtime: ReceiverRuntime
+    private val app: TvCastApplication get() = application as TvCastApplication
     private lateinit var viewModel: ReceiverViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        runtime = ReceiverRuntime(applicationContext)
+        val runtime = app.runtime
         viewModel = ReceiverViewModel(
             runtime.sessionState,
             runtime.identity.deviceName,
@@ -26,7 +29,6 @@ class MainActivity : ComponentActivity() {
             runtime.notices,
             runtime.metrics,
         )
-        lifecycleScope.launch(Dispatchers.IO) { runtime.start() }
         setContent { ReceiverScreen(viewModel.ui.collectAsState().value, onVideoSurface = runtime::setVideoSurface) }
     }
 
@@ -43,9 +45,14 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        // Not on the main thread: closing waits for the session to end.
-        Thread { runtime.stop() }.start()
+    override fun onStart() {
+        super.onStart()
+        app.lifecycle.report(LifecycleEvent.CameToForeground)
+    }
+
+    /** Home, another app, the TV going to sleep: the sender hears BYE user and the TV stops serving. */
+    override fun onStop() {
+        app.lifecycle.report(LifecycleEvent.LeftForeground)
+        super.onStop()
     }
 }
