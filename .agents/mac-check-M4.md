@@ -106,3 +106,11 @@ Design: every decision is in the domain or a view model, the views only render. 
 6. Visual polish to judge by eye: row spacing (14 pt between blocks, 10 pt inside), whether the 300 pt width fits the Russian strings ("Минимальная задержка", the long login hint), and whether the gear row reads as secondary next to "Quit TV Cast". The "Displays" header follows the plan's wording for the TV list; if it was meant as the Mac display section, rename `menu.devices` back to "TVs"/"Телевизоры" and give the Mac display rows the "Displays" title instead.
 
 Known limits: display rows say "Display N (WxH)", not the monitor's name (`NSScreen.localizedName` would need AppKit and the main actor in the adapter). "Stop" ends the whole session (BYE), as there is no sender-side STREAM_STOP in the protocol; use "Start mirroring" to come back after the TV stops it. The Gherkin features do not yet cover start-on-demand, the audio notice or the settings (spec gap).
+
+## Gate notes for T6.1 (fix during the Mac check)
+- First Mac compile: also `SystemDisplayList.swift`, `SMAppLaunchAtLogin.swift`, `MenuBarView.swift`.
+- `SMAppLaunchAtLogin.swift:20`: `setEnabled(false)` while `.requiresApproval` returns early and never unregisters the pending item.
+- `SettingsViewModel` reads `isEnabled` only at init/after a change; refresh on appear to catch changes made in System Settings.
+- `PreferredCaptureDisplay.pixelSize()` and `captureDisplayId()` read settings separately; a hot-plug between them can disagree — consider one snapshot.
+- `settings.display.*` strings: `%ld` instead of `%d` for Swift `Int`.
+- `SystemDisplayListTests.swift:9` skips without a display; run with one attached.
