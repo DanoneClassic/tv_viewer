@@ -74,3 +74,35 @@ Design: `PCMConverter` (Float → S16, rule pinned by `specs/vectors/pcm_convert
 9. Latency: CP-C measures A/V sync with the click-track test page; expect the audio path (SCK buffers of 10-20 ms + 5 ms packets) to be well inside the ±80 ms budget. If the audio is early or late relative to the video, the capture clocks differ: audio timestamps are sample indexes from the first audio buffer, video timestamps are 90 kHz from the first frame (docs/protocol.md §3.1), so the receiver aligns them only by arrival time.
 
 Specification gaps: the conversion rule, the first-timestamp-0 rule and the 100 ms silence-fill / restart policy are now in docs/protocol.md §3.3 (conversion pinned by `specs/vectors/pcm_convert.json`). Still missing: a Gherkin scenario or vector for the sender's audio header and chunker (10 ms tolerance, overlap trim, restart beyond 100 ms). Optional speed-up if the Mac profile shows it: `PCMConverter.swift:23-27` appends 2 bytes per sample.
+
+# Mac check for T6.1 (menu, settings, launch at login; branch `feature/T6.1-mac-menu`)
+
+CP-C was deferred: written and tested on Linux only (374 tests: CastDomain, CastProtocol minus PairingProof, CastPresentation without `MenuBarView.swift`, `UserDefaultsPreferencesStore`). SwiftUI, CoreGraphics and ServiceManagement files were only syntax-checked (`swiftc -parse`).
+
+Design: every decision is in the domain or a view model, the views only render. `StreamSettings` (profile, sound on/off, display id) is one lock-protected object shared by the menu (`SettingsViewModel`) and the stream planner (`StreamAutoStart(settings:display:)`), saved through `PreferencesStore` (`UserDefaultsPreferencesStore`). `PreferredCaptureDisplay` answers both "what size is the stream planned from" and "which display id is captured" from the same settings, and falls back to the main display when the chosen one is unplugged. `SenderEvent.startMirroringRequested` is turned by `SessionDriver` into a planned `startRequested` (only on a `ready` link). A lost audio path travels `AudioMirroringStream.notices` -> `MirroringRunner` -> `SenderEvent.audioFailed` -> `SenderEffect.reportAudioFailure` -> `MenuBarViewModel.audioLost`. Settings apply to the next stream, not to a running one.
+
+1. `make test-mac arch crap` (Mac-only code, in order):
+   - `SystemDisplayList.swift` / `SystemDisplayListTests`: `CGGetActiveDisplayList`, main display first, sizes in backing pixels (must equal `MainCaptureDisplay().pixelSize()`).
+   - `SMAppLaunchAtLogin.swift` / `SMAppLaunchAtLoginTests`: `SMAppService.Status` mapping only. The real register/unregister is not unit-tested (it would change the login items of the machine running the tests).
+   - `MacMirroringFactory(display:)`: `CaptureConfiguration(for:displayId:)` now gets the chosen display id; `SCKScreenSource` already resolves it with `display(among:main:)`.
+   - `UserDefaultsPreferencesStoreTests` also run on the Mac against a throw-away suite.
+   - `MenuBarView.swift` compiles under Swift 6 (the settings use check-mark rows built from `Button`, no `Binding(get:set:)`, to stay clear of Sendable-closure issues; if the compiler still objects to `action: viewModel.startMirroring`, wrap it in a closure like the other buttons).
+   - `layers.toml`: `ServiceManagement` added to the infrastructure layer's allowed imports.
+2. Look at the menu (dark, calm, nothing blinking):
+   - Idle: header "Displays" (ru "Экраны") with the TVs as `tv` rows; with no TV, a small spinner next to "Looking for TVs on your network..."; below, a quiet "Add TV..." line. Tapping it opens the address field with Connect and Cancel; a bad address keeps it open with the red hint, a good one closes it and connects.
+   - Connecting: `tv` symbol, "Connecting to X...", spinner, Cancel.
+   - PIN prompt: the button on the left now says Cancel.
+   - Connected (no stream): "Connected to X", a prominent "Start mirroring" button and a plain "Disconnect".
+   - Streaming: `tv.fill`, "Mirroring to X", a green check mark at the right, and a single "Stop" button.
+   - Failure: warning triangle plus the message and OK.
+3. Product gap (a): on the TV, stop the stream (back key or the TV app's own stop). The menu must fall back to "Connected to X" with "Start mirroring"; pressing it must restart the picture and sound on the same connection (STREAM_START again, new STREAM_STARTED).
+4. Product gap (b): during a stream, break the audio path (revoke Screen Recording audio is not possible mid-stream; use `sudo killall coreaudiod`, or unplug/change the output device). The picture must continue and the menu must show the note with a `speaker.slash` symbol, "The sound stopped. The picture continues." The note disappears when the stream stops or restarts. If nothing ever appears, check that `AudioPipeline` really throws when `SCStream` reports the audio stop; the notice fires on any uncancelled end of `AudioPipeline.run()`.
+5. Settings (gear row "Settings", click to unfold):
+   - Quality rows: Low latency (default), Balanced, Best quality, with a check on the current one. Quit and relaunch: the choice must survive (`defaults read <bundle id>` shows `stream.profile`, `stream.audioEnabled`, `stream.displayId`). A new connection with Best quality must negotiate 3840x2160 max / 30 fps / 35 Mbit/s on a 4K TV (watch STREAM_START on the wire).
+   - "Mirror sound" off: the next STREAM_START must carry `audio: null` and the TV must stay silent; on again: PCM comes back.
+   - "Mac display": shown only with two or more displays. Pick the external one: the TV must show that display, at that display's aspect ratio (the stream is planned from its size). Unplug it while it is chosen: the next stream falls back to the main display, no failure. Choosing the main display again stores "no choice" (it keeps following the system's main display).
+   - "Open at login": switch it on, then look in System Settings, General, Login Items. From a bundle outside /Applications macOS may leave it "waiting for approval": the row must snap back to off and show the red hint. This only works in the bundled app (`make mac-app`), not under `swift run`.
+   - The caption "Changes apply the next time mirroring starts." is always shown under the rows; changes never touch a running stream.
+6. Visual polish to judge by eye: row spacing (14 pt between blocks, 10 pt inside), whether the 300 pt width fits the Russian strings ("Минимальная задержка", the long login hint), and whether the gear row reads as secondary next to "Quit TV Cast". The "Displays" header follows the plan's wording for the TV list; if it was meant as the Mac display section, rename `menu.devices` back to "TVs"/"Телевизоры" and give the Mac display rows the "Displays" title instead.
+
+Known limits: display rows say "Display N (WxH)", not the monitor's name (`NSScreen.localizedName` would need AppKit and the main actor in the adapter). "Stop" ends the whole session (BYE), as there is no sender-side STREAM_STOP in the protocol; use "Start mirroring" to come back after the TV stops it. The Gherkin features do not yet cover start-on-demand, the audio notice or the settings (spec gap).

@@ -11,6 +11,8 @@ actor MirroringRunner {
     private var stream: (any MirroringStream)?
     private var adaptation: StreamAdaptation?
     private var running: Task<Void, Never>?
+    /// Forwards what the running stream announces (a lost audio path) to the session.
+    private var watching: Task<Void, Never>?
 
     init(factory: (any MirroringFactory)?, inbound: AsyncStream<SenderEvent>.Continuation) {
         self.factory = factory
@@ -46,6 +48,9 @@ actor MirroringRunner {
                     if !Task.isCancelled { inbound.yield(.mirroringFailed) }
                 }
             }
+            watching = Task { [inbound] in
+                for await notice in made.notices where !Task.isCancelled { inbound.yield(notice.event) }
+            }
         } catch {
             inbound.yield(.mirroringFailed)
         }
@@ -54,6 +59,8 @@ actor MirroringRunner {
     private func end() {
         running?.cancel()
         running = nil
+        watching?.cancel()
+        watching = nil
         stream = nil
         adaptation = nil
     }
@@ -68,6 +75,15 @@ actor MirroringRunner {
             try await stream?.setBitrate(bitrate)
         } catch {
             inbound.yield(.mirroringFailed)
+        }
+    }
+}
+
+private extension StreamNotice {
+    /// The session event that stands for this notice.
+    var event: SenderEvent {
+        switch self {
+        case .audioFailed: return .audioFailed
         }
     }
 }

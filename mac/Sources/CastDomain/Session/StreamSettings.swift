@@ -1,0 +1,49 @@
+import Foundation
+
+/// What the user can choose for the stream (T6.1): the quality profile, whether sound is mirrored
+/// and which Mac display is captured. They apply the next time a stream starts.
+public struct StreamPreferences: Sendable, Equatable {
+    public var profile: StreamProfile
+    public var audioEnabled: Bool
+    /// The chosen display; nil follows the main display.
+    public var displayId: UInt32?
+
+    /// docs/protocol.md §5.2: lowLatency is the default profile.
+    public static let standard = StreamPreferences(profile: .lowLatency, audioEnabled: true, displayId: nil)
+
+    public init(profile: StreamProfile, audioEnabled: Bool, displayId: UInt32?) {
+        self.profile = profile
+        self.audioEnabled = audioEnabled
+        self.displayId = displayId
+    }
+}
+
+/// Keeps the preferences between launches (UserDefaults on the Mac).
+public protocol PreferencesStore: Sendable {
+    /// What was saved, with `StreamPreferences.standard` for anything never chosen.
+    func load() -> StreamPreferences
+    func save(_ preferences: StreamPreferences)
+}
+
+/// The live preferences. The menu writes them, the stream planner reads them when a stream starts,
+/// so one lock-protected value is shared between the main actor and the session worker.
+public final class StreamSettings: @unchecked Sendable {
+    private let store: any PreferencesStore
+    private let lock = NSLock()
+    private var current: StreamPreferences
+
+    public init(store: any PreferencesStore) {
+        self.store = store
+        current = store.load()
+    }
+
+    public var preferences: StreamPreferences { lock.withLock { current } }
+
+    /// Applies `change` and saves the result.
+    public func update(_ change: (inout StreamPreferences) -> Void) {
+        lock.withLock {
+            change(&current)
+            store.save(current)
+        }
+    }
+}

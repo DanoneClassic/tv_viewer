@@ -84,6 +84,9 @@ public enum SenderEvent: Sendable, Equatable {
     case pinSubmitted(String)
     case pairResultReceived(PairResult)
     case startRequested(StreamStart)
+    /// The user asks for a stream on a connected link. The session never sees it: `SessionDriver`
+    /// plans the stream (`StreamAutoStart`) and submits `startRequested` in its place.
+    case startMirroringRequested
     case stopRequested
     case byeReceived(ByeReason)
     /// The control connection was closed or broke without a BYE.
@@ -100,6 +103,8 @@ public enum SenderEvent: Sendable, Equatable {
     case reconfigureRequested(StreamConfig)
     /// The mirroring pipeline (capture, encoder, UDP sender) failed.
     case mirroringFailed
+    /// The sound capture or its sender failed while the picture goes on.
+    case audioFailed
     /// `SenderEffect.storeTrust` failed.
     case trustStoreFailed
     /// A malformed frame (docs/protocol.md §2.1: oversize, not JSON, missing required fields).
@@ -144,4 +149,6 @@ public enum SenderEffect: Sendable, Equatable {
     case forceKeyframe
     case applyReceiverReport(ReceiverReport)
     case sendPong(t: Int64)
+    /// Tell the user the stream has no sound any more; the picture is unaffected.
+    case reportAudioFailure
 }

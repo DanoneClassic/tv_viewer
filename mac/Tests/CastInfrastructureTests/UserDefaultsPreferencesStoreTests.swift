@@ -1,0 +1,50 @@
+import CastDomain
+import Foundation
+import Testing
+@testable import CastInfrastructure
+
+/// Each test gets a throw-away defaults domain, so nothing touches the real app settings.
+private func freshDefaults() -> UserDefaults {
+    let name = "tvcast.tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: name) ?? .standard
+    defaults.removePersistentDomain(forName: name)
+    return defaults
+}
+
+@Suite struct UserDefaultsPreferencesStoreTests {
+    @Test func nothingSavedMeansTheStandardPreferences() {
+        #expect(UserDefaultsPreferencesStore(defaults: freshDefaults()).load() == .standard)
+    }
+
+    @Test(arguments: [
+        StreamPreferences(profile: .quality, audioEnabled: false, displayId: 724_390),
+        StreamPreferences(profile: .balanced, audioEnabled: true, displayId: nil),
+        StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil),
+    ])
+    func savedPreferencesComeBackAfterARestart(preferences: StreamPreferences) {
+        let defaults = freshDefaults()
+        UserDefaultsPreferencesStore(defaults: defaults).save(preferences)
+
+        #expect(UserDefaultsPreferencesStore(defaults: defaults).load() == preferences)
+    }
+
+    @Test func goingBackToTheMainDisplayForgetsTheChosenOne() {
+        let defaults = freshDefaults()
+        let store = UserDefaultsPreferencesStore(defaults: defaults)
+        store.save(StreamPreferences(profile: .lowLatency, audioEnabled: true, displayId: 5))
+
+        store.save(.standard)
+
+        #expect(store.load().displayId == nil)
+    }
+
+    /// A profile name from another version, or a damaged value, must not break the app.
+    @Test func anUnknownProfileFallsBackToTheDefault() {
+        let defaults = freshDefaults()
+        let store = UserDefaultsPreferencesStore(defaults: defaults)
+        store.save(StreamPreferences(profile: .quality, audioEnabled: false, displayId: nil))
+        defaults.set("ultra", forKey: UserDefaultsPreferencesStore.profileKey)
+
+        #expect(store.load() == StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil))
+    }
+}

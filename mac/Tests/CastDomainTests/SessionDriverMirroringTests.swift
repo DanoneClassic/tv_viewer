@@ -196,6 +196,22 @@ struct SessionDriverMirroringTests {
         #expect(update?.state == .failed(.mirroring))
     }
 
+    /// The sound died, the picture goes on: the UI is told, and the session stays in `streaming`.
+    @Test func aLostAudioPathIsReportedWhileTheStreamKeepsRunning() async {
+        var rig = MirroringRig()
+        await rig.startStreaming()
+        _ = await rig.stream?.nextAction()
+
+        rig.stream?.announce(.audioFailed)
+        let update = await rig.next { $0.event == .audioFailed }
+
+        #expect(update?.effects == [.reportAudioFailure])
+        guard case .streaming = update?.state else {
+            Issue.record("the session left streaming: \(String(describing: update?.state))")
+            return
+        }
+    }
+
     /// A driver without a factory (as in the session-only tests) keeps streaming the control side.
     @Test func withoutAFactoryTheStreamEffectsAreIgnored() async {
         var rig = MirroringRig(factory: nil)

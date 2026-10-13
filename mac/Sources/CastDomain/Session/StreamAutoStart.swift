@@ -3,27 +3,42 @@ import Foundation
 /// "Pick a TV → the screen is on the TV": as soon as the handshake (HELLO_ACK ok, or a successful
 /// pairing) leaves the session `ready`, the stream is requested, negotiated for that TV
 /// (docs/protocol.md §5.2–5.3). A `ready` reached any other way (the TV sent STREAM_STOP) stays
-/// without a stream. Sound (48 kHz stereo PCM, §3.3) is offered when the TV plays PCM.
+/// without a stream. Sound (48 kHz stereo PCM, §3.3) is offered when the TV plays PCM and the user left it on.
 public struct StreamAutoStart: Sendable {
     static let pcm = AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2)
 
-    private let profile: StreamProfile
+    private let settings: StreamSettings
     private let display: any CaptureDisplay
 
-    public init(profile: StreamProfile, display: any CaptureDisplay) {
-        self.profile = profile
+    /// Plans every stream from the settings as they are at that moment.
+    public init(settings: StreamSettings, display: any CaptureDisplay) {
+        self.settings = settings
         self.display = display
+    }
+
+    /// A planner with the given profile, sound on, that no settings menu changes.
+    public init(profile: StreamProfile, display: any CaptureDisplay) {
+        self.init(
+            settings: StreamSettings(store: FixedPreferences(StreamPreferences(profile: profile, audioEnabled: true, displayId: nil))),
+            display: display)
     }
 
     /// The event to submit after the session went from `previous` to `state`, or nil. A stream
     /// that cannot be planned (no display, no common codec) is reported as `mirroringFailed`.
     public func event(from previous: SenderState, to state: SenderState) -> SenderEvent? {
         guard previous.isHandshaking, case .ready(let link) = state else { return nil }
-        guard let video = negotiate(for: link.receiver) else { return .mirroringFailed }
-        return .startRequested(StreamStart(video: video, audio: link.receiver.audioCodecs.contains(Self.pcm.codec) ? Self.pcm : nil))
+        return event(for: link)
     }
 
-    private func negotiate(for receiver: ReceiverInfo) -> StreamConfig? {
+    /// The event that starts a stream on a connected link, planned like the first one.
+    public func event(for link: LiveLink) -> SenderEvent {
+        let preferences = settings.preferences
+        guard let video = negotiate(for: link.receiver, profile: preferences.profile) else { return .mirroringFailed }
+        let playsPcm = link.receiver.audioCodecs.contains(Self.pcm.codec)
+        return .startRequested(StreamStart(video: video, audio: preferences.audioEnabled && playsPcm ? Self.pcm : nil))
+    }
+
+    private func negotiate(for receiver: ReceiverInfo, profile: StreamProfile) -> StreamConfig? {
         guard let mac = display.pixelSize() else { return nil }
         return try? StreamConfigNegotiator.negotiate(
             tvDisplay: Resolution(width: receiver.display.width, height: receiver.display.height),
@@ -41,4 +56,14 @@ private extension SenderState {
         default: return false
         }
     }
+}
+
+/// Preferences that never change and are not saved anywhere.
+private struct FixedPreferences: PreferencesStore {
+    private let preferences: StreamPreferences
+
+    init(_ preferences: StreamPreferences) { self.preferences = preferences }
+
+    func load() -> StreamPreferences { preferences }
+    func save(_ preferences: StreamPreferences) {}
 }

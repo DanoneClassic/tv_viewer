@@ -46,6 +46,7 @@ allow = [
   "AVFoundation",
   "Security",
   "OSLog",
+  "ServiceManagement",
   "Dispatch",
   "kotlin.*",
   "kotlinx.*",

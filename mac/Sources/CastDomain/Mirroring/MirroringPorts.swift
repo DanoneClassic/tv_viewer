@@ -15,12 +15,27 @@ public protocol MediaSender: Sendable {
     func close()
 }
 
+/// Something worth telling the user that happened inside a stream that keeps running.
+public enum StreamNotice: Sendable, Equatable {
+    /// The sound stopped (capture or sender failed); the picture goes on.
+    case audioFailed
+}
+
 /// One running media stream, as the session driver sees it (`MirroringPipeline` is one).
 public protocol MirroringStream: Sendable {
     /// Runs until the calling task is cancelled or the stream fails.
     func run() async throws
     func forceKeyframe() async
     func setBitrate(_ bitrate: Int) async throws
+    /// What happens inside the running stream that does not end it. Finishes when the stream ends.
+    /// A stream with nothing to announce keeps the default, which is empty.
+    var notices: AsyncStream<StreamNotice> { get }
+}
+
+extension MirroringStream {
+    public var notices: AsyncStream<StreamNotice> {
+        AsyncStream { $0.finish() }
+    }
 }
 
 /// Builds the stream for `startMirroring`: capture, encoder, packetizer and a sender to
