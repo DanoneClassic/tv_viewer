@@ -10,6 +10,7 @@ import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.TokenGenerator
 import dev.tvcast.protocol.PROTOCOL_VERSION
 import dev.tvcast.transport.JcaHmacSha256
+import dev.tvcast.transport.MediaPipeline
 import dev.tvcast.transport.SecureRandomSource
 import dev.tvcast.transport.SessionTicker
 import dev.tvcast.transport.TcpControlServer
@@ -24,6 +25,8 @@ class ServerFixture(
     val trustStore: InMemoryTrustStore = InMemoryTrustStore(),
     val clock: FakeClock = FakeClock(),
     val media: RecordingMediaPipeline = RecordingMediaPipeline(),
+    /** What the server really drives; [media] unless a test brings the real UDP receiver. */
+    pipeline: MediaPipeline = media,
     ticker: SessionTicker = SessionTicker(interval = 10.milliseconds),
 ) : AutoCloseable {
     private val random = SecureRandomSource()
@@ -38,7 +41,7 @@ class ServerFixture(
             verifier = PairingVerifier(JcaHmacSha256()),
         ),
         trustStore = trustStore,
-        media = media,
+        media = pipeline,
         clock = clock,
         ticker = ticker,
     )
