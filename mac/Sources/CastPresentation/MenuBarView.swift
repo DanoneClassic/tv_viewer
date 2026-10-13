@@ -42,7 +42,7 @@ public struct MenuBarView: View {
                 submit: viewModel.submitPin,
                 cancel: viewModel.disconnect
             )
-        case .connected(let name):
+        case .connected(let name), .streaming(let name):
             StatusView(symbol: "tv.fill", text: L10n.string("status.connected", name), progress: false)
             Button(L10n.string("action.disconnect"), action: viewModel.disconnect)
         }

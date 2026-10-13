@@ -8,7 +8,10 @@ public enum MenuPhase: Sendable, Equatable {
     case connecting(deviceName: String)
     /// The TV shows a PIN. `isChecking` is true while the TV verifies the PIN just sent.
     case pairing(deviceName: String, attemptsLeft: Int, isChecking: Bool)
+    /// Connected, but nothing is mirrored: the TV stopped the stream, or it has not started yet.
     case connected(deviceName: String)
+    /// The screen is being sent to the TV.
+    case streaming(deviceName: String)
     case failed(SessionFailure)
 
     init(state: SenderState) {
@@ -17,7 +20,8 @@ public enum MenuPhase: Sendable, Equatable {
         case .connecting(let tv), .handshaking(let tv, _): self = .connecting(deviceName: tv.name)
         case .awaitingPin(let pending): self = .pairing(deviceName: pending.tv.name, attemptsLeft: pending.attemptsLeft, isChecking: false)
         case .pairing(let pending): self = .pairing(deviceName: pending.tv.name, attemptsLeft: pending.attemptsLeft, isChecking: true)
-        case .ready(let link), .streaming(let link, _): self = .connected(deviceName: link.tv.name)
+        case .ready(let link): self = .connected(deviceName: link.tv.name)
+        case .streaming(let link, _): self = .streaming(deviceName: link.tv.name)
         case .failed(let failure): self = .failed(failure)
         }
     }
@@ -47,6 +51,8 @@ public final class MenuBarViewModel {
     /// The last PIN sent was not 4 digits; the prompt stays open.
     public private(set) var pinWasRejected = false
     public private(set) var manualEntryError: ManualEntryError?
+    /// The sound stopped while the picture goes on; shown as a calm note until the stream ends.
+    public private(set) var audioLost = false
 
     private var directory = DeviceDirectory()
     private let browser: any DeviceBrowser
@@ -96,6 +102,11 @@ public final class MenuBarViewModel {
         }
     }
 
+    /// Asks for a stream on the connected TV, planned with the current settings.
+    public func startMirroring() {
+        driver.submit(.startMirroringRequested)
+    }
+
     public func submitPin(_ pin: String) {
         driver.submit(.pinSubmitted(pin))
     }
@@ -116,11 +127,19 @@ public final class MenuBarViewModel {
 
     private func apply(_ update: SessionUpdate) {
         phase = MenuPhase(state: update.state)
+        audioLost = phase.isStreaming && (audioLost || update.effects.contains(.reportAudioFailure))
         if update.effects.contains(.rejectMalformedPin) {
             pinWasRejected = true
         } else if update.event.startsPinAttempt {
             pinWasRejected = false
         }
+    }
+}
+
+private extension MenuPhase {
+    var isStreaming: Bool {
+        if case .streaming = self { return true }
+        return false
     }
 }
 
