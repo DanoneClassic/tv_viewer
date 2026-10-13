@@ -126,19 +126,20 @@ private actor SessionWorker {
             let peer = effect.startsMirroring ? connection?.resolvedPeer() : nil
             await media.perform(effect, receiver: endpoint, peer: peer)
         }
-        followStreamLifetime()
+        // The planner runs first: a `ready` that is about to stream (again) keeps its display mode.
+        let next = autoStart?.event(from: previous, to: session.state)
+        followStreamLifetime(startingStream: next != nil)
         outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
-        if let next = autoStart?.event(from: previous, to: session.state) { inbound.yield(next) }
+        if let next { inbound.yield(next) }
     }
 
-    private func followStreamLifetime() {
+    private func followStreamLifetime(startingStream: Bool) {
         switch hold.update(for: session.state) {
         case .begin: activity?.begin()
         case .end: activity?.end()
         case nil: break
         }
-        // Before the planner runs: a `ready` that is about to stream switches after this.
-        if !hold.isHeld { displayMatch?.restore() }
+        if !startingStream, !hold.isHeld { displayMatch?.restore() }
     }
 
     private func record(_ entry: SessionLogEntry) {
