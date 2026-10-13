@@ -214,5 +214,5 @@ data class Transition(
     val state: SessionState,
     val effects: List<Effect> = emptyList(),
     /** The receiver-wide pairing back-off after this transition, to pass to the next one. */
-    val backoff: PairingBackoff = PairingBackoff(),
+    val backoff: PairingBackoff,
 )
