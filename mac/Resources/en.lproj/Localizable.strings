@@ -25,6 +25,7 @@
 "status.streaming" = "Mirroring to %@";
 "status.noAudio" = "The sound stopped. The picture continues.";
 "status.reconnecting" = "Reconnecting to %@…";
+"status.roundTrip" = "Round trip ~%ld ms";
 "action.startMirroring" = "Start mirroring";
 "action.stop" = "Stop";
 "action.cancel" = "Cancel";

@@ -226,30 +226,33 @@ class ReceiverSessionReconnectGraceTest {
         "connected,   ''",
         "streaming,   StopMedia",
     )
-    fun `stopping the receiver undoes the session and hangs up on the waiting sender`(state: String, teardown: String) {
+    fun `stopping the receiver undoes the session, says goodbye and hangs up on the waiting sender`(state: String, teardown: String) {
         tv.toState(state, at = 0).knock("B", at = 100)
 
         tv.stop(at = 200)
 
         assertThat(tv.state).isEqualTo(SessionState.Advertising)
-        assertThat(tv.effects).containsExactlyElementsOf(named(teardown) + Effect.DropParkedClient)
+        assertThat(tv.effects).containsExactlyElementsOf(named(teardown) + goodbye + Effect.DropParkedClient)
     }
 
+    /** docs/architecture.md "Resilience (T7.3)": the active sender hears BYE user, so it stops at once. */
     @ParameterizedTest(name = "stop in {0} -> {1}")
     @CsvSource(
-        "advertising, ''",
         "handshaking, ''",
         "showingPin,  HidePin",
+        "connected,   ''",
         "streaming,   StopMedia",
     )
-    fun `stopping the receiver with nobody waiting only undoes the session`(state: String, teardown: String) {
+    fun `stopping the receiver with nobody waiting undoes the session and says goodbye`(state: String, teardown: String) {
         tv.toState(state, at = 0)
 
         tv.stop(at = 200)
 
         assertThat(tv.state).isEqualTo(SessionState.Advertising)
-        assertThat(tv.effects).containsExactlyElementsOf(named(teardown))
+        assertThat(tv.effects).containsExactlyElementsOf(named(teardown) + goodbye)
     }
+
+    private val goodbye = listOf(Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
 
     private fun named(effects: String): List<Effect> = effects.split(' ').filter { it.isNotEmpty() }.map {
         when (it) {

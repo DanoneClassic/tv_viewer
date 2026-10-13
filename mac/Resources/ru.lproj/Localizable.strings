@@ -25,6 +25,7 @@
 "status.streaming" = "Трансляция на %@";
 "status.noAudio" = "Звук пропал. Изображение продолжается.";
 "status.reconnecting" = "Переподключение к %@…";
+"status.roundTrip" = "Отклик ~%ld мс";
 "action.startMirroring" = "Начать трансляцию";
 "action.stop" = "Остановить";
 "action.cancel" = "Отмена";

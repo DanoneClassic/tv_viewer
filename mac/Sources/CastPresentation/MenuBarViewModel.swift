@@ -56,6 +56,8 @@ public final class MenuBarViewModel {
     public private(set) var manualEntryError: ManualEntryError?
     /// The sound stopped while the picture goes on; shown as a calm note until the stream ends.
     public private(set) var audioLost = false
+    /// Smoothed round trip to the TV in ms (docs/protocol.md §4.10); only while streaming.
+    public private(set) var roundTripMs: Int?
     /// "Add TV…" was tapped: the address field is open.
     public private(set) var isAddingTV = false
 
@@ -157,6 +159,7 @@ public final class MenuBarViewModel {
         if update.effects.contains(.restartDiscovery) { restartDiscovery() }
         phase = MenuPhase(state: update.state)
         audioLost = phase.isStreaming && (audioLost || update.effects.contains(.reportAudioFailure))
+        roundTripMs = phase.isStreaming ? (update.effects.roundTripMs ?? roundTripMs) : nil
         if update.effects.contains(.rejectMalformedPin) {
             pinWasRejected = true
         } else if update.event.startsPinAttempt {
@@ -169,6 +172,14 @@ private extension MenuPhase {
     var isStreaming: Bool {
         if case .streaming = self { return true }
         return false
+    }
+}
+
+private extension [SenderEffect] {
+    /// The round trip the session reported with this update, if any.
+    var roundTripMs: Int? {
+        for case .reportRoundTrip(let milliseconds) in self { return milliseconds }
+        return nil
     }
 }
 

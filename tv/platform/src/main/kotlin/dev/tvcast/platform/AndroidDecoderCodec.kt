@@ -48,6 +48,7 @@ class AndroidDecoderCodec(private val surface: Surface, private val handler: Han
         override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
             try {
                 codec.releaseOutputBuffer(index, true)
+                listener.onOutputReleased(info.presentationTimeUs)
             } catch (e: IllegalStateException) {
                 // The codec was stopped while this callback was in flight.
             }

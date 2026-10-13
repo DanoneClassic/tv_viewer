@@ -60,25 +60,35 @@ public struct LiveLink: Sendable, Equatable {
     public let receiver: ReceiverInfo
     public let lastFrameAt: Int64
     public let lastPingSentAt: Int64
+    /// Round trip to the receiver, measured from this Mac's PINGs (docs/protocol.md §4.10).
+    public let roundTrip: RoundTripEstimator
 
     /// A fresh link: the heartbeat and the PING schedule both start `now`.
     init(tv: TVDevice, receiver: ReceiverInfo, openedAt now: Int64) {
-        self.init(tv: tv, receiver: receiver, lastFrameAt: now, lastPingSentAt: now)
+        self.init(tv: tv, receiver: receiver, lastFrameAt: now, lastPingSentAt: now, roundTrip: RoundTripEstimator())
     }
 
-    private init(tv: TVDevice, receiver: ReceiverInfo, lastFrameAt: Int64, lastPingSentAt: Int64) {
+    private init(tv: TVDevice, receiver: ReceiverInfo, lastFrameAt: Int64, lastPingSentAt: Int64, roundTrip: RoundTripEstimator) {
         self.tv = tv
         self.receiver = receiver
         self.lastFrameAt = lastFrameAt
         self.lastPingSentAt = lastPingSentAt
+        self.roundTrip = roundTrip
     }
 
     func heard(at now: Int64) -> LiveLink {
-        LiveLink(tv: tv, receiver: receiver, lastFrameAt: now, lastPingSentAt: lastPingSentAt)
+        LiveLink(tv: tv, receiver: receiver, lastFrameAt: now, lastPingSentAt: lastPingSentAt, roundTrip: roundTrip)
     }
 
     func pinged(at now: Int64) -> LiveLink {
-        LiveLink(tv: tv, receiver: receiver, lastFrameAt: lastFrameAt, lastPingSentAt: now)
+        LiveLink(tv: tv, receiver: receiver, lastFrameAt: lastFrameAt, lastPingSentAt: now, roundTrip: roundTrip)
+    }
+
+    /// The link after the PONG for the PING sent at `sentAt` arrived at `now`; unchanged if the PONG is not usable.
+    func ponged(sentAt: Int64, now: Int64) -> LiveLink {
+        var estimator = roundTrip
+        estimator.record(sentAt: sentAt, now: now)
+        return LiveLink(tv: tv, receiver: receiver, lastFrameAt: lastFrameAt, lastPingSentAt: lastPingSentAt, roundTrip: estimator)
     }
 }
 
@@ -100,6 +110,8 @@ public enum SenderEvent: Sendable, Equatable {
     case disconnected
     /// PING{t} from the receiver.
     case pingReceived(t: Int64)
+    /// PONG{t}: the receiver's answer to this Mac's PING sent at `t`.
+    case pongReceived(t: Int64)
     case keyframeRequestReceived
     case receiverReportReceived(ReceiverReport)
     /// STREAM_STARTED{mediaPort}: the UDP port the receiver listens on.
@@ -134,7 +146,7 @@ public enum SenderEvent: Sendable, Equatable {
     /// True for every control frame received from the receiver (heartbeat, docs/protocol.md §2.3).
     var isFromPeer: Bool {
         switch self {
-        case .helloAckReceived, .pairResultReceived, .byeReceived, .pingReceived,
+        case .helloAckReceived, .pairResultReceived, .byeReceived, .pingReceived, .pongReceived,
              .keyframeRequestReceived, .receiverReportReceived, .frameReceived, .unknownMessageReceived,
              .streamStartedReceived, .streamStopReceived:
             return true
@@ -164,6 +176,8 @@ public enum SenderEffect: Sendable, Equatable {
     case forceKeyframe
     case applyReceiverReport(ReceiverReport)
     case sendPong(t: Int64)
+    /// The smoothed round trip to the receiver changed; the menu shows it while streaming.
+    case reportRoundTrip(milliseconds: Int)
     /// Tell the user the stream has no sound any more; the picture is unaffected.
     case reportAudioFailure
     /// Browse for TVs again: after a network change they may have new addresses.

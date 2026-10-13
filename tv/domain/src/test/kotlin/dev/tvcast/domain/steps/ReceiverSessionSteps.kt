@@ -446,6 +446,16 @@ class ReceiverSessionSteps {
                     Effect.CloseConnection,
                 )
             },
+            // The goodbye comes after the teardown and is the last frame before the close.
+            "BYE with reason user is sent" to { tv ->
+                assertThat(tv.effects).containsExactly(Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
+            },
+            "BYE with reason user is sent, PIN is hidden" to { tv ->
+                assertThat(tv.effects).containsExactly(Effect.HidePin, Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
+            },
+            "BYE with reason user is sent, media stopped" to { tv ->
+                assertThat(tv.effects).containsExactly(Effect.StopMedia, Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
+            },
             "BYE with reason protocol_error is sent" to { tv ->
                 assertThat(tv.effects).contains(
                     Effect.SendBye(ByeReason.PROTOCOL_ERROR),

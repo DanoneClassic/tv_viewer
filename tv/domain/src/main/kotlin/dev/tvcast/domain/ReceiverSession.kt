@@ -10,6 +10,7 @@ import dev.tvcast.domain.SessionEvent.MediaStarted
 import dev.tvcast.domain.SessionEvent.PairConfirmReceived
 import dev.tvcast.domain.SessionEvent.ParkedClientAdmitted
 import dev.tvcast.domain.SessionEvent.PingReceived
+import dev.tvcast.domain.SessionEvent.PongReceived
 import dev.tvcast.domain.SessionEvent.ProtocolErrorReceived
 import dev.tvcast.domain.SessionEvent.ReceiverStopped
 import dev.tvcast.domain.SessionEvent.SecondClientConnected
@@ -62,7 +63,7 @@ class ReceiverSession(
         val next = when (event) {
             SecondClientConnected -> secondClient(state, now)
             ParkedClientAdmitted -> Next(state.withParked(null))
-            ReceiverStopped -> Next(Advertising, state.teardown + dropParked(state))
+            ReceiverStopped -> stopped(state)
             else -> {
                 val ended = active(state, event, now, current)
                 parkedAfter(state.parkedSince, event, ended, now).copy(wasLost = isLost(state, event, ended.state))
@@ -109,6 +110,17 @@ class ReceiverSession(
         state == Advertising -> Next(state)
         state.parkedSince == null -> Next(state.withParked(now), listOf(Effect.ParkSecondClient))
         else -> Next(state, listOf(Effect.RejectSecondClient))
+    }
+
+    /**
+     * The receiver stops serving (docs/architecture.md "Resilience (T7.3)": the app left the
+     * foreground): the active sender hears BYE user, so it ends at once instead of waiting out the
+     * heartbeat, and may come back once the TV serves again. A parked sender was never served, so it
+     * is only hung up on.
+     */
+    private fun stopped(state: SessionState): Next {
+        if (state == Advertising) return Next(Advertising)
+        return Next(Advertising, state.teardown + Effect.SendBye(ByeReason.USER) + Effect.CloseConnection + dropParked(state))
     }
 
     private fun dropParked(state: SessionState): List<Effect> =
@@ -242,18 +254,20 @@ class ReceiverSession(
 
     private fun connected(state: Connected, event: SessionEvent, now: Long): Next = when (event) {
         is StreamStartReceived -> Next(
-            Streaming(state.senderId, event.config, lastFrameAt = now, lastPingSentAt = state.lastPingSentAt),
+            Streaming(state.senderId, event.config, lastFrameAt = now, lastPingSentAt = state.lastPingSentAt, rtt = state.rtt),
             listOf(Effect.StartMedia(event.config)),
         )
+        is PongReceived -> Next(state.copy(rtt = state.rtt.withSample(now - event.t)))
         Tick -> liveTick(state, state.lastFrameAt, state.lastPingSentAt, now) { state.copy(lastPingSentAt = now) }
         else -> anyActive(state, event)
     }
 
     private fun streaming(state: Streaming, event: SessionEvent, now: Long): Next = when (event) {
         StreamStopReceived -> Next(
-            Connected(state.senderId, lastFrameAt = now, lastPingSentAt = state.lastPingSentAt),
+            Connected(state.senderId, lastFrameAt = now, lastPingSentAt = state.lastPingSentAt, rtt = state.rtt),
             listOf(Effect.StopMedia),
         )
+        is PongReceived -> Next(state.copy(rtt = state.rtt.withSample(now - event.t)))
         is MediaStarted -> Next(state, listOf(Effect.SendStreamStarted(event.mediaPort)))
         is StreamReconfigureReceived -> Next(state.copy(config = state.config.copy(video = event.video)))
         KeyframeRequested -> Next(state, listOf(Effect.SendKeyframeRequest))

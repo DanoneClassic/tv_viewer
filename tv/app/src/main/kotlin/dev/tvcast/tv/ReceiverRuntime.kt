@@ -12,6 +12,7 @@ import dev.tvcast.domain.ReceiverIdentity
 import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionState
+import dev.tvcast.domain.StreamMetrics
 import dev.tvcast.domain.TokenGenerator
 import dev.tvcast.platform.AndroidNsdRegistrar
 import dev.tvcast.platform.AudioTrackSink
@@ -22,14 +23,19 @@ import dev.tvcast.platform.SharedPreferencesKeyValueStore
 import dev.tvcast.protocol.PROTOCOL_VERSION
 import dev.tvcast.transport.JcaHmacSha256
 import dev.tvcast.transport.SecureRandomSource
+import dev.tvcast.transport.ServingControl
 import dev.tvcast.transport.TcpControlServer
 import dev.tvcast.transport.UdpMediaReceiver
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
-/** Composition root of the receiver: wires the control server, media receiver, trust list and mDNS advertisement. */
-class ReceiverRuntime(context: Context) {
+/**
+ * Composition root of the receiver: wires the control server, media receiver, trust list and mDNS
+ * advertisement. One per process (see [TvCastApplication]): the control server, and with it the
+ * ADR-006 pairing back-off, lives as long as the process, across every stop and start of serving.
+ */
+class ReceiverRuntime(context: Context) : ServingControl {
     private val prefs = SharedPreferencesKeyValueStore(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
     )
@@ -80,16 +86,25 @@ class ReceiverRuntime(context: Context) {
 
     val notices: Flow<ReceiverNotice> get() = server.notices
 
+    /** The debug HUD's numbers (docs/protocol.md §4.10); null whenever no stream is running. */
+    val metrics: Flow<StreamMetrics?> get() = server.metrics
+
     /** Blocking socket setup: call off the main thread. */
-    fun start() {
+    override fun startServing() {
         advertiser.start(server.start(CONTROL_PORT))
     }
 
-    /** Blocks until the session has ended: call off the main thread. */
-    fun stop() {
-        advertiser.stop()
-        server.close()
+    /** Says BYE user to an active sender, releases the media and blocks until the session has ended: call off the main thread. */
+    override fun stopServing() {
+        // Whatever NSD does, the sender must still hear its BYE and the control port must be freed.
+        try {
+            advertiser.stop()
+        } finally {
+            server.close()
+        }
     }
+
+    override fun readvertise() = advertiser.refresh()
 
     /** The surface the video is rendered to; null when it is gone (call before it is destroyed). */
     fun setVideoSurface(surface: Surface?) {

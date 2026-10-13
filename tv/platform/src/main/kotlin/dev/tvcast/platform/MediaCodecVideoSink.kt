@@ -7,6 +7,7 @@ import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderStep
 import dev.tvcast.protocol.ReassembledFrame
+import dev.tvcast.protocol.RenderTimings
 import dev.tvcast.protocol.VideoDecoderPolicy
 import dev.tvcast.transport.VideoSink
 
@@ -29,11 +30,16 @@ class MediaCodecVideoSink : VideoSink {
     private var policy: VideoDecoderPolicy? = null
     private var session: DecoderSession? = null
     private var callbackThread: HandlerThread? = null
+    private var timings: RenderTimings? = null
 
     /** The surface the video is rendered to, or null when it went away (the decoder is released at once). */
     fun setSurface(surface: Surface?) = synchronized(lock) {
         release()
         this.surface = surface
+    }
+
+    override fun setRenderTimings(timings: RenderTimings) = synchronized(lock) {
+        this.timings = timings
     }
 
     /** Read from the receive thread without [lock]: a stale answer only delays the next decision by one datagram. */
@@ -74,7 +80,7 @@ class MediaCodecVideoSink : VideoSink {
         session?.close()
         session = null
         val codec = AndroidDecoderCodec(checkNotNull(surface), Handler(checkNotNull(callbackThread).looper))
-        return DecoderSession(codec, format).also { session = it }
+        return DecoderSession(codec, format, timings).also { session = it }
     }
 
     /** Releases the codec; the policy then waits for the next config frame. */

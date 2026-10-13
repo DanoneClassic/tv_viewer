@@ -16,4 +16,12 @@
     <string name="error_busy_hint">Another Mac is connected to this TV</string>
     <string name="error_lost_title">Connection lost</string>
     <string name="error_lost_hint">Check that your Mac and TV are on the same Wi-Fi</string>
+    <string name="hud_rtt">RTT %1$s ms</string>
+    <string name="hud_decode">Decode %1$s ms</string>
+    <string name="hud_jitter">Jitter %1$s ms</string>
+    <string name="hud_fps">FPS %1$s</string>
+    <string name="hud_bitrate">Bitrate %1$s Mbit/s</string>
+    <string name="hud_loss">Loss %1$s%%</string>
+    <string name="hud_frame_age">Frame age %1$s ms</string>
+    <string name="hud_waiting">Measuring…</string>
 </resources>

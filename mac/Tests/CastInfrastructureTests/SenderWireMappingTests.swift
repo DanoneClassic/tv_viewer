@@ -82,7 +82,7 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
             .receiverReportReceived(ReceiverReport(received: 100, lost: 2, lateFrames: 1))
         ),
         (.ping(PingPayload(t: 123_456)), .pingReceived(t: 123_456)),
-        (.pong(PongPayload(t: 5)), .frameReceived),
+        (.pong(PongPayload(t: 5)), .pongReceived(t: 5)),
         (.unknown(type: 0x55, payload: Data("{}".utf8)), .unknownMessageReceived),
     ])
     func receiverMessagesMapToSessionEvents(message: ControlMessage, expected: SenderEvent) {
@@ -101,7 +101,7 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
         #expect(SenderWireMapping.event(for: .received(.bye(ByePayload(reason: reason)))) == .byeReceived(expected))
     }
 
-    /// Sender-to-receiver types coming back are not defined by docs/protocol.md; like PONG they
+    /// Sender-to-receiver types coming back are not defined by docs/protocol.md; they
     /// only prove the receiver is alive.
     @Test(arguments: [
         ControlMessage.hello(HelloPayload(protocolVersion: 1, deviceId: "x", deviceName: "x")),

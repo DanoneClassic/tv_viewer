@@ -1,30 +1,58 @@
 package dev.tvcast.tv
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.lifecycleScope
+import dev.tvcast.domain.LifecycleEvent
 import dev.tvcast.presentation.ReceiverScreen
 import dev.tvcast.presentation.ReceiverViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
-/** The single activity: starts the receiver and shows the screen for its session state. */
+/**
+ * The single activity: shows the screen for the session state, and tells the receiver when the app
+ * comes to and leaves the foreground (docs/architecture.md "Resilience (T7.3)"): it serves only
+ * while visible.
+ */
 class MainActivity : ComponentActivity() {
-    private lateinit var runtime: ReceiverRuntime
+    private val app: TvCastApplication get() = application as TvCastApplication
+    private lateinit var viewModel: ReceiverViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        runtime = ReceiverRuntime(applicationContext)
-        val viewModel = ReceiverViewModel(runtime.sessionState, runtime.identity.deviceName, lifecycleScope, runtime.notices)
-        lifecycleScope.launch(Dispatchers.IO) { runtime.start() }
+        val runtime = app.runtime
+        viewModel = ReceiverViewModel(
+            runtime.sessionState,
+            runtime.identity.deviceName,
+            lifecycleScope,
+            runtime.notices,
+            runtime.metrics,
+        )
         setContent { ReceiverScreen(viewModel.ui.collectAsState().value, onVideoSurface = runtime::setVideoSurface) }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        // Not on the main thread: closing waits for the session to end.
-        Thread { runtime.stop() }.start()
+    /** DPAD center is only watched for a long press (the debug HUD, docs/protocol.md §4.10); a short press does nothing. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_DPAD_CENTER) return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) event.startTracking()
+        return true
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_DPAD_CENTER) return super.onKeyLongPress(keyCode, event)
+        viewModel.toggleHud()
+        return true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.lifecycle.report(LifecycleEvent.CameToForeground)
+    }
+
+    /** Home, another app, the TV going to sleep: the sender hears BYE user and the TV stops serving. */
+    override fun onStop() {
+        app.lifecycle.report(LifecycleEvent.LeftForeground)
+        super.onStop()
     }
 }
