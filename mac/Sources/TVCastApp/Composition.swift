@@ -41,7 +41,8 @@ enum Composition {
             autoStart: StreamAutoStart(settings: settings, display: display),
             power: WorkspacePowerEvents(),
             network: PathMonitorEvents(),
-            log: OSLogSessionLog())
+            log: OSLogSessionLog(),
+            activity: ProcessActivityAssertion())
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
         Task { await tick(driver) }
