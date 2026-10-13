@@ -1,3 +1,4 @@
+import AppKit
 import CastDomain
 import CoreGraphics
 import Testing
@@ -7,14 +8,14 @@ import Testing
 /// where a main display is active.
 @Suite(.enabled(if: CGDisplayIsActive(CGMainDisplayID()) != 0, "needs an active main display"))
 struct MainCaptureDisplayTests {
-    /// Retina: the stream is planned in backing pixels, never fewer than the display's points.
-    @Test func theMainDisplayIsReportedInPixelsNotPoints() throws {
+    /// Retina: `CGDisplayPixelsWide/High` answer in points, so the backing pixels are points times the scale factor.
+    @MainActor @Test func theMainDisplayIsReportedInPixelsNotPoints() throws {
         let main = CGMainDisplayID()
+        let scale = try #require(NSScreen.screens.first).backingScaleFactor
 
         let size = try #require(MainCaptureDisplay().pixelSize())
 
-        #expect(size.width >= CGDisplayPixelsWide(main))
-        #expect(size.height >= CGDisplayPixelsHigh(main))
-        #expect(size.width > 0 && size.height > 0)
+        #expect(size.width == CGDisplayPixelsWide(main) * Int(scale))
+        #expect(size.height == CGDisplayPixelsHigh(main) * Int(scale))
     }
 }
