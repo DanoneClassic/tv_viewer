@@ -210,4 +210,9 @@ sealed interface Effect {
  * run, and that event is fed to the session before any other input. That is how e.g. a
  * PAIR_RESULT is never sent for a pairing the trust store failed to save.
  */
-data class Transition(val state: SessionState, val effects: List<Effect> = emptyList())
+data class Transition(
+    val state: SessionState,
+    val effects: List<Effect> = emptyList(),
+    /** The receiver-wide pairing back-off after this transition, to pass to the next one. */
+    val backoff: PairingBackoff = PairingBackoff(),
+)

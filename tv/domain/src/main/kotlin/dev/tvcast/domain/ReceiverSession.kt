@@ -44,15 +44,29 @@ class ReceiverSession(
     private val tokens: TokenGenerator,
     private val verifier: PairingVerifier,
 ) {
-    fun transition(state: SessionState, event: SessionEvent, now: Long): Transition = when (event) {
-        SecondClientConnected -> secondClient(state, now)
-        ParkedClientAdmitted -> Transition(state.withParked(null))
-        ReceiverStopped -> Transition(Advertising, state.teardown + dropParked(state))
-        else -> parkedAfter(state.parkedSince, event, active(state, event, now), now)
+    /**
+     * [backoff] is the receiver-wide pairing back-off (docs/protocol.md §2.4) as the previous
+     * transition left it; the caller keeps [Transition.backoff] for the next call, across sessions.
+     */
+    fun transition(
+        state: SessionState,
+        event: SessionEvent,
+        now: Long,
+        backoff: PairingBackoff = PairingBackoff(),
+    ): Transition {
+        val current = backoff.asOf(now)
+        val result = when (event) {
+            SecondClientConnected -> secondClient(state, now)
+            ParkedClientAdmitted -> Transition(state.withParked(null))
+            ReceiverStopped -> Transition(Advertising, state.teardown + dropParked(state))
+            else -> parkedAfter(state.parkedSince, event, active(state, event, now, current), now)
+        }
+        // Only a PAIR_CONFIRM on the PIN screen settles a pairing window, so only it moves the back-off.
+        return if (state is ShowingPin && event is PairConfirmReceived) result else result.copy(backoff = current)
     }
 
-    private fun active(state: SessionState, event: SessionEvent, now: Long): Transition =
-        dispatch(if (event.fromPeer) state.heardFromPeer(now) else state, event, now)
+    private fun active(state: SessionState, event: SessionEvent, now: Long, backoff: PairingBackoff): Transition =
+        dispatch(if (event.fromPeer) state.heardFromPeer(now) else state, event, now, backoff)
 
     /**
      * One session at a time, but a sender that connects while another is active is parked rather
@@ -81,19 +95,20 @@ class ReceiverSession(
     private fun parkedAfter(parkedSince: Long?, event: SessionEvent, result: Transition, now: Long): Transition = when {
         parkedSince == null -> result
         result.state == Advertising ->
-            Transition(Handshaking(since = now, parkedSince = parkedSince), result.effects + Effect.AdmitParkedClient)
+            result.copy(Handshaking(since = now, parkedSince = parkedSince), result.effects + Effect.AdmitParkedClient)
         event == Tick && isOverdue(parkedSince, RECONNECT_GRACE_MILLIS, now) ->
-            Transition(result.state.withParked(null), result.effects + Effect.RejectParkedClient)
-        else -> Transition(result.state.withParked(parkedSince), result.effects)
+            result.copy(result.state.withParked(null), result.effects + Effect.RejectParkedClient)
+        else -> result.copy(state = result.state.withParked(parkedSince))
     }
 
-    private fun dispatch(state: SessionState, event: SessionEvent, now: Long): Transition = when (state) {
-        Advertising -> advertising(event, now)
-        is Handshaking -> handshaking(state, event, now)
-        is ShowingPin -> showingPin(state, event, now)
-        is Connected -> connected(state, event, now)
-        is Streaming -> streaming(state, event, now)
-    }
+    private fun dispatch(state: SessionState, event: SessionEvent, now: Long, backoff: PairingBackoff): Transition =
+        when (state) {
+            Advertising -> advertising(event, now)
+            is Handshaking -> handshaking(state, event, now, backoff)
+            is ShowingPin -> showingPin(state, event, now, backoff)
+            is Connected -> connected(state, event, now)
+            is Streaming -> streaming(state, event, now)
+        }
 
     private fun advertising(event: SessionEvent, now: Long): Transition = when (event) {
         ClientConnected -> Transition(Handshaking(since = now))
@@ -102,19 +117,28 @@ class ReceiverSession(
         else -> Transition(Advertising)
     }
 
-    private fun handshaking(state: Handshaking, event: SessionEvent, now: Long): Transition = when (event) {
-        is HelloReceived -> hello(event, now)
-        UnknownMessageReceived -> protocolError(state)
-        Tick -> closeAfter(state, state.since, HANDSHAKE_TIMEOUT_MS, now)
-        else -> anyActive(state, event)
-    }
+    private fun handshaking(state: Handshaking, event: SessionEvent, now: Long, backoff: PairingBackoff): Transition =
+        when (event) {
+            is HelloReceived -> hello(event, now, backoff)
+            UnknownMessageReceived -> protocolError(state)
+            Tick -> closeAfter(state, state.since, HANDSHAKE_TIMEOUT_MS, now)
+            else -> anyActive(state, event)
+        }
 
-    private fun hello(hello: HelloReceived, now: Long): Transition = when {
+    private fun hello(hello: HelloReceived, now: Long, backoff: PairingBackoff): Transition = when {
         hello.protocolVersion != identity.protocolVersion -> versionMismatch()
         isTrusted(hello.senderId, hello.pairingToken) ->
             Transition(connectedAt(hello.senderId, now), listOf(Effect.SendHelloAck(HelloStatus.OK, identity)))
+        backoff.isLocked(now) -> pairingLocked()
         else -> startPairing(hello, now)
     }
+
+    /**
+     * docs/protocol.md §2.4 "Back-off": no pairing window opens while locked. The sender hears the
+     * same BYE as after a failed window (the Mac already handles it), with no HELLO_ACK and no PIN.
+     */
+    private fun pairingLocked(): Transition =
+        Transition(Advertising, listOf(Effect.SendBye(ByeReason.PAIRING_FAILED), Effect.CloseConnection))
 
     private fun versionMismatch(): Transition = Transition(
         Advertising,
@@ -142,24 +166,28 @@ class ReceiverSession(
         )
     }
 
-    private fun showingPin(state: ShowingPin, event: SessionEvent, now: Long): Transition = when (event) {
-        is PairConfirmReceived -> pairConfirm(state, event.proof, now)
-        UnknownMessageReceived -> protocolError(state)
-        Tick -> pinWaitTick(state, now)
-        else -> anyActive(state, event)
-    }
+    private fun showingPin(state: ShowingPin, event: SessionEvent, now: Long, backoff: PairingBackoff): Transition =
+        when (event) {
+            is PairConfirmReceived -> pairConfirm(state, event.proof, now, backoff)
+            UnknownMessageReceived -> protocolError(state)
+            Tick -> pinWaitTick(state, now)
+            else -> anyActive(state, event)
+        }
 
-    private fun pairConfirm(state: ShowingPin, proof: String, now: Long): Transition {
+    /** Settles the window on its last attempt: a success resets the back-off, running out counts as a failure. */
+    private fun pairConfirm(state: ShowingPin, proof: String, now: Long, backoff: PairingBackoff): Transition {
         if (verifier.verify(state.pin, state.nonce, state.senderId, proof)) return paired(state, now)
         val attemptsLeft = state.attemptsLeft - 1
         val result = Effect.SendPairResult(ok = false, pairingToken = null, attemptsLeft = attemptsLeft)
-        if (attemptsLeft > 0) return Transition(state.copy(attemptsLeft = attemptsLeft), listOf(result))
+        if (attemptsLeft > 0) return Transition(state.copy(attemptsLeft = attemptsLeft), listOf(result), backoff)
         return Transition(
             Advertising,
             listOf(result, Effect.HidePin, Effect.SendBye(ByeReason.PAIRING_FAILED), Effect.CloseConnection),
+            backoff.failed(now),
         )
     }
 
+    /** A successful pairing; its [Transition.backoff] is the reset one. */
     private fun paired(state: ShowingPin, now: Long): Transition {
         val token = tokens.next()
         return Transition(
@@ -169,6 +197,7 @@ class ReceiverSession(
                 Effect.StoreTrust(state.senderId, token),
                 Effect.SendPairResult(ok = true, pairingToken = token, attemptsLeft = state.attemptsLeft),
             ),
+            PairingBackoff(),
         )
     }
 
