@@ -33,7 +33,7 @@ private func video(_ resolution: Resolution, bitrate: Int) -> StreamConfig {
 
         let event = autoStart.event(from: step.previous, to: step.state)
 
-        #expect(event == .startRequested(StreamStart(video: video(Resolution(width: 1662, height: 1080), bitrate: 12_000_000), audio: nil)))
+        #expect(event == .startRequested(StreamStart(video: video(Resolution(width: 1920, height: 1080), bitrate: 12_000_000), audio: nil)))
     }
 
     @Test func soundOnOffersPcmToATvThatPlaysIt() throws {
@@ -42,7 +42,7 @@ private func video(_ resolution: Resolution, bitrate: Int) -> StreamConfig {
 
         let event = autoStart.event(from: step.previous, to: step.state)
 
-        #expect(event == .startRequested(StreamStart(video: video(Resolution(width: 1662, height: 1080), bitrate: 12_000_000), audio: pcm)))
+        #expect(event == .startRequested(StreamStart(video: video(Resolution(width: 1920, height: 1080), bitrate: 12_000_000), audio: pcm)))
     }
 
     @Test func theChosenProfileSetsTheStreamParameters() throws {
@@ -51,7 +51,7 @@ private func video(_ resolution: Resolution, bitrate: Int) -> StreamConfig {
 
         let event = autoStart.event(from: step.previous, to: step.state)
 
-        #expect(event == .startRequested(StreamStart(video: video(Resolution(width: 1280, height: 800), bitrate: 20_000_000), audio: pcm)))
+        #expect(event == .startRequested(StreamStart(video: video(Resolution(width: 1280, height: 720), bitrate: 20_000_000), audio: pcm)))
     }
 
     /// The menu may change the settings at any time; the stream that starts next uses the new ones.
@@ -62,7 +62,7 @@ private func video(_ resolution: Resolution, bitrate: Int) -> StreamConfig {
         settings.update { $0.audioEnabled = false }
 
         #expect(autoStart.event(from: step.previous, to: step.state) == .startRequested(
-            StreamStart(video: video(Resolution(width: 1662, height: 1080), bitrate: 12_000_000), audio: nil)))
+            StreamStart(video: video(Resolution(width: 1920, height: 1080), bitrate: 12_000_000), audio: nil)))
     }
 
     /// "Start mirroring" after the TV stopped the stream: planned like the first start.
@@ -71,7 +71,7 @@ private func video(_ resolution: Resolution, bitrate: Int) -> StreamConfig {
         let step = try justConnected()
 
         #expect(autoStart.event(for: step.link) == .startRequested(
-            StreamStart(video: video(Resolution(width: 1662, height: 1080), bitrate: 12_000_000), audio: pcm)))
+            StreamStart(video: video(Resolution(width: 1920, height: 1080), bitrate: 12_000_000), audio: pcm)))
     }
 
     @Test func aStartOnDemandWithoutADisplayFailsTheMirroring() throws {

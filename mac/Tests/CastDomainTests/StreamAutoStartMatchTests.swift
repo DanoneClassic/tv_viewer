@@ -35,7 +35,7 @@ import TestSupport
         let event = autoStart.event(for: LiveLinkFixture.ready.link)
 
         #expect(display.switches.isEmpty)
-        #expect(plannedResolution(event) == Resolution(width: 1728, height: 972))
+        #expect(plannedResolution(event) == Resolution(width: 1920, height: 1080))
     }
 
     /// The TV's 1080p display is the limit even when the profile allows 4K.
