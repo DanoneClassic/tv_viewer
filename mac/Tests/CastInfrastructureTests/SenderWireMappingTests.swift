@@ -138,6 +138,7 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
         (.sendPing(t: 9_000_000_000), .ping(PingPayload(t: 9_000_000_000))),
         (.sendPong(t: 17), .pong(PongPayload(t: 17))),
         (.sendStreamReconfigure(video), .streamReconfigure(wireVideo)),
+        (.sendStreamStop, .streamStop(EmptyPayload())),
         (.sendStreamStart(StreamStart(video: video, audio: nil)), .streamStart(StreamStartPayload(video: wireVideo, audio: nil))),
         (
             .sendStreamStart(StreamStart(video: video, audio: CastDomain.AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2))),

@@ -46,4 +46,22 @@ import TestSupport
 
         #expect(display.mode == (try displayMode("1920x1080@1x/60", id: 1)))
     }
+
+    /// Turning Match TV off while the display is switched (settings apply live) puts the mode back.
+    @Test func turningMatchTvOffPutsTheSwitchedModeBack() throws {
+        let modes = try displayModes(DisplayModeMatcherTests.macbook)
+        let display = FakeDisplayModes(modes: modes, current: modes[0])
+        let store = InMemoryPreferencesStore(
+            StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil, matchTV: true))
+        let matcher = DisplayModeMatcher(modes: display, displayId: { FakeDisplayModes.displayId })
+        let autoStart = StreamAutoStart(settings: StreamSettings(store: store), display: display, matcher: matcher)
+        _ = autoStart.event(for: LiveLinkFixture.ready.link)
+        #expect(display.switches.count == 1)
+
+        store.save(StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil, matchTV: false))
+        let settings = StreamSettings(store: store)
+        _ = StreamAutoStart(settings: settings, display: display, matcher: matcher).event(for: LiveLinkFixture.ready.link)
+
+        #expect(display.restores == 1)
+    }
 }
