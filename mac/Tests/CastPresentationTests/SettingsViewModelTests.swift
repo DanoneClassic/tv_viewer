@@ -75,6 +75,23 @@ private let external = DisplayOption(id: 7, size: Resolution(width: 3840, height
         #expect(rig.store.load().matchTV == enabled)
     }
 
+    // MARK: fill the screen (ADR-009)
+
+    @Test(arguments: [true, false])
+    func theFillScreenSwitchIsShownAndSaved(enabled: Bool) {
+        let rig = Rig(saved: StreamPreferences(profile: .lowLatency, audioEnabled: true, displayId: nil, fillScreen: !enabled))
+        #expect(rig.viewModel.fillScreen == !enabled)
+
+        rig.viewModel.setFillScreen(enabled)
+
+        #expect(rig.viewModel.fillScreen == enabled)
+        #expect(rig.store.load().fillScreen == enabled)
+    }
+
+    @Test func theFillScreenRowHasItsOwnString() {
+        #expect(L10n.allKeys.contains("settings.fillScreen"))
+    }
+
     @Test func theMatchTvRowHasItsOwnString() {
         #expect(L10n.allKeys.contains("settings.matchTV"))
     }
