@@ -8,7 +8,7 @@ struct StreamConfigNegotiatorTests {
         feature: "sender/stream_config", outline: "resolution negotiation examples")) ?? []
 
     @Test func specTableIsLoaded() {
-        #expect(Self.rows.count == 5)
+        #expect(Self.rows.count == 6)
     }
 
     @Test(arguments: rows)

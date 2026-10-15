@@ -68,18 +68,16 @@ public enum StreamConfigNegotiator {
             maxBitrate: profile.maxBitrate)
     }
 
-    /// The smaller of TV display, Mac display and profile limit, keeping the Mac aspect ratio.
+    /// The largest rectangle with the TV's aspect ratio inside the smallest of the TV display, the
+    /// profile limit and the Mac display on each side (ADR-009), so the picture fills the TV without bars.
     /// Integer arithmetic only: floating point would turn exact fits (e.g. 1080.0) into 1079.
     public static func resolution(tv: Resolution, mac: Resolution, profile: StreamProfile) -> Resolution {
-        let limitW = min(tv.width, profile.maxResolution.width)
-        let limitH = min(tv.height, profile.maxResolution.height)
-        guard mac.width > limitW || mac.height > limitH else {
-            return Resolution(width: evenDown(mac.width), height: evenDown(mac.height))
+        let boxW = min(tv.width, profile.maxResolution.width, mac.width)
+        let boxH = min(tv.height, profile.maxResolution.height, mac.height)
+        if boxW * tv.height <= boxH * tv.width {
+            return Resolution(width: evenDown(boxW), height: evenDown(boxW * tv.height / tv.width))
         }
-        if limitW * mac.height <= limitH * mac.width {
-            return Resolution(width: evenDown(limitW), height: evenDown(mac.height * limitW / mac.width))
-        }
-        return Resolution(width: evenDown(mac.width * limitH / mac.height), height: evenDown(limitH))
+        return Resolution(width: evenDown(boxH * tv.width / tv.height), height: evenDown(boxH))
     }
 
     private static func evenDown(_ value: Int) -> Int {

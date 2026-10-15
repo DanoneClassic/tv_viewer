@@ -19,7 +19,8 @@ public struct PixelBufferImage: @unchecked Sendable {
 /// Translations between the domain's capture vocabulary and ScreenCaptureKit, kept apart from
 /// `SCKScreenSource` so they are unit-tested without the Screen Recording permission.
 enum SCKCaptureMapping {
-    static func streamConfiguration(for capture: CaptureConfiguration) -> SCStreamConfiguration {
+    /// `displaySize` is the captured display in points, which `sourceRect` is measured in.
+    static func streamConfiguration(for capture: CaptureConfiguration, displaySize: Resolution) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
         configuration.width = capture.size.width
         configuration.height = capture.size.height
@@ -32,7 +33,11 @@ enum SCKCaptureMapping {
         // BT.709 matches the colour description the H.264 encoder writes into the stream.
         configuration.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2
         configuration.colorSpaceName = CGColorSpace.itur_709
-        configuration.preservesAspectRatio = true
+        // The stream already has the TV's shape: scale the source into all of it (a crop has the same shape).
+        configuration.preservesAspectRatio = false
+        if let region = capture.sourceRegion(ofDisplay: displaySize) {
+            configuration.sourceRect = CGRect(x: region.x, y: region.y, width: region.width, height: region.height)
+        }
         return configuration
     }
 

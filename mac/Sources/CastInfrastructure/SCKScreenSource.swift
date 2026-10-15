@@ -32,7 +32,8 @@ public final class SCKScreenSource: NSObject, ScreenSource, @unchecked Sendable 
         }
         let stream = SCStream(
             filter: SCContentFilter(display: display, excludingWindows: []),
-            configuration: SCKCaptureMapping.streamConfiguration(for: configuration),
+            configuration: SCKCaptureMapping.streamConfiguration(
+                for: configuration, displaySize: Resolution(width: display.width, height: display.height)),
             delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         lock.withLock {

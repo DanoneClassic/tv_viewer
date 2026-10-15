@@ -183,6 +183,9 @@ private struct SettingsView: View {
             CheckRow(title: L10n.string("settings.matchTV"), isOn: viewModel.matchTV) {
                 viewModel.setMatchTV(!viewModel.matchTV)
             }
+            CheckRow(title: L10n.string("settings.fillScreen"), isOn: viewModel.fillScreen) {
+                viewModel.setFillScreen(!viewModel.fillScreen)
+            }
             if viewModel.offersDisplayChoice { displays }
             CheckRow(title: L10n.string("settings.launchAtLogin"), isOn: viewModel.launchAtLogin) {
                 viewModel.setLaunchAtLogin(!viewModel.launchAtLogin)

@@ -40,7 +40,9 @@ public struct StreamAutoStart: Sendable {
         if preferences.matchTV { match(link.receiver.display, preferences.profile) }
         guard let video = negotiate(for: link.receiver, profile: preferences.profile) else { return .mirroringFailed }
         let playsPcm = link.receiver.audioCodecs.contains(Self.pcm.codec)
-        return .startRequested(StreamStart(video: video, audio: preferences.audioEnabled && playsPcm ? Self.pcm : nil))
+        return .startRequested(StreamStart(
+            video: video, audio: preferences.audioEnabled && playsPcm ? Self.pcm : nil,
+            fit: preferences.fillScreen ? .crop : .stretch))
     }
 
     private func match(_ tv: DisplayMode, _ profile: StreamProfile) {

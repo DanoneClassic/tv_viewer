@@ -36,14 +36,14 @@ private let paired = SenderEvent.pairResultReceived(PairResult(ok: true, pairing
         let (previous, state) = try step(from: stateName, by: event)
 
         // The 1920×1080 TV caps the Retina display, which keeps its aspect ratio.
-        #expect(autoStart().event(from: previous, to: state) == start(Resolution(width: 1662, height: 1080)))
+        #expect(autoStart().event(from: previous, to: state) == start(Resolution(width: 1920, height: 1080)))
     }
 
-    @Test func aSmallerMacDisplayIsStreamedAtItsOwnSizeAndTheChosenProfile() throws {
+    @Test func aSmallerMacDisplayIsNeverUpscaledAndTheStreamKeepsTheTvShape() throws {
         let (previous, state) = try step(from: "handshaking", by: ackOk)
         let sut = autoStart(Resolution(width: 1280, height: 800), profile: .balanced)
 
-        #expect(sut.event(from: previous, to: state) == start(Resolution(width: 1280, height: 800), bitrate: 20_000_000))
+        #expect(sut.event(from: previous, to: state) == start(Resolution(width: 1280, height: 720), bitrate: 20_000_000))
     }
 
     /// Only the step from the handshake into `ready` starts a stream: a TV that stopped the stream
@@ -87,7 +87,7 @@ private let paired = SenderEvent.pairResultReceived(PairResult(ok: true, pairing
         let ack = SenderEvent.helloAckReceived(HelloAck(status: .ok, receiver: receiver, nonce: nil))
         let (previous, state) = try step(from: "handshaking", by: ack)
 
-        #expect(autoStart().event(from: previous, to: state) == start(Resolution(width: 1662, height: 1080), audio: nil))
+        #expect(autoStart().event(from: previous, to: state) == start(Resolution(width: 1920, height: 1080), audio: nil))
     }
 }
 
@@ -104,7 +104,7 @@ private let paired = SenderEvent.pairResultReceived(PairResult(ok: true, pairing
 
         let event = autoStart().event(from: previous, to: harness.session.state)
 
-        #expect(event == (resumes ? start(Resolution(width: 1662, height: 1080)) : nil))
+        #expect(event == (resumes ? start(Resolution(width: 1920, height: 1080)) : nil))
     }
 
     @Test func aRetryThatHasNotConnectedStartsNothing() throws {

@@ -21,6 +21,7 @@ private func freshDefaults() -> UserDefaults {
         StreamPreferences(profile: .balanced, audioEnabled: true, displayId: nil),
         StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil),
         StreamPreferences(profile: .balanced, audioEnabled: true, displayId: nil, matchTV: false),
+        StreamPreferences(profile: .quality, audioEnabled: true, displayId: nil, fillScreen: true),
     ])
     func savedPreferencesComeBackAfterARestart(preferences: StreamPreferences) {
         let defaults = freshDefaults()
@@ -37,6 +38,16 @@ private func freshDefaults() -> UserDefaults {
         store.save(.standard)
 
         #expect(store.load().displayId == nil)
+    }
+
+    /// Settings saved before ADR-009 have no "Fill the screen": it is off.
+    @Test func aMissingFillScreenIsOff() {
+        let defaults = freshDefaults()
+        UserDefaultsPreferencesStore(defaults: defaults).save(
+            StreamPreferences(profile: .quality, audioEnabled: true, displayId: nil, fillScreen: true))
+        defaults.removeObject(forKey: UserDefaultsPreferencesStore.fillScreenKey)
+
+        #expect(!UserDefaultsPreferencesStore(defaults: defaults).load().fillScreen)
     }
 
     /// Settings saved before T8.7 have no "Match TV": it is on.

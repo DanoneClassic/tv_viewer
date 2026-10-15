@@ -9,6 +9,7 @@ public struct UserDefaultsPreferencesStore: PreferencesStore, @unchecked Sendabl
     static let audioKey = "stream.audioEnabled"
     static let displayKey = "stream.displayId"
     static let matchTVKey = "stream.matchTV"
+    static let fillScreenKey = "stream.fillScreen"
 
     private let defaults: UserDefaults
 
@@ -22,13 +23,15 @@ public struct UserDefaultsPreferencesStore: PreferencesStore, @unchecked Sendabl
             profile: defaults.string(forKey: Self.profileKey).flatMap(StreamProfile.init(rawValue:)) ?? standard.profile,
             audioEnabled: defaults.object(forKey: Self.audioKey) as? Bool ?? standard.audioEnabled,
             displayId: (defaults.object(forKey: Self.displayKey) as? Int).flatMap { UInt32(exactly: $0) },
-            matchTV: defaults.object(forKey: Self.matchTVKey) as? Bool ?? standard.matchTV)
+            matchTV: defaults.object(forKey: Self.matchTVKey) as? Bool ?? standard.matchTV,
+            fillScreen: defaults.object(forKey: Self.fillScreenKey) as? Bool ?? standard.fillScreen)
     }
 
     public func save(_ preferences: StreamPreferences) {
         defaults.set(preferences.profile.rawValue, forKey: Self.profileKey)
         defaults.set(preferences.audioEnabled, forKey: Self.audioKey)
         defaults.set(preferences.matchTV, forKey: Self.matchTVKey)
+        defaults.set(preferences.fillScreen, forKey: Self.fillScreenKey)
         if let displayId = preferences.displayId {
             defaults.set(Int(displayId), forKey: Self.displayKey)
         } else {
