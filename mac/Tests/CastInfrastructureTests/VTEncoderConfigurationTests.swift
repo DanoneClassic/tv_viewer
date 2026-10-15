@@ -29,11 +29,11 @@ private func value(_ properties: [CFString: Any], _ key: CFString) -> Any? {
                 == kVTProfileLevel_H264_ConstrainedHigh_AutoLevel as String)
     }
 
-    @Test func aKeyframeComesEveryTwoSecondsAtTheLatest() {
+    @Test func aKeyframeComesEveryTenSecondsAtTheLatest() {
         let properties = VTEncoderConfiguration.requiredProperties(for: settings)
 
-        #expect(value(properties, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration) as? Int == 2)
-        #expect(value(properties, kVTCompressionPropertyKey_MaxKeyFrameInterval) as? Int == 120)
+        #expect(value(properties, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration) as? Int == 10)
+        #expect(value(properties, kVTCompressionPropertyKey_MaxKeyFrameInterval) as? Int == 600)
     }
 
     @Test func startsAtTheSettingsBitrate() {
