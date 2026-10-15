@@ -9,7 +9,8 @@ import TestSupport
 struct SessionDriverRestartTests {
     private struct Rig {
         let connector = FakeControlConnector()
-        let store = InMemoryPreferencesStore(StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil, matchTV: false))
+        let settings = StreamSettings(store: InMemoryPreferencesStore(
+            StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil, matchTV: false)))
         let driver: SessionDriver
         var updates: AsyncStream<SessionUpdate>.AsyncIterator
 
@@ -17,7 +18,7 @@ struct SessionDriverRestartTests {
             let session = SenderSession(
                 identity: Fixture.identity, trustStore: InMemoryTrustStore(), proofSigner: FakePairingProofSigner(), clock: FakeClock())
             let autoStart = StreamAutoStart(
-                settings: StreamSettings(store: store), display: FakeCaptureDisplay(Resolution(width: 1920, height: 1080)))
+                settings: settings, display: FakeCaptureDisplay(Resolution(width: 1920, height: 1080)))
             driver = SessionDriver(
                 session: session, connector: connector, trustSaver: FakeTrustSaver(), mirroring: FakeMirroringFactory(), autoStart: autoStart)
             updates = driver.updates.makeAsyncIterator()
@@ -60,7 +61,10 @@ struct SessionDriverRestartTests {
         var rig = Rig()
         await rig.stream()
 
-        rig.store.save(StreamPreferences(profile: .quality, audioEnabled: false, displayId: nil, matchTV: false, fillScreen: true))
+        rig.settings.update {
+            $0.profile = .quality
+            $0.fillScreen = true
+        }
         rig.driver.submit(.restartStreamRequested)
         await rig.next { $0.event == .restartStreamRequested }
         let update = await rig.next { $0.state.isStreamingState && $0.state.streamingStart?.fit == .crop }
@@ -78,5 +82,14 @@ struct SessionDriverRestartTests {
         #expect(first?.event == .restartStreamRequested)
         #expect(first?.state.isStreamingState == false)
         #expect(rig.connector.connections.isEmpty || rig.frames.isEmpty)
+    }
+}
+
+private extension SenderState {
+    var isStreamingState: Bool { streamingStart != nil }
+
+    var streamingStart: StreamStart? {
+        if case .streaming(_, let start) = self { return start }
+        return nil
     }
 }
