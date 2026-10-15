@@ -23,7 +23,7 @@ extension SessionHarness {
 }
 
 private var helloWithToken: HelloRequest {
-    HelloRequest(protocolVersion: 1, deviceId: "mac-1", deviceName: "MacBook", pairingToken: Fixture.token)
+    HelloRequest(protocolVersion: 1, deviceId: "mac-1", deviceName: "MacBook", pairingToken: Fixture.token, intent: .reconnect)
 }
 
 /// docs/architecture.md "Resilience (T7.3)": each attempt reconnects to the same TV with the
@@ -126,19 +126,20 @@ private var helloWithToken: HelloRequest {
         #expect(last == [.reportFailure(.connection)])
     }
 
-    /// The TV said BYE user (its app went to the background): no failure to show, the menu is idle.
-    @Test func aTvThatLeftOnPurposeEndsIdleAfterTheLastAttempt() throws {
+    /// After the last attempt the failure the loss stood for is shown (BYE user no longer starts a
+    /// retry, ADR-007, so it is no longer the example here).
+    @Test func aRetryAfterByeTimeoutShowsTheTimeoutAfterTheLastAttempt() throws {
         var harness = pairedHarness()
         try harness.drive(to: "ready")
-        harness.send(.byeReceived(.user))
+        harness.send(.byeReceived(.timeout))
         var last: [SenderEffect] = []
         while case .waiting(let due)? = harness.retryPhase {
             harness.tick(at: due)
             last = harness.send(.connectionFailed)
         }
 
-        #expect(harness.label == "idle")
-        #expect(last == [])
+        #expect(harness.label == "failed(timeout)")
+        #expect(last == [.reportFailure(.timeout)])
     }
 }
 
@@ -249,17 +250,9 @@ private var helloWithToken: HelloRequest {
     }
 }
 
-/// Edges of the schedule: the connect phase has no timer of its own, and a policy can leave no room.
+/// Edges of the schedule: a policy can leave no room. (The connect phase's own 5 s limit, T8.6,
+/// is in SenderSessionAttemptTimeoutTests: TCP's timeout does not cover a Bonjour name that never resolves.)
 @Suite struct SenderSessionRetryEdgeTests {
-    /// TCP gives up on a silent host by itself (ControlConnectionSetup, 5 s), so the timer waits.
-    @Test func anAttemptStillConnectingIsLeftToTcp() throws {
-        var harness = try lostHarness()
-        harness.tick(at: 500)
-
-        #expect(harness.tick(at: 60_000) == [])
-        #expect(harness.retryPhase == .connecting)
-    }
-
     private func session(windowMs: Int64) -> SenderSession {
         SenderSession(
             identity: Fixture.identity,

@@ -108,8 +108,16 @@ public enum SenderWireMapping {
             protocolVersion: hello.protocolVersion,
             deviceId: hello.deviceId,
             deviceName: hello.deviceName,
-            pairingToken: hello.pairingToken
+            pairingToken: hello.pairingToken,
+            intent: wire(hello.intent)
         )
+    }
+
+    private static func wire(_ intent: CastDomain.HelloIntent) -> CastProtocol.HelloIntent {
+        switch intent {
+        case .user: return .user
+        case .reconnect: return .reconnect
+        }
     }
 
     private static func payload(_ start: StreamStart) -> StreamStartPayload {

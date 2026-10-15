@@ -19,4 +19,5 @@ import org.junit.platform.suite.api.Suite
 @SelectClasspathResource("features/smoke.feature")
 @SelectClasspathResource("features/session/receiver_session.feature")
 @SelectClasspathResource("features/session/receiver_lifecycle.feature")
+@SelectClasspathResource("features/session/receiver_presence.feature")
 class RunCucumberTest

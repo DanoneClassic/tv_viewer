@@ -3,6 +3,7 @@ package dev.tvcast.presentation
 import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
+import dev.tvcast.domain.VideoSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,14 +16,8 @@ import kotlinx.coroutines.launch
 
 /** What the TV shows; one screen per case. */
 sealed interface ReceiverUiState {
-    /**
-     * Whether the TV must not dim or start its screensaver: with a sender attached the picture is the
-     * point, and a sleeping screen would hide it while the connection is still alive. An idle receiver
-     * leaves the TV's own power settings alone.
-     */
-    val keepsScreenAwake: Boolean get() = this is Pairing || this is Connected || this is Streaming
-
-    data class Idle(val deviceName: String) : ReceiverUiState
+    /** [askAutoStart]: show the one-time prompt for the permission that lets a Mac open this app (ADR-007). */
+    data class Idle(val deviceName: String, val askAutoStart: Boolean = false) : ReceiverUiState
 
     data class Pairing(val pin: String, val senderName: String) : ReceiverUiState
 
@@ -57,23 +52,38 @@ class ReceiverViewModel(
     private val scope: CoroutineScope,
     notices: Flow<ReceiverNotice> = emptyFlow(),
     metrics: Flow<StreamMetrics?> = emptyFlow(),
+    /** What the decoder says its pictures measure (T8.2); null when it has not said (yet). */
+    decodedVideoSize: Flow<VideoSize?> = emptyFlow(),
+    /** The permission the idle screen asks for once (ADR-007); null when there is none to ask for. */
+    private val autoStart: AutoStartPermission? = null,
 ) {
+    private var askAutoStart = shouldAskAutoStart()
     private var latest: SessionState = SessionState.Advertising
     private var error: ReceiverUiState.Error? = null
     private var hintVisible = false
     private var hudVisible = false
     private var latestMetrics: StreamMetrics? = null
+    private var decoded: VideoSize? = null
     private var hintJob: Job? = null
     private var errorJob: Job? = null
 
     private val state = MutableStateFlow<ReceiverUiState>(ReceiverUiState.Idle(deviceName))
     val ui: StateFlow<ReceiverUiState> = state.asStateFlow()
 
+    private val video = MutableStateFlow<VideoSize?>(null)
+
+    /**
+     * The size of the picture the screen fits and centres (docs/protocol.md §4.7), null while no
+     * stream runs: the decoder's word once it has spoken, the size announced in STREAM_START until then.
+     */
+    val videoSize: StateFlow<VideoSize?> = video.asStateFlow()
+
     init {
         onSession(session.value)
         scope.launch { session.collect(::onSession) }
         scope.launch { notices.collect(::onNotice) }
         scope.launch { metrics.collect(::onMetrics) }
+        scope.launch { decodedVideoSize.collect(::onDecodedVideoSize) }
     }
 
     /**
@@ -86,9 +96,28 @@ class ReceiverViewModel(
         publish()
     }
 
+    /** The person answered the prompt (opened the setting, or not now): it is not shown again. */
+    fun autoStartAnswered() {
+        autoStart?.markAnswered()
+        refreshAutoStart()
+    }
+
+    /** The screen is shown again (perhaps back from Settings with the permission granted). */
+    fun refreshAutoStart() {
+        askAutoStart = shouldAskAutoStart()
+        publish()
+    }
+
+    private fun shouldAskAutoStart(): Boolean = autoStart?.let { !it.wasAnswered() && !it.isGranted() } ?: false
+
     private fun onMetrics(next: StreamMetrics?) {
         latestMetrics = next
         if (hudVisible) publish()
+    }
+
+    private fun onDecodedVideoSize(next: VideoSize?) {
+        decoded = next
+        publishVideoSize()
     }
 
     private fun onSession(next: SessionState) {
@@ -98,7 +127,11 @@ class ReceiverViewModel(
             streamBegan -> showHint()
             next !is SessionState.Streaming -> hideHint()
         }
-        if (next !is SessionState.Streaming) hudVisible = false
+        if (next !is SessionState.Streaming) {
+            hudVisible = false
+            // The decoder of the next stream has not said anything yet.
+            decoded = null
+        }
         if (!isIdle(next)) clearError()
         publish()
     }
@@ -156,13 +189,21 @@ class ReceiverViewModel(
 
     private fun publish() {
         state.value = render()
+        publishVideoSize()
+    }
+
+    private fun publishVideoSize() {
+        val stream = latest as? SessionState.Streaming
+        video.value = stream?.let { decoded ?: VideoSize(it.config.video.width, it.config.video.height) }
     }
 
     private fun render(): ReceiverUiState = when (val current = latest) {
         is SessionState.Streaming -> ReceiverUiState.Streaming(hintVisible, hud = if (hudVisible) ReceiverUiState.Hud(latestMetrics) else null)
         is SessionState.ShowingPin -> ReceiverUiState.Pairing(current.pin, current.senderName)
         is SessionState.Connected -> ReceiverUiState.Connected
-        SessionState.Advertising, is SessionState.Handshaking -> error ?: ReceiverUiState.Idle(deviceName)
+        // A sender waiting for the app to come forward (ADR-007) is answered as soon as it is shown.
+        SessionState.Advertising, is SessionState.Handshaking, is SessionState.AwaitingForeground ->
+            error ?: ReceiverUiState.Idle(deviceName, askAutoStart)
     }
 
     private fun isIdle(current: SessionState) = current is SessionState.Advertising || current is SessionState.Handshaking

@@ -30,7 +30,8 @@ public struct ReconnectPolicy: Sendable, Equatable {
     public static func retries(after loss: LinkLoss) -> Bool {
         switch loss {
         case .heartbeatTimeout, .connectionDropped, .networkChanged: return true
-        case .bye(let reason): return !reason.isVerdict && reason != .busy
+        // ADR-007: BYE user means the person at the TV left the app on purpose.
+        case .bye(let reason): return !reason.isVerdict && reason != .busy && reason != .user
         case .mirroringFailed, .malformedFrame: return false
         }
     }

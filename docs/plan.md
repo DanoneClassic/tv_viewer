@@ -92,7 +92,20 @@ Each task is solved by **one subagent on its own branch** (`feature/<id>-<slug>`
 | id | task | agent | tier | deps |
 |---|---|---|---|---|
 | T7.1 | Latency metrics: PING RTT, frame age at render, debug HUD on the TV (DPAD long-press) | tv-engineer + mac-engineer | M | CP-D |
-| T7.2 | ADR + implementation: media / control encryption keyed from the pairing token (AES-GCM, ChaCha20) | mac-engineer + tv-engineer | **L** | CP-D |
+| T7.2 | ADR-008 + implementation: protocol v2 — P-256 ECDH, PIN bound to the transcript, token proof, sealed control frames and AES-GCM media (`specs/vectors/secure_channel.json`) | mac-engineer + tv-engineer | **L** | CP-D |
 | T7.3 | Resilience: Wi-Fi change, Mac sleep/wake, TV app backgrounded → clean stop and fast reconnect | mac-engineer + tv-engineer | **L** | CP-D |
 | T7.5 | ADR + implementation: back-off after repeated failed pairing windows (each reconnect currently grants 3 more PIN attempts) | tv-engineer | **L** | T2.4 |
 | T7.4 | Packaging: ad-hoc signed `TVCast.app` + `.dmg`; release `.apk`; README for install | tools-engineer | S | CP-D |
+
+## M8 — Field feedback (real TV + Mac)
+
+| id | task | agent | tier | deps |
+|---|---|---|---|---|
+| T8.1 | mac menu rows highlight on hover like a native menu (accent background, white text) | mac-engineer | S | T6.1 |
+| T8.2 | tv picture keeps the stream aspect ratio (fit, centre, black bars; docs/protocol.md §4.7); report the real display mode in HELLO_ACK and TXT `res` instead of 1920x1080 | tv-engineer | M | T4.4 |
+| T8.3 | colour: BT.709 limited range end to end (VUI on the Mac, explicit decoder colour keys on the TV; §3.2) | mac-engineer + tv-engineer | M | T4.4 |
+| T8.4 | ADR-007: TV app starts itself on a user connect from the Mac (foreground service, boot start, HELLO `intent`, no Mac retry after a TV `BYE{user}`) | tv-engineer + mac-engineer | **L** | T7.3 |
+| T8.5 | periodic video delays: keyframe every 10 s; Mac App Nap off while mirroring; TV Wi-Fi low-latency lock while streaming; HUD counts stalls (frame gaps > 100 ms) | mac-engineer + tv-engineer | M | T7.1 |
+| T8.6 | Mac stays "connected" after the TV app exits or the link drops, and does not recover when the TV app returns: find and fix (heartbeat ticks in the real driver, NWConnection `.waiting`/EOF/`.failed` as a loss, TV BYE before close); add an os.Logger adapter for session transitions so field tests leave a log | mac-engineer + tv-engineer | **L** | T7.3 |
+| T8.7 | mac "Match TV" display mode (AirPlay-style): while mirroring, switch the captured display to a mode with the TV's aspect ratio (CGConfigureDisplayWithDisplayMode, `.forAppOnly`), restore it on stop/failure/sleep/quit; setting on by default; letterbox (T8.2) stays the fallback | mac-engineer | **L** | T8.2 |
+| T8.8 | tv: a parked newcomer whose HELLO has the active sender's `deviceId` replaces the dead active session at once (docs/protocol.md §2.3 "Same sender back") | tv-engineer | M | T8.6 |

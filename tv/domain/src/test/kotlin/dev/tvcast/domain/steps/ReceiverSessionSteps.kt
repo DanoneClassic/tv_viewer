@@ -86,9 +86,20 @@ class ReceiverSessionSteps {
         tv.on(SessionEvent.Disconnected, at)
     }
 
+    @When("^client B's first frame is HELLO from (the active sender|another sender) at time (\\d+) ms$")
+    fun parkedHello(who: String, at: Long) {
+        val senderId = if (who == "the active sender") tv.activeSender() else "mac-device-other"
+        tv.parkedHello(senderId, at)
+    }
+
     @When("the receiver stops")
     fun receiverStops() {
         tv.stop()
+    }
+
+    @When("the person leaves the TV app")
+    fun personLeavesApp() {
+        tv.hide()
     }
 
     @When("the sender disconnects")
@@ -305,6 +316,17 @@ class ReceiverSessionSteps {
         assertThat(tv.clients[name]).isEqualTo(Client.HUNG_UP)
     }
 
+    @Then("the old session ends without a BYE: {}")
+    fun oldSessionEnds(undone: String) {
+        val teardown = sessionEndings[undone] ?: error("no step mapping for '$undone'")
+        assertThat(tv.effects).containsExactlyElementsOf(teardown + Effect.CloseConnection + Effect.AdmitParkedClient)
+    }
+
+    @Then("no error is shown")
+    fun noErrorShown() {
+        assertThat(tv.notice).isNull()
+    }
+
     @Then("the session still serves sender A")
     fun sessionStillServesSenderA() {
         assertThat((tv.state as SessionState.Connected).senderId).isEqualTo(SessionHarness.KNOWN_SENDER)
@@ -368,6 +390,12 @@ class ReceiverSessionSteps {
 
         /** PIN_WAIT_TIMEOUT_MS + 1: the first tick after the 120 s PIN wait. */
         const val PIN_WAIT_EXPIRED_MS = 120_001L
+
+        val sessionEndings: Map<String, List<Effect>> = mapOf(
+            "its connection is closed" to emptyList(),
+            "its media is stopped and its connection closed" to listOf(Effect.StopMedia),
+            "its PIN is hidden and its connection closed" to listOf(Effect.HidePin),
+        )
 
         val windowEndings: Map<String, (SessionHarness) -> Unit> = mapOf(
             "the PIN wait times out" to { it.tick(it.now + PIN_WAIT_EXPIRED_MS) },
@@ -452,6 +480,14 @@ class ReceiverSessionSteps {
             },
             "BYE with reason user is sent, PIN is hidden" to { tv ->
                 assertThat(tv.effects).containsExactly(Effect.HidePin, Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
+            },
+            "BYE with reason user is sent, media stopped, a waiting sender let in" to { tv ->
+                assertThat(tv.effects).containsExactly(
+                    Effect.StopMedia,
+                    Effect.SendBye(ByeReason.USER),
+                    Effect.CloseConnection,
+                    Effect.AdmitParkedClient,
+                )
             },
             "BYE with reason user is sent, media stopped" to { tv ->
                 assertThat(tv.effects).containsExactly(Effect.StopMedia, Effect.SendBye(ByeReason.USER), Effect.CloseConnection)

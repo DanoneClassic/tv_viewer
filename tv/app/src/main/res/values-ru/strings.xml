@@ -1,0 +1,4 @@
+<resources>
+    <string name="service_channel">Готов к подключению Mac</string>
+    <string name="service_text">Ждёт ваш Mac</string>
+</resources>

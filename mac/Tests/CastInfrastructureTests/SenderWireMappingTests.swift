@@ -119,7 +119,18 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
     func helloCarriesIdentityAndToken(token: String?) {
         let effect = SenderEffect.sendHello(HelloRequest(protocolVersion: 1, deviceId: "mac-1", deviceName: "Mac", pairingToken: token))
 
-        #expect(SenderWireMapping.message(for: effect) == .hello(HelloPayload(protocolVersion: 1, deviceId: "mac-1", deviceName: "Mac", pairingToken: token)))
+        #expect(SenderWireMapping.message(for: effect) == .hello(HelloPayload(
+            protocolVersion: 1, deviceId: "mac-1", deviceName: "Mac", pairingToken: token, intent: .user)))
+    }
+
+    /// ADR-007: the TV comes to the foreground only for `user`; a retry says `reconnect`.
+    @Test(arguments: [(CastDomain.HelloIntent.user, CastProtocol.HelloIntent.user), (.reconnect, .reconnect)])
+    func helloSaysWhyItIsSent(intent: CastDomain.HelloIntent, wire: CastProtocol.HelloIntent) {
+        let effect = SenderEffect.sendHello(
+            HelloRequest(protocolVersion: 1, deviceId: "mac-1", deviceName: "Mac", pairingToken: "tok", intent: intent))
+
+        guard case .hello(let hello)? = SenderWireMapping.message(for: effect) else { Issue.record("not a HELLO"); return }
+        #expect(hello.intent == wire)
     }
 
     @Test(arguments: [

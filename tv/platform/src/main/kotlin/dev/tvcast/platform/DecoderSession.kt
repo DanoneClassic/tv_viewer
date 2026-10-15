@@ -1,5 +1,6 @@
 package dev.tvcast.platform
 
+import dev.tvcast.domain.VideoSize
 import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderInput
 import dev.tvcast.protocol.DecoderInputSlots
@@ -18,6 +19,9 @@ interface DecoderCodec {
 
         /** The codec released the output buffer of the frame queued with [presentationTimeUs] for render. */
         fun onOutputReleased(presentationTimeUs: Long) = Unit
+
+        /** The codec's output pictures are now of [format] (first decoded frame, or a resolution change). */
+        fun onOutputFormat(format: DecodedFormat) = Unit
     }
 
     /** Configures the codec for [format]; [listener] hears from it from now on. */
@@ -47,6 +51,8 @@ class DecoderSession(
     /** Told when each frame goes in and comes out, for `decodeMs` (docs/protocol.md §4.8); null measures nothing. */
     private val timings: RenderTimings? = null,
     private val clock: MonotonicClock = SystemMonotonicClock(),
+    /** Told the visible size of the decoded picture whenever the codec reports it (T8.2); called on the codec's thread. */
+    private val onVideoSize: (VideoSize) -> Unit = {},
 ) {
     private val slots = DecoderInputSlots()
 
@@ -102,6 +108,8 @@ class DecoderSession(
                 failed = true
             }
         }
+
+        override fun onOutputFormat(format: DecodedFormat) = onVideoSize(format.visibleSize())
 
         override fun onError() {
             failed = true

@@ -20,6 +20,7 @@ private func freshDefaults() -> UserDefaults {
         StreamPreferences(profile: .quality, audioEnabled: false, displayId: 724_390),
         StreamPreferences(profile: .balanced, audioEnabled: true, displayId: nil),
         StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil),
+        StreamPreferences(profile: .balanced, audioEnabled: true, displayId: nil, matchTV: false),
     ])
     func savedPreferencesComeBackAfterARestart(preferences: StreamPreferences) {
         let defaults = freshDefaults()
@@ -36,6 +37,15 @@ private func freshDefaults() -> UserDefaults {
         store.save(.standard)
 
         #expect(store.load().displayId == nil)
+    }
+
+    /// Settings saved before T8.7 have no "Match TV": it is on.
+    @Test func aMissingMatchTvIsOn() {
+        let defaults = freshDefaults()
+        UserDefaultsPreferencesStore(defaults: defaults).save(StreamPreferences(profile: .quality, audioEnabled: true, displayId: nil, matchTV: false))
+        defaults.removeObject(forKey: UserDefaultsPreferencesStore.matchTVKey)
+
+        #expect(UserDefaultsPreferencesStore(defaults: defaults).load().matchTV)
     }
 
     /// A profile name from another version, or a damaged value, must not break the app.

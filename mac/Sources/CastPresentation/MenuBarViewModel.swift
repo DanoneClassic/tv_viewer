@@ -41,6 +41,7 @@ extension SessionFailure {
         case .protocolError: return "failure.protocolError"
         case .busy: return "failure.busy"
         case .mirroring: return "failure.mirroring"
+        case .tvAppNotOpen: return "failure.tvAppNotOpen"
         }
     }
 }

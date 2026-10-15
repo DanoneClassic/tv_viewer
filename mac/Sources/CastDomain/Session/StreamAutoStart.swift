@@ -9,11 +9,14 @@ public struct StreamAutoStart: Sendable {
 
     private let settings: StreamSettings
     private let display: any CaptureDisplay
+    private let matcher: DisplayModeMatcher?
 
-    /// Plans every stream from the settings as they are at that moment.
-    public init(settings: StreamSettings, display: any CaptureDisplay) {
+    /// Plans every stream from the settings as they are at that moment. With `matcher` and Match TV
+    /// on, the display is first switched to the TV's aspect ratio (T8.7).
+    public init(settings: StreamSettings, display: any CaptureDisplay, matcher: DisplayModeMatcher? = nil) {
         self.settings = settings
         self.display = display
+        self.matcher = matcher
     }
 
     /// A planner with the given profile, sound on, that no settings menu changes.
@@ -34,9 +37,14 @@ public struct StreamAutoStart: Sendable {
     /// The event that starts a stream on a connected link, planned like the first one.
     public func event(for link: LiveLink) -> SenderEvent {
         let preferences = settings.preferences
+        if preferences.matchTV { match(link.receiver.display, preferences.profile) }
         guard let video = negotiate(for: link.receiver, profile: preferences.profile) else { return .mirroringFailed }
         let playsPcm = link.receiver.audioCodecs.contains(Self.pcm.codec)
         return .startRequested(StreamStart(video: video, audio: preferences.audioEnabled && playsPcm ? Self.pcm : nil))
+    }
+
+    private func match(_ tv: DisplayMode, _ profile: StreamProfile) {
+        matcher?.match(tv: Resolution(width: tv.width, height: tv.height), limit: profile.maxResolution)
     }
 
     private func negotiate(for receiver: ReceiverInfo, profile: StreamProfile) -> StreamConfig? {

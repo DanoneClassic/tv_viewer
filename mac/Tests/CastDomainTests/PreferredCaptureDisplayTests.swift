@@ -19,6 +19,16 @@ private struct FixedDisplayList: DisplayList {
             settings: StreamSettings(store: InMemoryPreferencesStore(preferences)), displays: FixedDisplayList(options: connected))
     }
 
+    /// T8.7: the display whose mode Match TV switches is the one that will be captured.
+    @Test(arguments: [(UInt32?.none, UInt32?(1)), (7, 7), (9, 1)])
+    func theDisplayToSwitchIsTheCapturedOne(chosen: UInt32?, switched: UInt32?) {
+        #expect(sut(displayId: chosen, connected: [main, external]).displayIdToSwitch() == switched)
+    }
+
+    @Test func withNoDisplayThereIsNothingToSwitch() {
+        #expect(sut(displayId: nil, connected: []).displayIdToSwitch() == nil)
+    }
+
     @Test func withoutAChoiceTheMainDisplayIsPlannedAndCaptured() {
         let display = sut(displayId: nil, connected: [main, external])
 

@@ -8,6 +8,8 @@ import Observation
 public final class SettingsViewModel {
     public private(set) var profile: StreamProfile
     public private(set) var audioEnabled: Bool
+    /// "Match TV resolution" (T8.7).
+    public private(set) var matchTV: Bool
     public private(set) var displays: [DisplayOption] = []
     public private(set) var launchAtLogin: Bool
     /// Mirrors `settings` so that changing the display re-renders the views (the settings object
@@ -26,6 +28,7 @@ public final class SettingsViewModel {
         self.loginItem = launchAtLogin
         profile = settings.preferences.profile
         audioEnabled = settings.preferences.audioEnabled
+        matchTV = settings.preferences.matchTV
         chosenDisplayId = settings.preferences.displayId
         self.launchAtLogin = launchAtLogin.isEnabled
     }
@@ -40,6 +43,11 @@ public final class SettingsViewModel {
     public func setAudioEnabled(_ enabled: Bool) {
         settings.update { $0.audioEnabled = enabled }
         audioEnabled = enabled
+    }
+
+    public func setMatchTV(_ enabled: Bool) {
+        settings.update { $0.matchTV = enabled }
+        matchTV = enabled
     }
 
     /// Reads the connected displays; call when the settings are shown, since screens come and go.

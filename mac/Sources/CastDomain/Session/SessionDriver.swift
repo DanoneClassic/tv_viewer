@@ -19,6 +19,9 @@ public final class SessionDriver: Sendable {
     /// Without `mirroring`, the stream effects reach no pipeline (the session still runs).
     /// Without `autoStart`, a connected session waits for `startRequested`.
     /// `power` and `network` feed sleep, wake and network path updates to the session.
+    /// `log` gets one entry per update that did something (T8.6). `activity` is held while
+    /// connected, streaming or retrying (T8.5, `ActivityHold`). `displayMatch` is restored whenever the
+    /// session is neither (T8.7): the stream ended, failed, gave up retrying, or the Mac sleeps.
     public init(
         session: SenderSession,
         connector: any ControlConnector,
@@ -26,14 +29,17 @@ public final class SessionDriver: Sendable {
         mirroring: (any MirroringFactory)? = nil,
         autoStart: StreamAutoStart? = nil,
         power: (any SystemPowerEvents)? = nil,
-        network: (any NetworkPathEvents)? = nil
+        network: (any NetworkPathEvents)? = nil,
+        log: (any SessionLog)? = nil,
+        activity: (any ActivityAssertion)? = nil,
+        displayMatch: DisplayModeMatcher? = nil
     ) {
         let (events, inbound) = AsyncStream.makeStream(of: SenderEvent.self)
         let (updates, outbound) = AsyncStream.makeStream(of: SessionUpdate.self)
         let worker = SessionWorker(
             session: session, connector: connector, trustSaver: trustSaver,
             media: MirroringRunner(factory: mirroring, inbound: inbound), autoStart: autoStart,
-            inbound: inbound, outbound: outbound
+            inbound: inbound, outbound: outbound, log: log, activity: activity, displayMatch: displayMatch
         )
         Task {
             for await event in events { await worker.process(event) }
@@ -77,6 +83,10 @@ private actor SessionWorker {
     private let autoStart: StreamAutoStart?
     private let inbound: AsyncStream<SenderEvent>.Continuation
     private let outbound: AsyncStream<SessionUpdate>.Continuation
+    private let log: (any SessionLog)?
+    private let activity: (any ActivityAssertion)?
+    private var hold = ActivityHold()
+    private let displayMatch: DisplayModeMatcher?
     private var connection: (any ControlConnection)?
     private var relay: Task<Void, Never>?
     /// Where the current control connection goes; the media stream goes to the same receiver.
@@ -89,8 +99,14 @@ private actor SessionWorker {
         media: MirroringRunner,
         autoStart: StreamAutoStart?,
         inbound: AsyncStream<SenderEvent>.Continuation,
-        outbound: AsyncStream<SessionUpdate>.Continuation
+        outbound: AsyncStream<SessionUpdate>.Continuation,
+        log: (any SessionLog)?,
+        activity: (any ActivityAssertion)?,
+        displayMatch: DisplayModeMatcher?
     ) {
+        self.displayMatch = displayMatch
+        self.log = log
+        self.activity = activity
         self.session = session
         self.connector = connector
         self.trustSaver = trustSaver
@@ -104,13 +120,31 @@ private actor SessionWorker {
         guard let event = planned(received) else { return }
         let previous = session.state
         let effects = session.handle(event)
+        record(SessionLogEntry(event: event, from: previous, to: session.state, effects: effects))
         for effect in effects {
             await perform(effect)
             let peer = effect.startsMirroring ? connection?.resolvedPeer() : nil
             await media.perform(effect, receiver: endpoint, peer: peer)
         }
+        // The planner runs first: a `ready` that is about to stream (again) keeps its display mode.
+        let next = autoStart?.event(from: previous, to: session.state)
+        followStreamLifetime(startingStream: next != nil)
         outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
-        if let next = autoStart?.event(from: previous, to: session.state) { inbound.yield(next) }
+        if let next { inbound.yield(next) }
+    }
+
+    private func followStreamLifetime(startingStream: Bool) {
+        switch hold.update(for: session.state) {
+        case .begin: activity?.begin()
+        case .end: activity?.end()
+        case nil: break
+        }
+        if !startingStream, !session.state.streamsOrRetries { displayMatch?.restore() }
+    }
+
+    private func record(_ entry: SessionLogEntry) {
+        guard !entry.isQuiet else { return }
+        log?.record(entry)
     }
 
     /// The event the session should handle: a user's request for a stream becomes a planned

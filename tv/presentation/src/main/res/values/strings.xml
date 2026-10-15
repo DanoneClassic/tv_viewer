@@ -23,5 +23,11 @@
     <string name="hud_bitrate">Bitrate %1$s Mbit/s</string>
     <string name="hud_loss">Loss %1$s%%</string>
     <string name="hud_frame_age">Frame age %1$s ms</string>
+    <string name="hud_stalls">Stalls %1$s</string>
+    <string name="hud_max_gap">Max gap %1$s ms</string>
     <string name="hud_waiting">Measuring…</string>
+    <string name="autostart_title">Open with your Mac</string>
+    <string name="autostart_hint">Allow “Display over other apps” once, and TV Cast opens when you pick this TV on your Mac.</string>
+    <string name="autostart_open">Open Settings</string>
+    <string name="autostart_later">Not now</string>
 </resources>

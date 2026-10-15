@@ -16,9 +16,11 @@ TXT record:
 | `id` | `8c7e…` (UUID, lowercase) | stable receiver id (persisted on the TV) |
 | `nm` | `Living Room TV` | human name |
 | `md` | `Sony BRAVIA` | model (optional) |
-| `res` | `3840x2160` | max display resolution |
+| `res` | `3840x2160` | display mode the receiver announces (see below) |
 | `vc` | `h264,hevc` | supported video codecs |
 | `ac` | `pcm` | supported audio codecs |
+
+**Announced display mode** (`res` here and `HELLO_ACK.display`; T8.2): the panel's **physical** mode (not the UI size), if its hardware H.264 decoder accepts that size; otherwise the largest of 2160/1440/1080/720 lines with the panel's shape and an even width that the decoder accepts; otherwise 1280x720. A panel that reports no size is announced as 1920x1080, one that reports no refresh rate as 60 Hz (rounded to whole Hz).
 
 The sender also supports **manual entry** `host:port`, which is used when mDNS is blocked and on the emulator.
 
@@ -42,7 +44,7 @@ The sender connects to `receiver:controlPort`. `TCP_NODELAY` is set on both side
 
 | code | name | dir | payload |
 |---|---|---|---|
-| `0x01` | `HELLO` | S→R | `{"protocolVersion":1,"deviceId":str,"deviceName":str,"pairingToken":str?}` |
+| `0x01` | `HELLO` | S→R | `{"protocolVersion":1,"deviceId":str,"deviceName":str,"pairingToken":str?,"intent":"user"\|"reconnect"?}` (`intent`: ADR-007; missing = `"user"`) |
 | `0x02` | `HELLO_ACK` | R→S | `{"protocolVersion":1,"deviceId":str,"deviceName":str,"status":"ok"\|"pairing_required"\|"version_mismatch","nonce":str?,"display":{"width":int,"height":int,"refreshHz":int},"videoCodecs":[str],"audioCodecs":[str]}` |
 | `0x03` | `PAIR_CONFIRM` | S→R | `{"proof":str}` (base64) |
 | `0x04` | `PAIR_RESULT` | R→S | `{"ok":bool,"pairingToken":str?,"attemptsLeft":int}` |
@@ -78,6 +80,7 @@ either: STREAM_STOP / BYE
   - If the grace expires first, the parked sender gets `BYE{reason:"busy"}` and is closed.
   - Only one sender can be parked. A **third** concurrent connection gets `BYE{reason:"busy"}` at once.
   - The active sender's heartbeat and timeouts keep running while a sender is parked. If the receiver stops, the parked sender is closed without a reply.
+  - **Same sender back (T8.8).** While parked, the receiver reads only the newcomer's first frame. If it is a `HELLO` whose `deviceId` equals the active session's sender, the active session is the same Mac's dead connection (it reconnected after a network change or a sleep before the receiver's 3 s heartbeat noticed): the receiver ends the active session at once (teardown and close, no `BYE`, no notice) and serves the newcomer, answering that `HELLO` normally. Any other first frame, or another `deviceId`, keeps the rules above. `deviceId` is chosen by the sender, so this can only replace a session with one from the same claimed identity; a trusted session still needs its token, so an impostor gets `pairing_required` and the real Mac simply reconnects.
   - Reason: a Mac that sends `BYE` and reconnects immediately can have its new connection accepted before the receiver has seen the old one end. A Mac reconnecting right after `BYE` may therefore wait up to 500 ms before `HELLO_ACK`.
 - **Keepalive:** each side sends `PING` every 1 s. If no frame of any type arrives for **3 s**, the peer is considered gone.
 - **Handshake timeout:** 5 s without `HELLO` after connecting → close (receiver). The sender also waits at most 5 s for `HELLO_ACK` after sending `HELLO`, then fails with `timeout` and does not retry automatically. The wait for the PIN is exempt from timeouts. It lasts up to 120 s.
@@ -90,6 +93,15 @@ either: STREAM_STOP / BYE
 - The receiver verifies the proof with a constant-time comparison and allows **3 attempts** per nonce.
 - **Back-off** (ADR-006). Wrong proofs are counted **receiver-wide**, not per window (`senderId` is chosen by the sender, so it is not used): a window that ends early (disconnect, `BYE`, protocol error, PIN timeout) keeps its wrong proofs, and the next window starts with `3 − w` attempts, where `w` is the number of wrong proofs carried over. Every 3rd wrong proof is a **failure**: the receiver sends `BYE{reason:"pairing_failed"}`, closes, and sets `w` to 0. The receiver keeps one counter `n` of consecutive failures. After the n-th failure it opens no new pairing window for `min(30 s · 2^(n−1), 15 min)` counted from that failure (30 s, 1 min, 2 min, 4 min, 8 min, then 15 min); exactly at the limit is still locked. While locked, an untrusted `HELLO` gets `BYE{reason:"pairing_failed"}` and the connection is closed: no `HELLO_ACK`, no PIN shown. The checks on `HELLO` run in this order: `protocolVersion` (a mismatch gets `HELLO_ACK version_mismatch` even while locked; it opens no window), then a valid pairing token (never affected by the lock), then the lock, then a new window. A window with no wrong proof costs nothing. `w` and `n` reset to 0 on a successful pairing, and when the last wrong proof is more than 1 h old (exactly 1 h still counts). The counters live in memory only; a receiver restart clears them.
 - On success the receiver issues `pairingToken` = 32 random bytes, base64. The receiver stores `(senderDeviceId → token)` and the sender stores `(receiverId → token)` in the Keychain. A later `HELLO` with a known token gets `status:"ok"` right away, like reconnecting an already paired iPad.
+
+### 2.5 Encryption (protocol v2, ADR-008)
+
+Protocol v2 encrypts everything after `HELLO`/`HELLO_ACK`; ADR-008 is normative for the byte layouts, and `specs/vectors/secure_channel.json` pins them.
+- `HELLO` adds `keyShare` (base64, 65-byte uncompressed P-256 point) and replaces `pairingToken` with `tokenProof` (base64, 32 bytes). `HELLO_ACK` always carries `nonce` and adds `keyShare`. Both stay unsealed.
+- Every later control frame is outer type `0x40 SEALED` (the only binary, non-JSON payload); its plaintext is the v1 inner type byte plus the v1 JSON payload, unchanged.
+- `PAIR_CONFIRM.proof` binds the PIN to the transcript hash `th`; `PAIR_RESULT` and its token travel sealed.
+- Media datagrams gain an 8-byte packet counter after the header and a 16-byte tag at the end; the maximum payload is **1160** bytes, so all fragments except the last carry exactly 1160 bytes (§3.1 changes accordingly in v2).
+- Any authentication failure is a protocol error; on the control channel the connection is closed without `BYE`, on the media channel the datagram is dropped.
 
 ## 3. Media channel (UDP, sender → receiver only)
 
@@ -122,7 +134,9 @@ The receiver sends all feedback over TCP. That keeps NAT and emulator setups sim
 
 ### 3.2 Video payload
 
-H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every keyframe the sender puts SPS and PPS before the IDR and sets `KEYFRAME|CODEC_CONFIG` on all of that frame's fragments. The encoder runs in real time with no B-frames (no reordering). A keyframe comes every 2 s and also on request.
+H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every keyframe the sender puts SPS and PPS before the IDR and sets `KEYFRAME|CODEC_CONFIG` on all of that frame's fragments. The encoder runs in real time with no B-frames (no reordering). A keyframe comes every **10 s** and also on request (a periodic IDR is the largest frame of the stream; recovery from loss does not wait for it but for `KEYFRAME_REQUEST`, §4.3).
+
+**Colour.** The stream is BT.709 primaries, BT.709 transfer, BT.709 matrix, **limited (video) range**. The SPS carries this in its VUI (`video_full_range_flag = 0`, `colour_description_present_flag = 1`, primaries/transfer/matrix = 1). The receiver also configures its decoder explicitly with BT.709 / limited range / SDR video, so a decoder that ignores the VUI does not show limited range as full range (washed-out blacks).
 
 **AVCC to Annex-B conversion** (VideoToolbox emits AVCC; vectors `specs/vectors/annexb.json`, scenarios `specs/features/sender/annexb_conversion.feature`):
 - An AVCC access unit is a sequence of NALs, each preceded by a **big-endian** length field of `nalLengthSize` bytes. `nalLengthSize` is **1..4** (the encoder reports it, normally 4). Any other value is the error `unsupported_length_size`, checked before any data is read.
@@ -144,10 +158,10 @@ PCM signed 16-bit little-endian, interleaved, 48 kHz, 2 channels. There are **5 
 4. **Loss accounting:** sequence gaps are computed modulo 2¹⁶ per stream. A packet that is more than 32768 behind the highest sequence seen is treated as a wrap-around, not as a reordered packet.
 5. **Stale limit:** an incomplete frame older than **100 ms** (by arrival time) is discarded.
 6. **Audio jitter buffer:** the target depth is 40 ms. Playback starts once 40 ms is buffered. If depth > 120 ms, drop the oldest packets until it is back at 40 ms (catch-up). On underrun, play silence and re-buffer. Packets are placed by sample index (modulo 2³², signed): the next 240-sample step is in order; a gap of up to 40 ms (8 packets) is filled with silence; a duplicate or a packet up to 40 ms late is dropped; any larger jump either way is a discontinuity and is queued as is. An audio datagram whose payload is not exactly 960 bytes or whose `fragmentCount` is not 1 is dropped. If STREAM_START carries an audio format the receiver cannot play, it plays video only (no error).
-7. **Video render:** a decoded frame is rendered immediately. It is not scheduled by timestamp.
+7. **Video render:** a decoded frame is rendered immediately. It is not scheduled by timestamp. The picture keeps the stream's aspect ratio: it is fitted into the screen and centred, with black bars where the aspect ratios differ (a 16:10 Mac on a 16:9 TV gets bars left and right). It is never stretched or cropped.
 8. **RECEIVER_REPORT** is sent every 1 s while streaming, over TCP. Counts cover the video stream since the previous report. `received` counts distinct packets (duplicates are not counted), `lost` counts sequence gaps (§4.4). `lateFrames` = frames discarded by freshness (§4.2) **plus** frames discarded by the stale limit (§4.5). `jitterMs` is the mean absolute deviation of video frame inter-arrival times (arrival of a frame's last fragment) from the frame interval implied by their 90 kHz timestamps, over the report period, rounded to ms. `decodeMs` is the mean time from a frame's last fragment arriving to its output buffer being released for render, over frames rendered in the period, rounded to ms. Both are `0` when no frame was rendered in the period. No report is sent while not streaming.
 9. **No video surface:** while the receiver has nowhere to render (for example the app is in the background), declined frames are **not** losses and trigger no `KEYFRAME_REQUEST`. When a surface appears, the receiver sends one `KEYFRAME_REQUEST` at once (still subject to the 250 ms limit).
-10. **Latency metrics (T7.1).** No wire change: each side measures **RTT** from its own `PING` and the matching `PONG` (`now − t`), smoothed as an EWMA with α = 1/8. The TV estimates one-way network delay as RTT/2. The TV debug HUD (toggled by a long press of DPAD center while streaming, hidden by default, never shown to a casual viewer) shows RTT, `decodeMs`, `jitterMs`, rendered fps, received bitrate, loss % and the estimated frame age at render = RTT/2 + receive→render time. The Mac shows the smoothed RTT as a quiet caption in the menu while streaming.
+10. **Latency metrics (T7.1).** No wire change: each side measures **RTT** from its own `PING` and the matching `PONG` (`now − t`), smoothed as an EWMA with α = 1/8. The TV estimates one-way network delay as RTT/2. The TV debug HUD (toggled by a long press of DPAD center while streaming, hidden by default, never shown to a casual viewer) shows RTT, `decodeMs`, `jitterMs`, rendered fps, received bitrate, loss % and the estimated frame age at render = RTT/2 + receive→render time. The Mac shows the smoothed RTT as a quiet caption in the menu while streaming. The HUD also shows **stalls** (frames whose arrival gap after the previous completed frame exceeds 100 ms in the period; exactly 100 ms is not a stall) and the **max frame gap** in ms. A static Mac screen sends no frames, so long gaps there are expected and not a fault.
 
 ## 5. Sender rules
 

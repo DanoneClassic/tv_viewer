@@ -27,7 +27,7 @@ extension SenderSession {
     ) -> Transition {
         guard event == .tick, now >= due else { return Transition(current) }
         guard isTrusted(retry.tv) else { return ended(retry.outcome, []) }
-        return Transition(.reconnecting(retry.connecting()), [.openConnection(retry.tv.endpoint)])
+        return Transition(.reconnecting(retry.connecting(at: now)), [.openConnection(retry.tv.endpoint)])
     }
 
     /// The new network is tried soon: the open attempt is dropped and the back-off starts over,
@@ -49,9 +49,12 @@ extension SenderSession {
     private func attemptConnecting(_ current: SenderState, _ retry: Reconnection, _ event: SenderEvent, _ now: Int64) -> Transition {
         switch event {
         case .connectionEstablished:
-            return Transition(.reconnecting(retry.handshaking(at: now)), [.sendHello(hello(for: retry.tv))])
+            return Transition(.reconnecting(retry.handshaking(at: now)), [.sendHello(hello(for: retry.tv, intent: .reconnect))])
         case .connectionFailed, .disconnected:
             return attemptFailed(retry, [], now)
+        case .tick where isOverdue(since: retry.attemptOpenedAt, limitMs: Self.attemptConnectTimeoutMs, now):
+            // A Bonjour name that no longer resolves leaves the connection preparing, without an error.
+            return attemptFailed(retry, [.closeConnection], now)
         default:
             return Transition(current)
         }
@@ -93,6 +96,11 @@ extension SenderSession {
         guard let next = retry.afterFailedAttempt(at: now, policy: reconnectPolicy) else { return ended(retry.outcome, effects) }
         return Transition(.reconnecting(next), effects)
     }
+}
+
+extension SenderSession {
+    /// T8.6: how long an attempt may take to open its connection, like the handshake (§2.3).
+    static let attemptConnectTimeoutMs: Int64 = 5_000
 }
 
 private extension ReconnectPhase {

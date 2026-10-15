@@ -520,7 +520,7 @@
     },
     {
       "id": "T7.2",
-      "title": "ADR + implementation: media / control encryption keyed from the pairing token (AES-GCM, ChaCha20)",
+      "title": "ADR-008 + implementation: protocol v2 — P-256 ECDH, PIN bound to the transcript, token proof, sealed control frames and AES-GCM media (`specs/vectors/secure_channel.json`)",
       "agent": "mac-engineer + tv-engineer",
       "tier": "L",
       "deps": [
@@ -557,6 +557,86 @@
         "CP-D"
       ],
       "status": "done"
+    },
+    {
+      "id": "T8.1",
+      "title": "mac menu rows highlight on hover like a native menu (accent background, white text)",
+      "agent": "mac-engineer",
+      "tier": "S",
+      "deps": [
+        "T6.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.2",
+      "title": "tv picture keeps the stream aspect ratio (fit, centre, black bars; docs/protocol.md §4.7); report the real display mode in HELLO_ACK and TXT `res` instead of 1920x1080",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T4.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.3",
+      "title": "colour: BT.709 limited range end to end (VUI on the Mac, explicit decoder colour keys on the TV; §3.2)",
+      "agent": "mac-engineer + tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T4.4"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.4",
+      "title": "ADR-007: TV app starts itself on a user connect from the Mac (foreground service, boot start, HELLO `intent`, no Mac retry after a TV `BYE{user}`)",
+      "agent": "tv-engineer + mac-engineer",
+      "tier": "L",
+      "deps": [
+        "T7.3"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "T8.5",
+      "title": "periodic video delays: keyframe every 10 s; Mac App Nap off while mirroring; TV Wi-Fi low-latency lock while streaming; HUD counts stalls (frame gaps > 100 ms)",
+      "agent": "mac-engineer + tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T7.1"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.6",
+      "title": "Mac stays \"connected\" after the TV app exits or the link drops, and does not recover when the TV app returns: find and fix (heartbeat ticks in the real driver, NWConnection `.waiting`/EOF/`.failed` as a loss, TV BYE before close); add an os.Logger adapter for session transitions so field tests leave a log",
+      "agent": "mac-engineer + tv-engineer",
+      "tier": "L",
+      "deps": [
+        "T7.3"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.7",
+      "title": "mac \"Match TV\" display mode (AirPlay-style): while mirroring, switch the captured display to a mode with the TV's aspect ratio (CGConfigureDisplayWithDisplayMode, `.forAppOnly`), restore it on stop/failure/sleep/quit; setting on by default; letterbox (T8.2) stays the fallback",
+      "agent": "mac-engineer",
+      "tier": "L",
+      "deps": [
+        "T8.2"
+      ],
+      "status": "todo"
+    },
+    {
+      "id": "T8.8",
+      "title": "tv: a parked newcomer whose HELLO has the active sender's `deviceId` replaces the dead active session at once (docs/protocol.md §2.3 \"Same sender back\")",
+      "agent": "tv-engineer",
+      "tier": "M",
+      "deps": [
+        "T8.6"
+      ],
+      "status": "todo"
     }
   ]
 }

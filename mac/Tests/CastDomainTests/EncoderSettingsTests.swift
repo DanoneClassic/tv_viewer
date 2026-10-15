@@ -32,12 +32,12 @@ struct EncoderSettingsTests {
         #expect(EncoderSettings(for: stream()).profile == .constrainedHigh)
     }
 
-    /// docs/protocol.md §3.2: a keyframe every 2 s.
-    @Test(arguments: [(60, 120), (30, 60)])
-    func aKeyframeComesAtLeastEveryTwoSeconds(fps: Int, frames: Int) {
+    /// docs/protocol.md §3.2 (T8.5): a keyframe every 10 s; the periodic IDR is the largest frame.
+    @Test(arguments: [(60, 600), (30, 300)])
+    func aKeyframeComesAtLeastEveryTenSeconds(fps: Int, frames: Int) {
         let settings = EncoderSettings(for: stream(fps: fps))
 
-        #expect(settings.maxKeyframeIntervalSeconds == 2)
+        #expect(settings.maxKeyframeIntervalSeconds == 10)
         #expect(settings.maxKeyframeIntervalFrames == frames)
     }
 

@@ -117,5 +117,6 @@ private func failureLabel(_ failure: SessionFailure) -> String {
     case .protocolError: return "protocol_error"
     case .busy: return "busy"
     case .mirroring: return "mirroring"
+    case .tvAppNotOpen: return "tv_app_not_open"
     }
 }

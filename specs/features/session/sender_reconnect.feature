@@ -44,7 +44,7 @@ Feature: Sender reconnect after a lost session
       | 110000     | due at 120000 |
       | 110001     | none          |
 
-  Rule: only losses the user did not cause are retried; a verdict about this Mac is not
+  Rule: only losses nobody chose are retried; a verdict about this Mac, or the person at the TV leaving, is not
 
   @resilience
   Scenario Outline: which ends of a live session start a retry
@@ -57,9 +57,12 @@ Feature: Sender reconnect after a lost session
       | heartbeat timeout          | yes     |
       | connection dropped         | yes     |
       | network change             | yes     |
-      | BYE with reason user       | yes     |
       | BYE with reason timeout    | yes     |
       | BYE with reason protocol_error | yes |
+
+    Examples: the person at the TV left the app (ADR-007: BYE user is a choice, not a loss)
+      | loss                            | retried |
+      | BYE with reason user            | no      |
 
     Examples: an answer about this Mac, or this Mac's own failure
       | loss                            | retried |
@@ -96,6 +99,21 @@ Feature: Sender reconnect after a lost session
       | HELLO_ACK with status version_mismatch | failed(version_mismatch) | BYE version_mismatch is sent, the connection is closed, an error is shown |
       | BYE with reason version_mismatch       | failed(version_mismatch) | the connection is closed, an error is shown     |
       | BYE with reason pairing_failed         | failed(pairing_failed)   | the connection is closed, an error is shown     |
+
+  Rule: an attempt whose connection never opens is given up after 5 s (T8.6: a Bonjour name that no longer resolves reports no error, and TCP's own timeout does not cover resolution)
+
+  @resilience
+  Scenario Outline: an attempt still opening its connection
+    Given a retry whose attempt opened its connection at 500 ms
+    When the connection is still not open <afterMs> ms later
+    Then the session moves to state <nextState>
+    And the effects are <effects>
+    And the next attempt is <next>
+
+    Examples: 5000 ms is still in time, 5001 ms is not
+      | afterMs | nextState                | effects                  | next          |
+      | 5000    | reconnecting(connecting) | none                     | not scheduled |
+      | 5001    | reconnecting(waiting)    | the connection is closed | due at 6501   |
 
   Rule: sleep says BYE at once; a stream comes back after the wake
 

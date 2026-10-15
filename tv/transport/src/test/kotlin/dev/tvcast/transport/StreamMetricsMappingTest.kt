@@ -18,7 +18,17 @@ class StreamMetricsMappingTest {
         renderedFrames: Long = 0,
         bytes: Long = 0,
         windowMs: Long = 1_000,
-    ) = VideoMeasurements(jitterMs, decodeMs, renderedFrames, bytes, windowMs)
+        stalls: Long = 0,
+        maxFrameGapMs: Long = 0,
+    ) = VideoMeasurements(jitterMs, decodeMs, renderedFrames, bytes, windowMs, stalls, maxFrameGapMs)
+
+    @Test
+    fun `stalls and the longest frame gap are passed on`() {
+        val metrics = streamMetricsOf(report(), measured(stalls = 3, maxFrameGapMs = 240), rttMs = null)
+
+        assertThat(metrics.stalls).isEqualTo(3)
+        assertThat(metrics.maxFrameGapMs).isEqualTo(240)
+    }
 
     @Test
     fun `jitter, decode time and the round trip are passed on`() {

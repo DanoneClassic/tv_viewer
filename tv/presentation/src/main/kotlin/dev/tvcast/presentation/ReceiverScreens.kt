@@ -25,16 +25,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.OutlinedButtonDefaults
 import androidx.tv.material3.Text
+import dev.tvcast.domain.VideoSize
 
 private val Near = Color(0xFF0B0B0D)
 private val Soft = Color(0xFF1C1C22)
@@ -44,14 +53,20 @@ private val Muted = Color(0xFF8E8E93)
  * Picks the screen for [state]; all logic is in [ReceiverViewModel].
  *
  * The video surface is always there, under every other screen, so the decoder already has it when
- * the first keyframe of a stream arrives; while streaming nothing covers it.
+ * the first keyframe of a stream arrives; while streaming nothing covers it. It is fitted to the
+ * [videoSize] and centred on black (docs/protocol.md §4.7); without one it fills the screen.
  */
 @Composable
-fun ReceiverScreen(state: ReceiverUiState, onVideoSurface: (Surface?) -> Unit = {}) {
+fun ReceiverScreen(
+    state: ReceiverUiState,
+    videoSize: VideoSize? = null,
+    onVideoSurface: (Surface?) -> Unit = {},
+    onAutoStart: (AutoStartAnswer) -> Unit = {},
+) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        VideoSurface(onVideoSurface)
+        VideoSurface(videoSize, onVideoSurface)
         when (state) {
-            is ReceiverUiState.Idle -> IdleScreen(state.deviceName)
+            is ReceiverUiState.Idle -> IdleScreen(state.deviceName, state.askAutoStart, onAutoStart)
             is ReceiverUiState.Pairing -> PairingScreen(state.pin, state.senderName)
             ReceiverUiState.Connected -> CalmScreen(stringResource(R.string.connected_title), hint = null)
             is ReceiverUiState.Streaming -> {
@@ -63,11 +78,15 @@ fun ReceiverScreen(state: ReceiverUiState, onVideoSurface: (Surface?) -> Unit = 
     }
 }
 
-/** A full-screen SurfaceView; [onSurface] gets its surface, and null before it is destroyed. */
+/**
+ * A SurfaceView placed where [fitVideo] puts a [size] picture, the whole screen without one;
+ * [onSurface] gets its surface, and null before it is destroyed. A new size only resizes the
+ * surface (surfaceChanged): the decoder keeps it.
+ */
 @Composable
-private fun VideoSurface(onSurface: (Surface?) -> Unit) {
+private fun VideoSurface(size: VideoSize?, onSurface: (Surface?) -> Unit) {
     AndroidView(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().fitted(size),
         factory = { context ->
             SurfaceView(context).apply {
                 holder.addCallback(object : SurfaceHolder.Callback {
@@ -82,10 +101,65 @@ private fun VideoSurface(onSurface: (Surface?) -> Unit) {
     )
 }
 
-@Composable
-fun IdleScreen(deviceName: String) {
-    CalmScreen(title = deviceName, hint = stringResource(R.string.idle_ready))
+/** Lays its content out at the pixels [fitVideo] gives for [size], inside all the space it is offered. */
+private fun Modifier.fitted(size: VideoSize?): Modifier = layout { measurable, constraints ->
+    val screen = FittedVideo(0, 0, constraints.maxWidth, constraints.maxHeight)
+    val fit = size?.let { fitVideo(it, constraints.maxWidth, constraints.maxHeight) } ?: screen
+    val placeable = measurable.measure(Constraints.fixed(fit.width, fit.height))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(fit.left, fit.top) }
 }
+
+@Composable
+fun IdleScreen(deviceName: String, askAutoStart: Boolean = false, onAutoStart: (AutoStartAnswer) -> Unit = {}) {
+    if (!askAutoStart) return CalmScreen(title = deviceName, hint = stringResource(R.string.idle_ready))
+    Backdrop {
+        Text(deviceName, color = Color.White, fontSize = 64.sp)
+        Text(stringResource(R.string.idle_ready), color = Muted, fontSize = 26.sp, modifier = Modifier.padding(top = 16.dp))
+        AutoStartPrompt(onAutoStart)
+    }
+}
+
+/** What the person chose on the one-time prompt (ADR-007). */
+enum class AutoStartAnswer { OPEN_SETTINGS, NOT_NOW }
+
+/**
+ * ADR-007: one calm question under the idle title, asked once: allow "Display over other apps" so
+ * picking this TV on the Mac opens the app. Focus starts on the setting; it grows only a little.
+ */
+@Composable
+private fun AutoStartPrompt(onAnswer: (AutoStartAnswer) -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 56.dp)) {
+        Text(stringResource(R.string.autostart_title), color = Color.White, fontSize = 28.sp)
+        Text(stringResource(R.string.autostart_hint), color = Muted, fontSize = 22.sp, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Button(
+                onClick = { onAnswer(AutoStartAnswer.OPEN_SETTINGS) },
+                modifier = Modifier.focusRequester(focus),
+                scale = ButtonDefaults.scale(focusedScale = FOCUSED_SCALE),
+                colors = ButtonDefaults.colors(
+                    containerColor = Soft,
+                    contentColor = Color.White,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = Color.Black,
+                ),
+            ) { Text(stringResource(R.string.autostart_open)) }
+            OutlinedButton(
+                onClick = { onAnswer(AutoStartAnswer.NOT_NOW) },
+                scale = OutlinedButtonDefaults.scale(focusedScale = FOCUSED_SCALE),
+                colors = OutlinedButtonDefaults.colors(
+                    contentColor = Muted,
+                    focusedContentColor = Color.Black,
+                    focusedContainerColor = Color.White,
+                ),
+            ) { Text(stringResource(R.string.autostart_later)) }
+        }
+    }
+}
+
+/** Focus grows a button only a little: calm, not bouncy. */
+private const val FOCUSED_SCALE = 1.05f
 
 @Composable
 fun PairingScreen(pin: String, senderName: String) {
@@ -161,6 +235,8 @@ private fun HudLabel.string(): Int = when (this) {
     HudLabel.BITRATE -> R.string.hud_bitrate
     HudLabel.LOSS -> R.string.hud_loss
     HudLabel.FRAME_AGE -> R.string.hud_frame_age
+    HudLabel.STALLS -> R.string.hud_stalls
+    HudLabel.MAX_GAP -> R.string.hud_max_gap
 }
 
 @Composable

@@ -3,13 +3,16 @@ package dev.tvcast.transport
 import dev.tvcast.domain.Effect
 import dev.tvcast.domain.PairingBackoff
 import dev.tvcast.domain.ReceiverNotice
+import dev.tvcast.domain.ReceiverPresence
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
 import dev.tvcast.domain.TrustStore
 import dev.tvcast.protocol.ControlDecodeResult
+import dev.tvcast.protocol.ControlMessage
 import dev.tvcast.protocol.VideoMeasurements
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +55,13 @@ class TcpControlServer(
     private val clock: MonotonicClock = SystemMonotonicClock(),
     private val ticker: SessionTicker = SessionTicker(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Whether the TV app is shown when the server is built (ADR-007). A receiver with no app screen
+     * of its own to bring forward (the CLI, most tests) is always shown.
+     */
+    presence: ReceiverPresence = ReceiverPresence.SHOWN,
+    /** Brings the app forward for a sender the user chose while the app is not shown. */
+    private val foreground: ForegroundLauncher = ForegroundLauncher { false },
 ) {
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Advertising)
 
@@ -81,6 +91,9 @@ class TcpControlServer(
      */
     private var backoff = PairingBackoff()
 
+    /** Whether the TV app is shown (ADR-007), receiver-wide like [backoff]. Same thread rule as [current]. */
+    private var presence = presence
+
     /**
      * The sockets, threads and queues of one period of serving, from [start] to [close]. The app
      * closes the server when it leaves the foreground and starts it again when it is back
@@ -95,6 +108,17 @@ class TcpControlServer(
 
     /** A sender the session parked while [current] was active; same thread rule as [current]. */
     private var parked: ControlChannel? = null
+
+    /**
+     * What the [parked] sender's reader has delivered so far: its first frame, or its end when it
+     * hung up before sending one (docs/protocol.md §2.3 T8.8). Its reader then waits on
+     * [parkedGate] before it delivers anything else. Same thread rule as [current].
+     */
+    private var parkedFirst: Input? = null
+    private var parkedGate: CompletableDeferred<Unit>? = null
+
+    /** The admitted sender's first frame, to be handled once the event that admitted it has settled. */
+    private var replay: Input? = null
 
     /** How an accepted socket becomes a channel; replaceable so tests can make setup fail. */
     @Volatile
@@ -143,6 +167,18 @@ class TcpControlServer(
     }
 
     /**
+     * The TV app is now [presence] (ADR-007): hidden ends an active session with BYE user, shown
+     * answers a sender waiting for the app. Same single caller as [start] and [close] (the app's
+     * lifecycle driver), and it never blocks: while serving, the change is queued for the input loop;
+     * otherwise it is applied at once, so the next [start] serves with it.
+     */
+    fun setPresence(presence: ReceiverPresence) {
+        val event = if (presence == ReceiverPresence.SHOWN) SessionEvent.ReceiverShown else SessionEvent.ReceiverHidden
+        val serving = run
+        if (serving.loop != null && !serving.closed) serving.presences.trySend(event) else apply(event)
+    }
+
+    /**
      * The video path wants a keyframe (docs/protocol.md §4.3). Callable from any thread and never
      * blocks (it runs on the UDP receive thread): the request is queued for the input loop, which
      * is the only writer of the control channel, and is dropped if the queue is full or the server closed.
@@ -166,13 +202,21 @@ class TcpControlServer(
         while (running) {
             select {
                 serving.stops.onReceive {
+                    // Presence changes told before the stop still count: the next start serves with them.
+                    drainPresences(serving)
                     apply(SessionEvent.ReceiverStopped)
                     running = false
                 }
+                serving.presences.onReceive { apply(it) }
                 serving.ticks.onReceive { apply(SessionEvent.Tick) }
                 serving.inputs.onReceive { handle(it) }
             }
         }
+    }
+
+    /** Applies every presence change still queued, in order; the stop is served first, so some may wait. */
+    private fun drainPresences(serving: Run) {
+        while (true) apply(serving.presences.tryReceive().getOrNull() ?: return)
     }
 
     private fun acceptLoop(serving: Run, listener: ServerSocket) {
@@ -209,10 +253,22 @@ class TcpControlServer(
     private fun handle(input: Input) {
         when (input) {
             is Input.Accepted -> accept(input.connection)
-            is Input.Received -> if (input.connection === current) apply(input.result.toSessionEvent())
-            is Input.Ended -> if (input.connection === current) ended()
+            is Input.Received -> received(input)
+            is Input.Ended -> if (input.connection === current) ended() else if (input.connection === parked) parkedFirst = input
             Input.KeyframeRequested -> apply(SessionEvent.KeyframeRequested)
         }
+    }
+
+    /**
+     * The current sender's frames go to the session. The parked sender's first frame is kept for
+     * when it is let in; only whether it is a HELLO, and from whom, is told now (T8.8).
+     */
+    private fun received(input: Input.Received) {
+        if (input.connection === current) return apply(input.result.toSessionEvent())
+        if (input.connection !== parked) return
+        parkedFirst = input
+        val hello = (input.result as? ControlDecodeResult.Ok)?.message as? ControlMessage.Hello ?: return
+        apply(SessionEvent.ParkedHelloRead(hello.deviceId))
     }
 
     /** Whether a sender that connects while another is active waits or is refused is the session's decision. */
@@ -221,16 +277,26 @@ class TcpControlServer(
     }
 
     private fun admit(connection: ControlChannel) {
+        current = connection
         startReading(connection)
         apply(SessionEvent.ClientConnected)
     }
 
-    private fun startReading(connection: ControlChannel) {
-        current = connection
+    /**
+     * Reads [connection] for the loop. With a [gate], everything after the first frame waits for
+     * it: a parked sender has only its first frame read, and TCP flow control holds back the rest.
+     */
+    private fun startReading(connection: ControlChannel, gate: CompletableDeferred<Unit>? = null) {
         // Only the loop calls this, so [run] is the period that loop serves.
         val serving = run
         serving.scope.launch {
-            connection.incoming().collect { serving.inputs.send(Input.Received(connection, it)) }
+            var delivered = 0
+            connection.incoming().collect {
+                if (delivered++ > 0) gate?.await()
+                serving.inputs.send(Input.Received(connection, it))
+            }
+            // Its end waits too, so a parked sender has one input held at most: its first frame, or its end.
+            if (delivered > 0) gate?.await()
             serving.inputs.send(Input.Ended(connection))
         }
     }
@@ -252,15 +318,21 @@ class TcpControlServer(
         var notice: ReceiverNotice? = null
         var next: SessionEvent? = event
         while (next != null) {
-            val transition = session.transition(state, next, clock.nowMs(), backoff)
+            val transition = session.transition(state, next, clock.nowMs(), backoff, presence)
             state = transition.state
             backoff = transition.backoff
+            presence = transition.presence
             transition.notice?.let { notice = it }
             next = executeUntilAnswered(transition.effects, newcomer)
         }
         if (state !is SessionState.Streaming) mutableMetrics.value = null
         mutableState.value = state
         notice?.let(mutableNotices::tryEmit)
+        // A sender let in brings the frame it was parked with: it is that sender's first frame.
+        replay?.let {
+            replay = null
+            handle(it)
+        }
     }
 
     private fun executeUntilAnswered(effects: List<Effect>, newcomer: ControlChannel?): SessionEvent? {
@@ -297,8 +369,14 @@ class TcpControlServer(
             dropCurrent()
             null
         }
+        Effect.BringToForeground -> answer(SessionEvent.ForegroundUnavailable) { broughtForward() }
+        else -> runOnSenders(effect, newcomer)
+    }
+
+    /** What becomes of a sender that connected beside the active one (docs/protocol.md §2.3 reconnect grace). */
+    private fun runOnSenders(effect: Effect, newcomer: ControlChannel?): SessionEvent? = when (effect) {
         Effect.ParkSecondClient -> {
-            parked = newcomer
+            newcomer?.let(::park)
             null
         }
         Effect.RejectSecondClient -> {
@@ -307,17 +385,21 @@ class TcpControlServer(
         }
         Effect.RejectParkedClient -> {
             parked?.close()
-            parked = null
+            forgetParked()
             null
         }
         Effect.DropParkedClient -> {
             parked?.abort()
-            parked = null
+            forgetParked()
             null
         }
         Effect.AdmitParkedClient -> parked?.let { admitParked(it) }
         else -> null
     }
+
+    /** Null when the app was asked to come forward; the app then reports itself shown. */
+    private fun broughtForward(): SessionEvent? =
+        if (foreground.bringToForeground()) null else SessionEvent.ForegroundUnavailable
 
     /** The period's RECEIVER_REPORT to the sender, and the same numbers (with our round trip) to the HUD. */
     private fun sendReport() {
@@ -328,9 +410,27 @@ class TcpControlServer(
         mutableMetrics.value = streamMetricsOf(report, measurements, rttMs)
     }
 
-    private fun admitParked(connection: ControlChannel): SessionEvent {
+    /** Holds [connection], reading only its first frame (docs/protocol.md §2.3 "Same sender back"). */
+    private fun park(connection: ControlChannel) {
+        val gate = CompletableDeferred<Unit>()
+        parked = connection
+        parkedFirst = null
+        parkedGate = gate
+        startReading(connection, gate)
+    }
+
+    /** Lets the parked sender's reader go on: into the loop once admitted, into nothing once refused. */
+    private fun forgetParked() {
+        parkedGate?.complete(Unit)
+        parkedGate = null
         parked = null
-        startReading(connection)
+        parkedFirst = null
+    }
+
+    private fun admitParked(connection: ControlChannel): SessionEvent {
+        replay = parkedFirst
+        current = connection
+        forgetParked()
         return SessionEvent.ParkedClientAdmitted
     }
 
@@ -361,6 +461,13 @@ class TcpControlServer(
 
         /** [close]'s request to end the session; served before anything else, and the loop's last input. */
         val stops = Channel<Unit>(Channel.CONFLATED)
+
+        /**
+         * [setPresence]'s changes, every one in order (they are rare): shown, hidden and shown again
+         * must end a session. Those still queued when [close] stops the loop are applied before the
+         * stop, so none is lost for the next start.
+         */
+        val presences = Channel<SessionEvent>(Channel.UNLIMITED)
 
         @Volatile
         var closed = false

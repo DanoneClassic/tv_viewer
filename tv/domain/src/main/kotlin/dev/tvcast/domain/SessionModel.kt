@@ -34,6 +34,18 @@ sealed class SessionState(
         override fun withParked(since: Long?): SessionState = copy(parkedSince = since)
     }
 
+    /**
+     * ADR-007: [hello] (intent user) arrived at [since] while the app was not shown; the app was asked
+     * to come to the foreground, and [hello] is answered once it is shown.
+     */
+    data class AwaitingForeground(
+        val hello: SessionEvent.HelloReceived,
+        val since: Long,
+        override val parkedSince: Long? = null,
+    ) : SessionState() {
+        override fun withParked(since: Long?): SessionState = copy(parkedSince = since)
+    }
+
     /** Unknown sender [senderId] ([senderName], from its HELLO): [pin] is on screen since [since]. */
     data class ShowingPin(
         val senderId: String,
@@ -92,6 +104,8 @@ sealed class SessionEvent(
         val senderId: String,
         val senderName: String,
         val pairingToken: String?,
+        /** Why it connects; a HELLO without `intent` (an older sender) means [HelloIntent.USER]. */
+        val intent: HelloIntent = HelloIntent.USER,
     ) : SessionEvent()
 
     data class PairConfirmReceived(val proof: String) : SessionEvent()
@@ -148,6 +162,13 @@ sealed class SessionEvent(
     /** Another sender connected while a session is already active; it is not read from. */
     data object SecondClientConnected : SessionEvent(fromPeer = false)
 
+    /**
+     * The parked sender's first frame, the only one read while it waits, is a HELLO from
+     * [senderId] (docs/protocol.md §2.3 "Same sender back", T8.8). The frame itself is still the
+     * parked sender's first frame once it is let in.
+     */
+    data class ParkedHelloRead(val senderId: String) : SessionEvent(fromPeer = false)
+
     /** [Effect.AdmitParkedClient] made the parked sender the connected one; its frames are read from now on. */
     data object ParkedClientAdmitted : SessionEvent(fromPeer = false)
 
@@ -156,6 +177,21 @@ sealed class SessionEvent(
      * active sender hears BYE user, everything the session started is undone, and no one is admitted.
      */
     data object ReceiverStopped : SessionEvent(fromPeer = false)
+
+    /** The TV app's screen is shown (Android onStart, ADR-007). */
+    data object ReceiverShown : SessionEvent(fromPeer = false)
+
+    /**
+     * The TV app's screen is no longer shown (Home, another app, the TV going to sleep): an active
+     * sender hears BYE user and the media is released, while the receiver keeps serving (ADR-007).
+     */
+    data object ReceiverHidden : SessionEvent(fromPeer = false)
+
+    /**
+     * [Effect.BringToForeground] could not start the app (no "Display over other apps" permission, or
+     * the system refused it): the waiting sender hears BYE user.
+     */
+    data object ForegroundUnavailable : SessionEvent(fromPeer = false)
 
     /**
      * The video path wants a keyframe (docs/protocol.md §4.3, §4.9). It has already applied the
@@ -215,6 +251,13 @@ sealed interface Effect {
 
     data object CloseConnection : Effect
 
+    /**
+     * Start the TV app's screen from the background (ADR-007). The adapter answers
+     * [SessionEvent.ForegroundUnavailable] when it may not or cannot; the app reports
+     * [SessionEvent.ReceiverShown] once it is shown.
+     */
+    data object BringToForeground : Effect
+
     /** Keepalive PING{t} to the sender (docs/protocol.md §2.3: each side, every 1 s). */
     data class SendPing(val t: Long) : Effect
 
@@ -245,6 +288,8 @@ data class Transition(
     val backoff: PairingBackoff,
     /** What the person at the TV should be told about this transition, if anything. */
     val notice: ReceiverNotice? = null,
+    /** Whether the TV app is shown after this transition, to pass to the next one (ADR-007). */
+    val presence: ReceiverPresence,
 )
 
 /**

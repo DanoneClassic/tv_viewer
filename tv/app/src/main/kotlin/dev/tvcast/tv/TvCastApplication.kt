@@ -8,14 +8,15 @@ import dev.tvcast.platform.AndroidNetworkMonitor
 import dev.tvcast.transport.ReceiverLifecycleDriver
 
 /**
- * Holds the receiver for the whole process, so an activity that is recreated, or the app going to
- * the background and back, finds the same control server (and its in-memory ADR-006 pairing
- * back-off). Only process death resets it (docs/protocol.md §2.4).
+ * Holds the receiver for the whole process, so an activity that is recreated, the app going to the
+ * background and back, or the [ReceiverService] being started again, finds the same control server
+ * (and its in-memory ADR-006 pairing back-off). Only process death resets it (docs/protocol.md §2.4).
+ * The service starts and stops serving; the activity reports whether it is shown (ADR-007).
  */
 class TvCastApplication : Application() {
     val runtime: ReceiverRuntime by lazy { ReceiverRuntime(this) }
 
-    /** Foreground changes (from the activity) and network changes, applied one at a time off the main thread. */
+    /** The service's start and end, foreground changes (from the activity) and network changes, applied one at a time off the main thread. */
     val lifecycle: ReceiverLifecycleDriver by lazy {
         ReceiverLifecycleDriver(runtime, onFailure = { effect, error -> Log.w(TAG, "$effect failed", error) })
     }
