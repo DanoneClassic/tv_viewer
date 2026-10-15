@@ -41,11 +41,31 @@ func screenSample(status: SCFrameStatus?, pts: CMTime = CMTime(value: 3, timesca
 }
 
 @Suite struct SCKCaptureMappingTests {
+    @Test func stretchingFillsTheStreamFromTheWholeDisplay() {
+        let capture = CaptureConfiguration(for: stream(width: 1920, height: 1080, fps: 60))
+
+        let configuration = SCKCaptureMapping.streamConfiguration(
+            for: capture, displaySize: Resolution(width: 1470, height: 956))
+
+        #expect(configuration.sourceRect == .zero)
+        #expect(configuration.preservesAspectRatio == false)
+    }
+
+    @Test func croppingCapturesTheCentredRegionOfTheStreamAspect() {
+        let capture = CaptureConfiguration(for: stream(width: 1920, height: 1080, fps: 60), fit: .crop)
+
+        let configuration = SCKCaptureMapping.streamConfiguration(
+            for: capture, displaySize: Resolution(width: 1470, height: 956))
+
+        #expect(configuration.sourceRect == CGRect(x: 0, y: 64.5625, width: 1470, height: 826.875))
+        #expect(configuration.preservesAspectRatio == false)
+    }
+
     @Test(arguments: [(1920, 1080, 60), (3840, 2160, 30)])
     func streamConfigurationCapturesAtTheNegotiatedSizeAndRate(width: Int, height: Int, fps: Int) {
         let capture = CaptureConfiguration(for: stream(width: width, height: height, fps: fps))
 
-        let configuration = SCKCaptureMapping.streamConfiguration(for: capture)
+        let configuration = SCKCaptureMapping.streamConfiguration(for: capture, displaySize: Resolution(width: 1470, height: 956))
 
         #expect(configuration.width == width)
         #expect(configuration.height == height)
@@ -55,7 +75,7 @@ func screenSample(status: SCFrameStatus?, pts: CMTime = CMTime(value: 3, timesca
     @Test func streamConfigurationDelivers420vWithTheCursorThroughAThreeSurfaceQueue() {
         let capture = CaptureConfiguration(for: stream(width: 1920, height: 1080, fps: 60))
 
-        let configuration = SCKCaptureMapping.streamConfiguration(for: capture)
+        let configuration = SCKCaptureMapping.streamConfiguration(for: capture, displaySize: Resolution(width: 1470, height: 956))
 
         #expect(configuration.pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         #expect(configuration.showsCursor)

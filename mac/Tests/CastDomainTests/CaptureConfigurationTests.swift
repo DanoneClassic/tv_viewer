@@ -75,4 +75,37 @@ struct CaptureDisplayChoiceTests {
 
         #expect(capture.display(among: available, main: Self.main) == chosen)
     }
+
+    @Test func stretchingTakesTheWholeDisplay() {
+        let capture = CaptureConfiguration(for: stream(width: 1920, height: 1080, fps: 60))
+
+        #expect(capture.fit == .stretch)
+        #expect(capture.sourceRegion(ofDisplay: Resolution(width: 1470, height: 956)) == nil)
+    }
+
+    /// 16:10 into 16:9: the full width stays, the missing height is cut equally from top and bottom.
+    @Test func croppingATallerDisplayKeepsTheWidthAndTrimsTopAndBottom() {
+        let capture = CaptureConfiguration(for: stream(width: 1920, height: 1080, fps: 60), fit: .crop)
+
+        let region = capture.sourceRegion(ofDisplay: Resolution(width: 1470, height: 956))
+
+        #expect(region == CaptureRegion(x: 0, y: 64.5625, width: 1470, height: 826.875))
+    }
+
+    /// An ultrawide display into 16:9: the full height stays, the sides are cut equally.
+    @Test func croppingAWiderDisplayKeepsTheHeightAndTrimsTheSides() {
+        let capture = CaptureConfiguration(for: stream(width: 1920, height: 1080, fps: 60), fit: .crop)
+
+        let region = capture.sourceRegion(ofDisplay: Resolution(width: 3440, height: 1440))
+
+        #expect(region == CaptureRegion(x: 440, y: 0, width: 2560, height: 1440))
+    }
+
+    @Test func croppingADisplayOfTheStreamAspectTakesItWhole() {
+        let capture = CaptureConfiguration(for: stream(width: 1920, height: 1080, fps: 60), fit: .crop)
+
+        let region = capture.sourceRegion(ofDisplay: Resolution(width: 2560, height: 1440))
+
+        #expect(region == CaptureRegion(x: 0, y: 0, width: 2560, height: 1440))
+    }
 }
