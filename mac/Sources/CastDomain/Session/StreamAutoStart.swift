@@ -37,7 +37,7 @@ public struct StreamAutoStart: Sendable {
     /// The event that starts a stream on a connected link, planned like the first one.
     public func event(for link: LiveLink) -> SenderEvent {
         let preferences = settings.preferences
-        if preferences.matchTV { match(link.receiver.display, preferences.profile) }
+        if preferences.matchTV { match(link.receiver.display, preferences.profile) } else { matcher?.restore() }
         guard let video = negotiate(for: link.receiver, profile: preferences.profile) else { return .mirroringFailed }
         let playsPcm = link.receiver.audioCodecs.contains(Self.pcm.codec)
         return .startRequested(StreamStart(

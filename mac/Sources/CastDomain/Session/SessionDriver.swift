@@ -128,9 +128,18 @@ private actor SessionWorker {
         }
         // The planner runs first: a `ready` that is about to stream (again) keeps its display mode.
         let next = autoStart?.event(from: previous, to: session.state)
-        followStreamLifetime(startingStream: next != nil)
+        // Changed settings stop the stream only to plan it again, so the display mode stays as it is.
+        let restarting = restartsStream(event)
+        followStreamLifetime(startingStream: next != nil || restarting)
         outbound.yield(SessionUpdate(event: event, state: session.state, effects: effects))
         if let next { inbound.yield(next) }
+        if restarting { inbound.yield(.startMirroringRequested) }
+    }
+
+    /// A restart request that really stopped a stream (the link is `ready` again).
+    private func restartsStream(_ event: SenderEvent) -> Bool {
+        guard event == .restartStreamRequested, case .ready = session.state else { return false }
+        return true
     }
 
     private func followStreamLifetime(startingStream: Bool) {
@@ -201,7 +210,7 @@ private extension SenderEffect {
     /// Effects that become a control frame; the rest is for the UI or the mirroring pipeline.
     var isFrame: Bool {
         switch self {
-        case .sendHello, .sendPairConfirm, .sendStreamStart, .sendStreamReconfigure, .sendBye, .sendPing, .sendPong:
+        case .sendHello, .sendPairConfirm, .sendStreamStart, .sendStreamReconfigure, .sendStreamStop, .sendBye, .sendPing, .sendPong:
             return true
         default:
             return false

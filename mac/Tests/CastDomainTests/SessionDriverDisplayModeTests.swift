@@ -66,6 +66,19 @@ import TestSupport
         #expect(rig.display.restores == 1)
     }
 
+    /// Changed settings restart the stream at once; the mode must not flip back and forth around it.
+    @Test func aRestartForChangedSettingsKeepsTheSwitchedMode() async throws {
+        var rig = try Rig()
+        await rig.stream()
+
+        rig.driver.submit(.restartStreamRequested)
+        await rig.next { $0.event == .restartStreamRequested }
+        await rig.next { $0.state.isStreamingState }
+
+        #expect(rig.display.restores == 0)
+        #expect(rig.display.switches.count == 1)
+    }
+
     @Test func aRetryKeepsTheSwitchedMode() async throws {
         var rig = try Rig()
         await rig.stream()

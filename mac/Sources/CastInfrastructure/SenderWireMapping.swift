@@ -22,6 +22,7 @@ public enum SenderWireMapping {
         case .sendPairConfirm(let proof): return .pairConfirm(PairConfirmPayload(proof: proof))
         case .sendStreamStart(let start): return .streamStart(payload(start))
         case .sendStreamReconfigure(let video): return .streamReconfigure(payload(video))
+        case .sendStreamStop: return .streamStop(EmptyPayload())
         case .sendBye(let reason): return .bye(ByePayload(reason: wire(reason)))
         case .sendPing(let t): return .ping(PingPayload(t: Int(t)))
         case .sendPong(let t): return .pong(PongPayload(t: Int(t)))

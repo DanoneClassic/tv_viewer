@@ -22,8 +22,21 @@ private let external = DisplayOption(id: 7, size: Resolution(width: 3840, height
         settings = StreamSettings(store: store)
         displays = FakeDisplayList(connected)
         self.login = login
-        viewModel = SettingsViewModel(settings: settings, displays: displays, launchAtLogin: login)
+        viewModel = SettingsViewModel(settings: settings, displays: displays, launchAtLogin: login) { [changes] in
+            changes.increment()
+        }
     }
+
+    /// How many times the stream-affecting settings reported a change (the running stream restarts on each).
+    var streamChanges: Int { changes.count }
+    private let changes = ChangeCounter()
+}
+
+private final class ChangeCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func increment() { lock.withLock { value += 1 } }
+    var count: Int { lock.withLock { value } }
 }
 
 /// The settings section of the menu: profile, sound, which Mac display, launch at login.
@@ -198,5 +211,38 @@ private let external = DisplayOption(id: 7, size: Resolution(width: 3840, height
 
         #expect(rig.viewModel.launchAtLogin)
         #expect(!rig.viewModel.launchAtLoginFailed)
+    }
+
+    // MARK: settings apply live
+
+    @Test func everyStreamSettingReportsItsChangeSoTheRunningStreamRestarts() {
+        let rig = Rig(saved: .standard, displays: [main, external])
+
+        rig.viewModel.selectProfile(.quality)
+        rig.viewModel.setAudioEnabled(false)
+        rig.viewModel.setMatchTV(false)
+        rig.viewModel.setFillScreen(true)
+        rig.viewModel.selectDisplay(external)
+
+        #expect(rig.streamChanges == 5)
+    }
+
+    @Test func choosingWhatIsAlreadyChosenDoesNotRestartTheStream() {
+        let rig = Rig(saved: StreamPreferences(profile: .quality, audioEnabled: true, displayId: nil, matchTV: true, fillScreen: false))
+
+        rig.viewModel.selectProfile(.quality)
+        rig.viewModel.setAudioEnabled(true)
+        rig.viewModel.setMatchTV(true)
+        rig.viewModel.setFillScreen(false)
+
+        #expect(rig.streamChanges == 0)
+    }
+
+    @Test func launchAtLoginDoesNotTouchTheStream() {
+        let rig = Rig()
+
+        rig.viewModel.setLaunchAtLogin(true)
+
+        #expect(rig.streamChanges == 0)
     }
 }

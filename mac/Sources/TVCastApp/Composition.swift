@@ -52,7 +52,9 @@ enum Composition {
         Task { await tick(driver) }
         return Models(
             menu: viewModel,
-            settings: SettingsViewModel(settings: settings, displays: displays, launchAtLogin: SMAppLaunchAtLogin()),
+            settings: SettingsViewModel(
+                settings: settings, displays: displays, launchAtLogin: SMAppLaunchAtLogin(),
+                streamSettingChanged: { driver.submit(.restartStreamRequested) }),
             displayMatch: displayMatch)
     }
 
