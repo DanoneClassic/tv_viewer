@@ -23,9 +23,16 @@ public final class SettingsViewModel {
     private let settings: StreamSettings
     private let displayList: any DisplayList
     private let loginItem: any LaunchAtLogin
+    private let streamSettingChanged: @Sendable () -> Void
 
-    public init(settings: StreamSettings, displays: any DisplayList, launchAtLogin: any LaunchAtLogin) {
+    /// `streamSettingChanged` runs after a choice that shapes the stream really changed, so the running
+    /// stream can restart with it at once.
+    public init(
+        settings: StreamSettings, displays: any DisplayList, launchAtLogin: any LaunchAtLogin,
+        streamSettingChanged: @escaping @Sendable () -> Void = {}
+    ) {
         self.settings = settings
+        self.streamSettingChanged = streamSettingChanged
         self.displayList = displays
         self.loginItem = launchAtLogin
         profile = settings.preferences.profile
@@ -39,23 +46,31 @@ public final class SettingsViewModel {
     public let profiles = StreamProfile.allCases
 
     public func selectProfile(_ profile: StreamProfile) {
+        guard profile != self.profile else { return }
         settings.update { $0.profile = profile }
         self.profile = profile
+        streamSettingChanged()
     }
 
     public func setAudioEnabled(_ enabled: Bool) {
+        guard enabled != audioEnabled else { return }
         settings.update { $0.audioEnabled = enabled }
         audioEnabled = enabled
+        streamSettingChanged()
     }
 
     public func setMatchTV(_ enabled: Bool) {
+        guard enabled != matchTV else { return }
         settings.update { $0.matchTV = enabled }
         matchTV = enabled
+        streamSettingChanged()
     }
 
     public func setFillScreen(_ enabled: Bool) {
+        guard enabled != fillScreen else { return }
         settings.update { $0.fillScreen = enabled }
         fillScreen = enabled
+        streamSettingChanged()
     }
 
     /// Reads the connected displays; call when the settings are shown, since screens come and go.
@@ -74,8 +89,10 @@ public final class SettingsViewModel {
     /// The main display is stored as "no choice", so it keeps following the system's main display.
     public func selectDisplay(_ display: DisplayOption) {
         let choice = display.isMain ? nil : display.id
+        guard choice != chosenDisplayId else { return }
         settings.update { $0.displayId = choice }
         chosenDisplayId = choice
+        streamSettingChanged()
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {

@@ -104,6 +104,9 @@ public enum SenderEvent: Sendable, Equatable {
     /// The user asks for a stream on a connected link. The session never sees it: `SessionDriver`
     /// plans the stream (`StreamAutoStart`) and submits `startRequested` in its place.
     case startMirroringRequested
+    /// Settings that shape the stream changed while mirroring (they apply at once): stop the running
+    /// stream and plan a new one on the same link. Outside a stream it does nothing.
+    case restartStreamRequested
     case stopRequested
     case byeReceived(ByeReason)
     /// The control connection was closed or broke without a BYE.
@@ -173,6 +176,8 @@ public enum SenderEffect: Sendable, Equatable {
     case sendPing(t: Int64)
     case startMirroring(StreamStart, mediaPort: Int)
     case sendStreamReconfigure(StreamConfig)
+    /// STREAM_STOP to the receiver: the stream ends, the session stays.
+    case sendStreamStop
     case forceKeyframe
     case applyReceiverReport(ReceiverReport)
     case sendPong(t: Int64)

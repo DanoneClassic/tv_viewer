@@ -187,6 +187,8 @@ public struct SenderSession: Sendable {
             return Transition(current, [.startMirroring(config, mediaPort: mediaPort)])
         case .streamStopReceived:
             return Transition(.ready(link), [.stopMirroring])
+        case .restartStreamRequested:
+            return Transition(.ready(link), [.stopMirroring, .sendStreamStop])
         case .keyframeRequestReceived:
             return Transition(current, [.forceKeyframe])
         case .audioFailed:
@@ -194,7 +196,7 @@ public struct SenderSession: Sendable {
         case .receiverReportReceived(let report):
             return Transition(current, [.applyReceiverReport(report)])
         case .reconfigureRequested(let video):
-            return Transition(.streaming(link, StreamStart(video: video, audio: config.audio)), [.sendStreamReconfigure(video)])
+            return Transition(.streaming(link, StreamStart(video: video, audio: config.audio, fit: config.fit)), [.sendStreamReconfigure(video)])
         default:
             return live(current, link, event, now) { .streaming($0, config) }
         }

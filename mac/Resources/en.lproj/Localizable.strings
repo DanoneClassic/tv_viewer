@@ -41,6 +41,6 @@
 "settings.display.main" = "Main display (%ld×%ld)";
 "settings.launchAtLogin" = "Open at login";
 "settings.launchAtLogin.failed" = "Could not change this. Check System Settings, General, Login Items.";
-"settings.appliesNext" = "Changes apply the next time mirroring starts.";
+"settings.appliesNext" = "Changes apply at once; mirroring restarts for a moment.";
 "settings.matchTV" = "Match TV resolution";
 "settings.fillScreen" = "Fill the screen (crop the edges)";
