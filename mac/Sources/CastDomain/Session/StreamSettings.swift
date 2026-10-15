@@ -9,15 +9,18 @@ public struct StreamPreferences: Sendable, Equatable {
     public var displayId: UInt32?
     /// Switch the captured display to the TV's aspect ratio while mirroring (T8.7).
     public var matchTV: Bool
+    /// Crop the display's edges so the picture fills the TV undistorted (ADR-009); off stretches the whole display.
+    public var fillScreen: Bool
 
     /// docs/protocol.md §5.2: lowLatency is the default profile.
     public static let standard = StreamPreferences(profile: .lowLatency, audioEnabled: true, displayId: nil)
 
-    public init(profile: StreamProfile, audioEnabled: Bool, displayId: UInt32?, matchTV: Bool = true) {
+    public init(profile: StreamProfile, audioEnabled: Bool, displayId: UInt32?, matchTV: Bool = true, fillScreen: Bool = false) {
         self.profile = profile
         self.audioEnabled = audioEnabled
         self.displayId = displayId
         self.matchTV = matchTV
+        self.fillScreen = fillScreen
     }
 }
 

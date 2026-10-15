@@ -108,10 +108,13 @@ public struct PairResult: Sendable, Equatable {
 public struct StreamStart: Sendable, Equatable {
     public let video: StreamConfig
     public let audio: AudioConfig?
+    /// Local to the Mac (not on the wire): how the display fills the stream (ADR-009).
+    public let fit: ScreenFit
 
-    public init(video: StreamConfig, audio: AudioConfig?) {
+    public init(video: StreamConfig, audio: AudioConfig?, fit: ScreenFit = .stretch) {
         self.video = video
         self.audio = audio
+        self.fit = fit
     }
 }
 
