@@ -43,8 +43,10 @@ public struct RateControl: Sendable, Equatable {
 
 /// How the video encoder is set up (T4.2), as plain data; the VideoToolbox adapter only copies it.
 public struct EncoderSettings: Sendable, Equatable {
-    /// docs/protocol.md §3.2: a keyframe every 10 s (a periodic IDR is the largest frame; loss recovery uses KEYFRAME_REQUEST).
-    static let keyframeIntervalSeconds = 10
+    /// docs/protocol.md §3.2: a keyframe every 60 s. A periodic IDR is the largest frame and, on a
+    /// LAN, pure cost (loss recovery uses KEYFRAME_REQUEST); VideoToolbox ignores DataRateLimits in
+    /// low-latency mode, so its size cannot be bounded and it is made rare instead.
+    static let keyframeIntervalSeconds = 60
 
     public let size: Resolution
     public let expectedFrameRate: Int
