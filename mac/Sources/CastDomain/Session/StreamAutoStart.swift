@@ -64,7 +64,9 @@ public struct StreamAutoStart: Sendable {
     }
 
     private func match(_ tv: DisplayMode, _ profile: StreamProfile) {
-        matcher?.match(tv: Resolution(width: tv.width, height: tv.height), limit: profile.maxResolution)
+        // A statement, not a lone optional-chained expression: Muter's schemata turn the latter into a non-void return.
+        guard let matcher else { return }
+        matcher.match(tv: Resolution(width: tv.width, height: tv.height), limit: profile.maxResolution)
     }
 
     /// The negotiated stream and the pixel-rate rungs below it.
