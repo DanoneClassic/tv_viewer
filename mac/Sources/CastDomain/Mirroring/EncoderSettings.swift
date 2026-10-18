@@ -5,21 +5,39 @@ public enum H264Profile: Sendable, Equatable {
     case constrainedHigh
 }
 
-/// Average bitrate plus a hard cap on bytes per window, as the encoder takes them. Used at
+/// At most `bytes` within any window of `windowMs`.
+public struct DataRateLimit: Sendable, Equatable {
+    public let bytes: Int
+    public let windowMs: Int
+
+    public init(bytes: Int, windowMs: Int) {
+        self.bytes = bytes
+        self.windowMs = windowMs
+    }
+}
+
+/// Average bitrate plus hard caps on bytes per window, as the encoder takes them. Used at
 /// start and for every bitrate change (docs/protocol.md §5.1: no encoder restart).
 public struct RateControl: Sendable, Equatable {
-    /// Peak allowance over the average within one window.
-    static let peakNumerator = 3
-    static let peakDenominator = 2
-
     public let averageBitrate: Int
-    public let dataRateLimitBytes: Int
-    public let dataRateLimitSeconds: Int
+    public let dataRateLimits: [DataRateLimit]
 
+    /// 1.5 × the average within any second, so a scene cut does not starve; 2 × the average
+    /// within any 100 ms, which bounds an IDR: a full-quality 1080p IDR in one burst is more than
+    /// a slow TV decoder and its 100 ms reassembly window (§4.5) can take.
     public init(bitrate: Int) {
-        averageBitrate = bitrate
-        dataRateLimitBytes = bitrate * Self.peakNumerator / Self.peakDenominator / 8
-        dataRateLimitSeconds = 1
+        let bytesPerSecond = bitrate / 8
+        self.init(
+            averageBitrate: bitrate,
+            dataRateLimits: [
+                DataRateLimit(bytes: bytesPerSecond * 3 / 2, windowMs: 1_000),
+                DataRateLimit(bytes: bytesPerSecond / 10 * 2, windowMs: 100),
+            ])
+    }
+
+    public init(averageBitrate: Int, dataRateLimits: [DataRateLimit]) {
+        self.averageBitrate = averageBitrate
+        self.dataRateLimits = dataRateLimits
     }
 }
 

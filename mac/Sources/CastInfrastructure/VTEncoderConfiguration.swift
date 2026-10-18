@@ -48,7 +48,7 @@ enum VTEncoderConfiguration {
     }
 
     private static func peakCap(_ rate: RateControl) -> [CFString: Any] {
-        [kVTCompressionPropertyKey_DataRateLimits: [rate.dataRateLimitBytes, rate.dataRateLimitSeconds]]
+        [kVTCompressionPropertyKey_DataRateLimits: [rate.dataRateLimits[0].bytes, rate.dataRateLimits[0].windowMs / 1_000]]
     }
 
     private static func profileLevel(_ profile: H264Profile) -> CFString {
