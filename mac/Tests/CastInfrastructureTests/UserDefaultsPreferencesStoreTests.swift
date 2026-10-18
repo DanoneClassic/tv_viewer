@@ -30,6 +30,26 @@ private func freshDefaults() -> UserDefaults {
         #expect(UserDefaultsPreferencesStore(defaults: defaults).load() == preferences)
     }
 
+    @Test(arguments: [["tv-1": 2, "manual:10.0.0.5:47800": 1], [:]])
+    func rememberedPixelRateRungsComeBackAfterARestart(rungs: [String: Int]) {
+        let defaults = freshDefaults()
+        var preferences = StreamPreferences(profile: .balanced, audioEnabled: true, displayId: nil)
+        preferences.pixelRateRungs = ["old": 1]
+        UserDefaultsPreferencesStore(defaults: defaults).save(preferences)
+        preferences.pixelRateRungs = rungs
+        UserDefaultsPreferencesStore(defaults: defaults).save(preferences)
+
+        #expect(UserDefaultsPreferencesStore(defaults: defaults).load().pixelRateRungs == rungs)
+    }
+
+    /// Unreadable entries are dropped; a TV without a usable rung starts from the top.
+    @Test func unreadableRungsAreForgotten() {
+        let defaults = freshDefaults()
+        defaults.set(["tv-1": 2, "tv-2": "high"] as [String: Any], forKey: UserDefaultsPreferencesStore.pixelRateRungsKey)
+
+        #expect(UserDefaultsPreferencesStore(defaults: defaults).load().pixelRateRungs == ["tv-1": 2])
+    }
+
     @Test func goingBackToTheMainDisplayForgetsTheChosenOne() {
         let defaults = freshDefaults()
         let store = UserDefaultsPreferencesStore(defaults: defaults)
