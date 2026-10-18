@@ -52,6 +52,17 @@ class DecoderSessionLogTest {
     }
 
     @Test
+    fun `a held frame the codec refuses is a warning`() {
+        val codec = LoggedCodec(failQueue = true)
+        val session = DecoderSession(codec, format, clock = clock, log = log)
+        session.offer(DecoderInput(byteArrayOf(1), 0, isKeyframe = true), configuring = true)
+
+        codec.listener.onInputAvailable(0)
+
+        assertThat(log.warnings).containsExactly("decoder: queue failed OMX.fake.avc")
+    }
+
+    @Test
     fun `frames declined within 250 ms are one warning with the rest counted`() {
         val session = DecoderSession(LoggedCodec(), format, clock = clock, log = log)
 
@@ -81,7 +92,7 @@ class DecoderSessionLogTest {
         }
     }
 
-    private class LoggedCodec(private val failConfigure: Boolean = false) : DecoderCodec {
+    private class LoggedCodec(private val failConfigure: Boolean = false, private val failQueue: Boolean = false) : DecoderCodec {
         override val name = "OMX.fake.avc"
         lateinit var listener: DecoderCodec.Listener
 
@@ -92,7 +103,10 @@ class DecoderSessionLogTest {
 
         override fun start() = Unit
 
-        override fun queue(index: Int, input: DecoderInput) = true
+        override fun queue(index: Int, input: DecoderInput): Boolean {
+            if (failQueue) throw IllegalStateException("codec stopped")
+            return true
+        }
 
         override fun stop() = Unit
 
