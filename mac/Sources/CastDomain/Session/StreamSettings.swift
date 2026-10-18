@@ -3,7 +3,10 @@ import Foundation
 /// What the user can choose for the stream (T6.1): the quality profile, whether sound is mirrored
 /// and which Mac display is captured. They apply the next time a stream starts.
 public struct StreamPreferences: Sendable, Equatable {
-    public var profile: StreamProfile
+    /// Another profile negotiates another stream, so the rungs learnt for the old one are dropped.
+    public var profile: StreamProfile {
+        didSet { if profile != oldValue { pixelRateRungs = [:] } }
+    }
     public var audioEnabled: Bool
     /// The chosen display; nil follows the main display.
     public var displayId: UInt32?
@@ -11,6 +14,9 @@ public struct StreamPreferences: Sendable, Equatable {
     public var matchTV: Bool
     /// Crop the display's edges so the picture fills the TV undistorted (ADR-009); off stretches the whole display.
     public var fillScreen: Bool
+    /// The pixel-rate rung each TV needed (docs/protocol.md §5.1), by receiver deviceId; its next
+    /// stream starts there. Not chosen by the user: the sender learns it.
+    public var pixelRateRungs: [String: Int] = [:]
 
     /// docs/protocol.md §5.2: lowLatency is the default profile.
     public static let standard = StreamPreferences(profile: .lowLatency, audioEnabled: true, displayId: nil)
