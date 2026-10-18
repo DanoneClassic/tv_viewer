@@ -52,4 +52,14 @@ class RateLimitedWarningTest {
 
         assertThat(log.warnLines.last()).isEqualTo("declined frame")
     }
+
+    @Test
+    fun `the interval is measured from the previous written line even when the clock is far from zero`() {
+        clock.set(1_000)
+        warning.warn("declined frame")
+        clock.set(1_100)
+        warning.warn("declined frame")
+
+        assertThat(log.warnLines).hasSize(1)
+    }
 }

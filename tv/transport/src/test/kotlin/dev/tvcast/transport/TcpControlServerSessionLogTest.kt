@@ -100,4 +100,16 @@ class TcpControlServerSessionLogTest {
             )
         }
     }
+
+    @Test
+    fun `only stream events write stream lines`() {
+        fixture.connect().use { sender ->
+            sender.stream()
+            sender.send(ControlMessage.Ping(t = 5))
+            sender.receive()
+
+            assertThat(fixture.log.lines.filter { it.startsWith("stream") })
+                .containsExactly("stream start: video=h264 1920x1080@60fps 12000kbps audio=pcm 48000Hz 2ch")
+        }
+    }
 }
