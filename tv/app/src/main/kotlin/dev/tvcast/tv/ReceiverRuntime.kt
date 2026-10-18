@@ -98,6 +98,7 @@ class ReceiverRuntime(context: Context) : ServingControl {
             isPermitted = { Settings.canDrawOverlays(context) },
             start = { context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
         ),
+        log = LogcatSessionLog(),
     )
     private val advertiser = NsdAdvertiser(
         AndroidNsdRegistrar(context.getSystemService(NsdManager::class.java)),
