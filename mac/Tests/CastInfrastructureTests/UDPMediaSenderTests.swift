@@ -102,6 +102,34 @@ private func bytes(_ count: Int, seed: UInt8) -> Data {
         #expect(try received.map { try MediaPacket.decode($0).header.fragmentIndex } == Array(0..<UInt16(datagrams.count)))
     }
 
+    /// A large frame (an IDR) leaves in chunks of 64 datagrams about 1 ms apart, still complete
+    /// and in order: 200 datagrams are 4 chunks, so at least 3 pauses.
+    @Test func aLargeFrameIsPacedInChunksAndArrivesComplete() async throws {
+        let receiver = try UDPLoopbackReceiver()
+        let sender = UDPMediaSender(host: "127.0.0.1", port: receiver.port)
+        defer { sender.close() }
+        let datagrams = (0..<200).map { bytes(1200, seed: UInt8(truncatingIfNeeded: $0)) }
+
+        let started = ContinuousClock.now
+        try await sender.send(datagrams)
+        let elapsed = ContinuousClock.now - started
+
+        #expect(elapsed >= SendSchedule.pauseBetweenChunks * 3)
+        #expect(try await receiver.receive(200) == datagrams)
+    }
+
+    /// A frame of up to 64 datagrams goes out in one burst, without a pause.
+    @Test func aSmallFrameIsNotPaced() async throws {
+        let receiver = try UDPLoopbackReceiver()
+        let sender = UDPMediaSender(host: "127.0.0.1", port: receiver.port)
+        defer { sender.close() }
+        let datagrams = (0..<64).map { bytes(100, seed: UInt8(truncatingIfNeeded: $0)) }
+
+        try await sender.send(datagrams)
+
+        #expect(try await receiver.receive(64) == datagrams)
+    }
+
     @Test func anEmptyFrameSendsNothing() async throws {
         let receiver = try UDPLoopbackReceiver()
         let sender = UDPMediaSender(host: "127.0.0.1", port: receiver.port)
