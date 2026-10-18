@@ -107,6 +107,10 @@ public enum SenderEvent: Sendable, Equatable {
     /// Settings that shape the stream changed while mirroring (they apply at once): stop the running
     /// stream and plan a new one on the same link. Outside a stream it does nothing.
     case restartStreamRequested
+    /// The receiver cannot keep up with the stream's pixel rate (docs/protocol.md §5.1) and a lower
+    /// rung was remembered for it: restart like `restartStreamRequested`. `SessionDriver` drops the
+    /// request when there is no lower rung.
+    case pixelRateStepRequested
     case stopRequested
     case byeReceived(ByeReason)
     /// The control connection was closed or broke without a BYE.

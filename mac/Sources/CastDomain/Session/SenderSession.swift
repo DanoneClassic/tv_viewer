@@ -187,7 +187,7 @@ public struct SenderSession: Sendable {
             return Transition(current, [.startMirroring(config, mediaPort: mediaPort)])
         case .streamStopReceived:
             return Transition(.ready(link), [.stopMirroring])
-        case .restartStreamRequested:
+        case .restartStreamRequested, .pixelRateStepRequested:
             return Transition(.ready(link), [.stopMirroring, .sendStreamStop])
         case .keyframeRequestReceived:
             return Transition(current, [.forceKeyframe])
