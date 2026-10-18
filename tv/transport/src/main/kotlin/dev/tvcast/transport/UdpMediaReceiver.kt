@@ -141,7 +141,7 @@ class UdpMediaReceiver(
     fun onSurfaceAvailable() {
         val stream = running ?: return
         val request = synchronized(stream.path) { stream.path.onSurfaceAvailable(clock.nowMs()) }
-        if (request) requestKeyframe()
+        if (request) requestKeyframe("surface")
     }
 
     /** A decoder that throws (e.g. a codec error) loses that frame like any undecodable one; the loop goes on. */
@@ -149,7 +149,10 @@ class UdpMediaReceiver(
         video.offer(frame)
     } catch (e: Exception) {
         false
-    }
+    }.also { if (!it) declinedSinceRequest = true }
+
+    /** Only the receive thread touches it: whether the decoder turned a frame away since the last request, for the log's reason. */
+    private var declinedSinceRequest = false
 
     private fun receiveLoop(socket: DatagramSocket, path: VideoReceivePath, playout: AudioPlayoutBuffer?) {
         val buffer = ByteArray(MAX_DATAGRAM)
@@ -168,12 +171,14 @@ class UdpMediaReceiver(
                 continue
             }
             val keyframeRequest = synchronized(path) { path.onDatagram(datagram, clock.nowMs()) }
-            if (keyframeRequest) requestKeyframe()
+            if (keyframeRequest) requestKeyframe(if (declinedSinceRequest) "declined" else "loss")
         }
     }
 
     /** A failing request (e.g. the control channel just closed) must not end the receive loop. */
-    private fun requestKeyframe() {
+    private fun requestKeyframe(reason: String) {
+        declinedSinceRequest = false
+        log.debug("keyframe request: $reason")
         try {
             onKeyframeRequest()
         } catch (e: Exception) {
