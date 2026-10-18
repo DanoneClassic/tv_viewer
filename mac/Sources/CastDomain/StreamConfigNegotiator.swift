@@ -72,12 +72,49 @@ public enum StreamConfigNegotiator {
     /// profile limit and the Mac display on each side (ADR-009), so the picture fills the TV without bars.
     /// Integer arithmetic only: floating point would turn exact fits (e.g. 1080.0) into 1079.
     public static func resolution(tv: Resolution, mac: Resolution, profile: StreamProfile) -> Resolution {
-        let boxW = min(tv.width, profile.maxResolution.width, mac.width)
-        let boxH = min(tv.height, profile.maxResolution.height, mac.height)
-        if boxW * tv.height <= boxH * tv.width {
-            return Resolution(width: evenDown(boxW), height: evenDown(boxW * tv.height / tv.width))
+        fit(tv, width: min(tv.width, profile.maxResolution.width, mac.width),
+            height: min(tv.height, profile.maxResolution.height, mac.height))
+    }
+
+    /// The rungs of docs/protocol.md §5.1 "Pixel-rate adaptation", from the negotiated stream down:
+    /// the same picture at 30 fps, then the largest TV-shaped picture at most 720 lines tall at
+    /// 30 fps. A rung that would not lower the pixel rate is left out. Each rung's bitrate (and
+    /// ceiling) is the negotiated one scaled by the pixel rate, but not below the AIMD floor.
+    public static func ladder(from negotiated: StreamConfig, tv: Resolution) -> [StreamConfig] {
+        let resolution = negotiated.resolution
+        let small = resolution.height > lowRungHeight ? fit(tv, width: resolution.width, height: lowRungHeight) : resolution
+        let candidates = [(resolution, min(negotiated.fps, lowRungFps)), (small, lowRungFps)]
+        var rungs = [negotiated]
+        for (size, fps) in candidates where pixelRate(size, fps) < pixelRate(rungs[rungs.count - 1]) {
+            rungs.append(scaled(negotiated, to: size, fps: fps))
         }
-        return Resolution(width: evenDown(boxH * tv.width / tv.height), height: evenDown(boxH))
+        return rungs
+    }
+
+    static let lowRungFps = 30
+    static let lowRungHeight = 720
+
+    private static func scaled(_ negotiated: StreamConfig, to size: Resolution, fps: Int) -> StreamConfig {
+        let bitrate = max(
+            BitrateController.floorBitrate,
+            negotiated.maxBitrate * pixelRate(size, fps) / pixelRate(negotiated))
+        return StreamConfig(codec: negotiated.codec, resolution: size, fps: fps, bitrate: bitrate, maxBitrate: bitrate)
+    }
+
+    private static func pixelRate(_ config: StreamConfig) -> Int {
+        pixelRate(config.resolution, config.fps)
+    }
+
+    private static func pixelRate(_ size: Resolution, _ fps: Int) -> Int {
+        size.width * size.height * fps
+    }
+
+    /// The largest rectangle with the shape of `shape` inside `width` × `height`, with even sides.
+    private static func fit(_ shape: Resolution, width boxW: Int, height boxH: Int) -> Resolution {
+        if boxW * shape.height <= boxH * shape.width {
+            return Resolution(width: evenDown(boxW), height: evenDown(boxW * shape.height / shape.width))
+        }
+        return Resolution(width: evenDown(boxH * shape.width / shape.height), height: evenDown(boxH))
     }
 
     private static func evenDown(_ value: Int) -> Int {
