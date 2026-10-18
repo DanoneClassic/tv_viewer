@@ -6,6 +6,7 @@ import dev.tvcast.domain.ReceiverNotice
 import dev.tvcast.domain.ReceiverPresence
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
+import dev.tvcast.domain.SessionLog
 import dev.tvcast.domain.SessionState
 import dev.tvcast.domain.StreamMetrics
 import dev.tvcast.domain.TrustStore
@@ -62,6 +63,7 @@ class TcpControlServer(
     presence: ReceiverPresence = ReceiverPresence.SHOWN,
     /** Brings the app forward for a sender the user chose while the app is not shown. */
     private val foreground: ForegroundLauncher = ForegroundLauncher { false },
+    private val log: SessionLog = SessionLog.Silent,
 ) {
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Advertising)
 

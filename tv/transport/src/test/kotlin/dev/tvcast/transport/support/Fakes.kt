@@ -95,3 +95,14 @@ class RecordingMediaPipeline(
         stops++
     }
 }
+
+/** Remembers every line the server logged, in order. */
+class RecordingSessionLog : dev.tvcast.domain.SessionLog {
+    private val recorded = CopyOnWriteArrayList<String>()
+
+    val lines: List<String> get() = recorded
+
+    override fun record(line: String) {
+        recorded += line
+    }
+}
