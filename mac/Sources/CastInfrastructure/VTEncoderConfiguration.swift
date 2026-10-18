@@ -47,8 +47,10 @@ enum VTEncoderConfiguration {
         forceKeyframe ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] : nil
     }
 
+    /// VideoToolbox takes the limits as one flat array of alternating bytes and seconds.
     private static func peakCap(_ rate: RateControl) -> [CFString: Any] {
-        [kVTCompressionPropertyKey_DataRateLimits: [rate.dataRateLimits[0].bytes, rate.dataRateLimits[0].windowMs / 1_000]]
+        let pairs = rate.dataRateLimits.flatMap { [Double($0.bytes), Double($0.windowMs) / 1_000] }
+        return [kVTCompressionPropertyKey_DataRateLimits: pairs]
     }
 
     private static func profileLevel(_ profile: H264Profile) -> CFString {
