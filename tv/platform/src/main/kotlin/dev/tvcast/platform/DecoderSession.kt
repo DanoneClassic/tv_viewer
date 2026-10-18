@@ -1,5 +1,6 @@
 package dev.tvcast.platform
 
+import dev.tvcast.domain.SessionLog
 import dev.tvcast.domain.VideoSize
 import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderInput
@@ -11,6 +12,9 @@ import dev.tvcast.transport.SystemMonotonicClock
 
 /** The few codec calls a [DecoderSession] makes; [AndroidDecoderCodec] is the MediaCodec one. */
 interface DecoderCodec {
+    /** The decoder component in use (MediaCodec.getName()), for the log. */
+    val name: String get() = "unknown"
+
     /** What the codec reports from its own thread. */
     interface Listener {
         fun onInputAvailable(index: Int)
@@ -53,6 +57,7 @@ class DecoderSession(
     private val clock: MonotonicClock = SystemMonotonicClock(),
     /** Told the visible size of the decoded picture whenever the codec reports it (T8.2); called on the codec's thread. */
     private val onVideoSize: (VideoSize) -> Unit = {},
+    private val log: SessionLog = SessionLog.Silent,
 ) {
     private val slots = DecoderInputSlots()
 
