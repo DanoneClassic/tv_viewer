@@ -61,8 +61,7 @@ public actor MirroringPipeline<Image: Sendable> {
     /// last IDR, the latest frame is offered again, because a static screen captures nothing new
     /// to carry the keyframe.
     public func forceKeyframe() {
-        keyframes.request(atMs: clock.nowMs())
-        guard keyframes.forcesNextFrame else { return }
+        guard keyframes.request(atMs: clock.nowMs()) == .now else { return }
         sink.redeliverLatest()
     }
 
