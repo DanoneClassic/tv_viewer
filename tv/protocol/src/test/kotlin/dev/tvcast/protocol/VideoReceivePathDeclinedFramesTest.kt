@@ -70,4 +70,15 @@ class VideoReceivePathDeclinedFramesTest {
 
         assertThat(path.takeReport().lateFrames).isEqualTo(0)
     }
+
+    @Test
+    fun `declined frames within the keyframe request interval ask for one keyframe only`() {
+        val path = VideoReceivePath(sink(accepts = false))
+
+        val first = path.onDatagram(keyframe(0), nowMs = 0)
+        val second = path.onDatagram(keyframe(1), nowMs = 10)
+
+        assertThat(listOf(first, second)).containsExactly(true, false)
+        assertThat(path.takeReport().lateFrames).isEqualTo(2)
+    }
 }
