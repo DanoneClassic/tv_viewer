@@ -5,18 +5,23 @@ import Foundation
 /// changes to it. A stream that fails, or cannot be built, is reported as `mirroringFailed`.
 /// Receiver reports adapt the running stream; a changed bitrate goes back to the session as
 /// `reconfigureRequested`, which sends STREAM_RECONFIGURE and comes back here as `setBitrate`.
+/// A receiver that cannot keep up with the pixel rate is reported as `pixelRateStepRequested`.
 actor MirroringRunner {
     private let factory: (any MirroringFactory)?
     private let inbound: AsyncStream<SenderEvent>.Continuation
+    private let clock: any MonotonicClock
     private var stream: (any MirroringStream)?
     private var adaptation: StreamAdaptation?
+    /// Lives across streams: a step restarts the stream, and the hold-off must outlast the restart.
+    private var overload = OverloadDetector()
     private var running: Task<Void, Never>?
     /// Forwards what the running stream announces (a lost audio path) to the session.
     private var watching: Task<Void, Never>?
 
-    init(factory: (any MirroringFactory)?, inbound: AsyncStream<SenderEvent>.Continuation) {
+    init(factory: (any MirroringFactory)?, inbound: AsyncStream<SenderEvent>.Continuation, clock: any MonotonicClock) {
         self.factory = factory
         self.inbound = inbound
+        self.clock = clock
     }
 
     /// `receiver` is the endpoint of the current control connection, `peer` the address it reached.
@@ -40,6 +45,8 @@ actor MirroringRunner {
             let made = try factory.makeStream(start, host: host, mediaPort: mediaPort)
             stream = made
             adaptation = StreamAdaptation(video: start.video)
+            // Each stream judges its own decoder from scratch; only the hold-off carries over.
+            overload = OverloadDetector(holdOffUntilMs: overload.holdOffUntilMs)
             running = Task { [inbound] in
                 do {
                     try await made.run()
@@ -66,8 +73,9 @@ actor MirroringRunner {
     }
 
     private func adapt(to report: ReceiverReport) {
-        guard let video = adaptation?.apply(report) else { return }
-        inbound.yield(.reconfigureRequested(video))
+        guard adaptation != nil else { return }
+        if let video = adaptation?.apply(report) { inbound.yield(.reconfigureRequested(video)) }
+        if overload.isOverloaded(after: report, atMs: clock.nowMs()) { inbound.yield(.pixelRateStepRequested) }
     }
 
     private func setBitrate(_ bitrate: Int) async {

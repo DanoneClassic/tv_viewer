@@ -8,7 +8,7 @@ public struct SenderSession: Sendable {
     let identity: SenderIdentity
     let trustStore: any TrustStore
     private let proofSigner: any PairingProofSigner
-    private let clock: any MonotonicClock
+    let clock: any MonotonicClock
     let reconnectPolicy: ReconnectPolicy
     private var network = NetworkChangeDetector()
 
