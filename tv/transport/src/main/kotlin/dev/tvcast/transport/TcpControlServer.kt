@@ -409,6 +409,7 @@ class TcpControlServer(
     private fun sendReport() {
         val report = media.takeReport() ?: return
         val measurements = media.takeMeasurements() ?: NOT_MEASURED
+        log.record(SessionLogLines.report(report, measurements))
         current?.send(report.toWireMessage(measurements))
         val rttMs = (mutableState.value as? SessionState.Streaming)?.rtt?.smoothedMs
         mutableMetrics.value = streamMetricsOf(report, measurements, rttMs)
