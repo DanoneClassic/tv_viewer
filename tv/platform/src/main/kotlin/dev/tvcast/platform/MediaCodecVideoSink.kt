@@ -3,6 +3,7 @@ package dev.tvcast.platform
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
+import dev.tvcast.domain.SessionLog
 import dev.tvcast.domain.VideoConfig
 import dev.tvcast.domain.VideoSize
 import dev.tvcast.protocol.DecoderFormat
@@ -26,7 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Threads: [offer] runs on the UDP receive thread, [setSurface] on the main thread, codec callbacks
  * on a dedicated handler thread. [lock] serialises the first two; the callbacks never take it.
  */
-class MediaCodecVideoSink : VideoSink {
+class MediaCodecVideoSink(private val log: SessionLog = SessionLog.Silent) : VideoSink {
     private val lock = Any()
 
     @Volatile
@@ -94,7 +95,7 @@ class MediaCodecVideoSink : VideoSink {
         session?.close()
         session = null
         val codec = AndroidDecoderCodec(checkNotNull(surface), Handler(checkNotNull(callbackThread).looper))
-        return DecoderSession(codec, format, timings, onVideoSize = { decodedSize.value = it }).also { session = it }
+        return DecoderSession(codec, format, timings, onVideoSize = { decodedSize.value = it }, log = log).also { session = it }
     }
 
     /** Releases the codec; the policy then waits for the next config frame. */
