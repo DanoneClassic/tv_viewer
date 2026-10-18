@@ -7,6 +7,10 @@ import Foundation
 /// because a lost P-frame would break decoding until the next keyframe.
 /// The run ends only by cancellation or failure; either way capture is stopped, the encoder
 /// released and the sender closed.
+///
+/// The keyframe hold-off (docs/protocol.md §5.4) runs on `clock`, the sender's monotonic clock,
+/// read when a KEYFRAME_REQUEST arrives and when an encoded frame comes out of the encoder. The
+/// frames' presentation times are not used for it: a static screen captures nothing, so they stop.
 public actor MirroringPipeline<Image: Sendable> {
     private let source: any ScreenSource<Image>
     private let encoder: any VideoEncoder<Image>
@@ -17,6 +21,7 @@ public actor MirroringPipeline<Image: Sendable> {
     private var keyframes = KeyframeScheduler()
     private var timestamps = RisingTimestamps()
     private var bitrate: Int
+    private let clock: any MonotonicClock
 
     /// `bitrate` is what `encoder` was set up with.
     public init(
@@ -25,7 +30,8 @@ public actor MirroringPipeline<Image: Sendable> {
         packetizer: any VideoPacketizing,
         sender: any MediaSender,
         capture: CaptureConfiguration,
-        bitrate: Int
+        bitrate: Int,
+        clock: any MonotonicClock
     ) {
         self.source = source
         self.encoder = encoder
@@ -33,6 +39,7 @@ public actor MirroringPipeline<Image: Sendable> {
         self.sender = sender
         self.capture = capture
         self.bitrate = bitrate
+        self.clock = clock
     }
 
     /// Runs until cancelled (throws CancellationError) or until a stage fails (throws its error).
@@ -50,10 +57,12 @@ public actor MirroringPipeline<Image: Sendable> {
         }
     }
 
-    /// KEYFRAME_REQUEST (docs/protocol.md §5.4). The latest frame is offered again, because a
-    /// static screen captures nothing new to carry the keyframe.
+    /// KEYFRAME_REQUEST (docs/protocol.md §5.4). Unless it falls within the hold-off after the
+    /// last IDR, the latest frame is offered again, because a static screen captures nothing new
+    /// to carry the keyframe.
     public func forceKeyframe() {
-        keyframes.request()
+        keyframes.request(atMs: clock.nowMs())
+        guard keyframes.forcesNextFrame else { return }
         sink.redeliverLatest()
     }
 
@@ -67,7 +76,7 @@ public actor MirroringPipeline<Image: Sendable> {
     private func encodeAndSend(_ captured: CapturedFrame<Image>) async throws {
         let frame = CapturedFrame(image: captured.image, presentationTimeUs: timestamps.stamp(captured.presentationTimeUs))
         guard let encoded = try await encoder.encode(frame, forceKeyframe: keyframes.forcesNextFrame) else { return }
-        keyframes.encoded(isKeyframe: encoded.isKeyframe)
+        keyframes.encoded(isKeyframe: encoded.isKeyframe, atMs: clock.nowMs())
         try await sender.send(try packetizer.datagrams(for: encoded))
     }
 
