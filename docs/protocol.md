@@ -134,7 +134,7 @@ The receiver sends all feedback over TCP. That keeps NAT and emulator setups sim
 
 ### 3.2 Video payload
 
-H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every keyframe the sender puts SPS and PPS before the IDR and sets `KEYFRAME|CODEC_CONFIG` on all of that frame's fragments. The encoder runs in real time with no B-frames (no reordering). A keyframe comes every **10 s** and also on request (a periodic IDR is the largest frame of the stream; recovery from loss does not wait for it but for `KEYFRAME_REQUEST`, §4.3).
+H.264 Annex-B (`00 00 00 01` start codes), one access unit per frame. On every keyframe the sender puts SPS and PPS before the IDR and sets `KEYFRAME|CODEC_CONFIG` on all of that frame's fragments. The encoder runs in real time with no B-frames (no reordering). A keyframe comes every **60 s** and also on request (a periodic IDR is the largest frame of the stream and, on a LAN, pure cost; recovery from loss does not wait for it but for `KEYFRAME_REQUEST`, §4.3). The sender asks its encoder to cap the bytes of any 100 ms window at twice the average bitrate, which bounds an IDR where the encoder honours it; the receiver must not rely on that cap.
 
 **Colour.** The stream is BT.709 primaries, BT.709 transfer, BT.709 matrix, **limited (video) range**. The SPS carries this in its VUI (`video_full_range_flag = 0`, `colour_description_present_flag = 1`, primaries/transfer/matrix = 1). The receiver also configures its decoder explicitly with BT.709 / limited range / SDR video, so a decoder that ignores the VUI does not show limited range as full range (washed-out blacks).
 
