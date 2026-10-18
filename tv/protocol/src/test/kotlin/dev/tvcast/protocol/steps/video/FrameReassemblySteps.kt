@@ -39,6 +39,11 @@ class FrameReassemblySteps {
         fragmentArrivesAt(index, frameId, fragmentCounts.getValue(frameId), atMs)
     }
 
+    @When("fragments of frame {long} with fragmentCount {int} arrive one per millisecond from time {long} ms")
+    fun fragmentsArriveOnePerMillisecond(frameId: Long, fragmentCount: Int, startMs: Long) {
+        for (index in 0 until fragmentCount) fragmentArrivesAt(index, frameId, fragmentCount, startMs + index)
+    }
+
     @When("time advances to {long} ms with no other fragments arriving")
     fun timeAdvances(toMs: Long) {
         nowMs = toMs
