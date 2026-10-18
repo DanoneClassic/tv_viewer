@@ -1,4 +1,5 @@
 import CastDomain
+import CastProtocol
 import Foundation
 import Network
 
@@ -26,7 +27,8 @@ enum UDPMediaSetup {
 }
 
 /// The `MediaSender` adapter: one UDP flow to the receiver's media port (T4.3). A frame's
-/// datagrams go out as one batch; `send` returns once the last one was handed to the network.
+/// datagrams go out in batches paced by `SendSchedule` (a large IDR in one burst overruns
+/// access-point queues); `send` returns once the last one was handed to the network.
 /// Unchecked Sendable: `closed` is only touched under `lock`; NWConnection is thread-safe.
 public final class UDPMediaSender: MediaSender, @unchecked Sendable {
     private let connection: NWConnection
@@ -44,23 +46,38 @@ public final class UDPMediaSender: MediaSender, @unchecked Sendable {
     }
 
     public func send(_ datagrams: [Data]) async throws {
-        guard let last = datagrams.last else { return }
+        let chunks = SendSchedule.chunks(count: datagrams.count)
+        guard let final = chunks.last else { return }
         guard !lock.withLock({ closed }) else { throw MediaSenderError.closed }
         // A connection still waiting for a network path never completes the send; cancelling
         // the stream cancels the connection, which completes it with an error.
-        let error = await withTaskCancellationHandler {
-            await withCheckedContinuation { (done: CheckedContinuation<NWError?, Never>) in
-                connection.batch {
-                    for datagram in datagrams.dropLast() {
-                        connection.send(content: datagram, completion: .idempotent)
-                    }
-                    connection.send(content: last, completion: .contentProcessed { done.resume(returning: $0) })
-                }
+        try await withTaskCancellationHandler {
+            for chunk in chunks.dropLast() {
+                connection.batch { sendIdempotent(datagrams[chunk]) }
+                try await Task.sleep(for: SendSchedule.pauseBetweenChunks)
+            }
+            if let error = await sendAwaitingLast(datagrams[final]), !UDPMediaSetup.isTransient(error) {
+                throw error
             }
         } onCancel: {
             self.close()
         }
-        if let error, !UDPMediaSetup.isTransient(error) { throw error }
+    }
+
+    private func sendIdempotent(_ datagrams: ArraySlice<Data>) {
+        for datagram in datagrams {
+            connection.send(content: datagram, completion: .idempotent)
+        }
+    }
+
+    /// Sends `datagrams` as one batch and waits until the last one was processed.
+    private func sendAwaitingLast(_ datagrams: ArraySlice<Data>) async -> NWError? {
+        await withCheckedContinuation { (done: CheckedContinuation<NWError?, Never>) in
+            connection.batch {
+                sendIdempotent(datagrams.dropLast())
+                connection.send(content: datagrams.last, completion: .contentProcessed { done.resume(returning: $0) })
+            }
+        }
     }
 
     public func close() {
