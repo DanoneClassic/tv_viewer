@@ -94,7 +94,7 @@ struct AudioMirroringStreamTests {
         let stream = AudioMirroringStream(
             video: MirroringPipeline<Int>(
                 source: source, encoder: encoder, packetizer: FakeVideoPacketizer(), sender: sender,
-                capture: capture, bitrate: 12_000_000, clock: FakeClock()),
+                capture: capture, bitrate: 12_000_000, clock: FakeSleepingClock()),
             audio: AudioPipeline(
                 source: audioSource, packetizer: FakeAudioPacketizer(), sender: sender,
                 capture: AudioCaptureConfiguration(for: AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2))))

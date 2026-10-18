@@ -13,7 +13,7 @@ private struct Rig {
     let source: FakeScreenSource
     let encoder = FakeVideoEncoder()
     let sender = FakeMediaSender()
-    let clock = FakeClock()
+    let clock = FakeSleepingClock()
     let pipeline: MirroringPipeline<Int>
 
     init(source: FakeScreenSource = FakeScreenSource(), packetizer: FakeVideoPacketizer = FakeVideoPacketizer()) {
@@ -35,6 +35,16 @@ private struct Rig {
         source.deliver(image, atUs: time)
         return await sender.nextBatch()
     }
+}
+
+/// Polls until `clock` has `count` pending sleeps; false if it never does within a second.
+private func waitForPendingSleeps(_ clock: FakeSleepingClock, toBe count: Int) async -> Bool {
+    for _ in 0..<1_000 {
+        if clock.pendingSleeps == count { return true }
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+    return false
 }
 
 /// The error `task` ended with, or nil if it returned.
@@ -99,21 +109,69 @@ struct MirroringPipelineTests {
         task.cancel()
     }
 
-    /// docs/protocol.md §5.4: a request within the hold-off after the IDR went out is ignored;
-    /// nothing is encoded again for it and the next captured frame is a P-frame.
-    @Test func aKeyframeRequestSoonAfterAnIDRIsIgnored() async {
+    /// docs/protocol.md §5.4: a request inside the hold-off is deferred; when the hold-off ends the
+    /// latest captured frame is encoded as the IDR, even when the screen captured nothing new.
+    @Test(arguments: try ExamplesTable.load(
+        feature: "sender/keyframe_requests",
+        outline: "at the end of the hold-off the latest captured frame is encoded as the IDR"))
+    func aDeferredRequestEncodesTheLatestFrameAsAnIDRWhenTheHoldOffEnds(row: ExampleRow) async throws {
         let rig = Rig()
         let task = await rig.run()
         _ = await rig.send(1, atUs: 1_000)
         _ = await rig.encoder.nextCall()
-        rig.clock.advance(byMs: KeyframeScheduler.defaultHoldOffMs - 1)
-
+        rig.clock.set(ms: 100)
         await rig.pipeline.forceKeyframe()
+
+        var heldOff: [FakeVideoEncoder.Call?] = []
+        for image in try row.intList("capturedDuringHoldOff") {
+            _ = await rig.send(image, atUs: Int64(image) * 1_000)
+            heldOff.append(await rig.encoder.nextCall())
+        }
+        rig.clock.set(ms: 600)
+        let forced = await rig.encoder.nextCall()
+
+        #expect(heldOff.allSatisfy { $0?.forced == false })
+        #expect(forced?.image == (try row.int("forcedFrame")))
+        #expect(forced?.forced == true)
+        task.cancel()
+    }
+
+    /// Several requests inside one hold-off give exactly one forced IDR, at its end.
+    @Test func requestsInsideTheHoldOffForceExactlyOneIDR() async {
+        let rig = Rig()
+        let task = await rig.run()
+        _ = await rig.send(1, atUs: 1_000)
+        _ = await rig.encoder.nextCall()
+        rig.clock.set(ms: 100)
+        await rig.pipeline.forceKeyframe()
+        rig.clock.set(ms: 300)
+        await rig.pipeline.forceKeyframe()
+
+        rig.clock.set(ms: 600)
+        let forced = await rig.encoder.nextCall()
+        _ = await rig.sender.nextBatch()
         _ = await rig.send(2, atUs: 2_000)
         let next = await rig.encoder.nextCall()
 
+        #expect(forced?.forced == true)
         #expect(next == FakeVideoEncoder.Call(image: 2, presentationTimeUs: 2_000, forced: false))
         task.cancel()
+    }
+
+    /// However the run ends, no hold-off timer is left behind.
+    @Test func endingTheRunCancelsADeferredKeyframe() async {
+        let rig = Rig()
+        let task = await rig.run()
+        _ = await rig.send(1, atUs: 1_000)
+        rig.clock.set(ms: 100)
+        await rig.pipeline.forceKeyframe()
+        let pendingBefore = await waitForPendingSleeps(rig.clock, toBe: 1)
+
+        task.cancel()
+        _ = await failure(of: task)
+
+        #expect(pendingBefore)
+        #expect(await waitForPendingSleeps(rig.clock, toBe: 0))
     }
 
     /// The hold-off counts from when the IDR came out of the encoder, not from when it was asked for.
