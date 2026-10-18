@@ -320,7 +320,9 @@ class TcpControlServer(
         var notice: ReceiverNotice? = null
         var next: SessionEvent? = event
         while (next != null) {
+            SessionLogLines.stream(next)?.let(log::record)
             val transition = session.transition(state, next, clock.nowMs(), backoff, presence)
+            SessionLogLines.transition(state, transition.state)?.let(log::record)
             state = transition.state
             backoff = transition.backoff
             presence = transition.presence
