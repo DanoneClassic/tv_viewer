@@ -64,9 +64,16 @@ struct SessionDriverPixelRateTests {
             return start.video
         }
 
-        /// Three late reports; then a PING, so that whatever they caused has been handled.
+        /// Late reports, each handled before the next one arrives.
         mutating func lateReports(_ count: Int = 3) async {
             for _ in 0..<count { await receive(.receiverReportReceived(late)) }
+        }
+
+        /// Late reports that must not step: a PING after them is handled after any step they asked
+        /// for, so the frames sent by then show it. Only for that case: waiting for the PING would
+        /// skip the `startRequested` of a restart.
+        mutating func lateReportsWithoutStep() async {
+            await lateReports()
             await receive(.pingReceived(t: 1))
         }
 
@@ -93,7 +100,7 @@ struct SessionDriverPixelRateTests {
         _ = await rig.started()
 
         rig.clock.advance(byMs: 9_999)
-        await rig.lateReports()
+        await rig.lateReportsWithoutStep()
         #expect(rig.stops == 1)
 
         rig.clock.advance(byMs: 1)
@@ -107,7 +114,7 @@ struct SessionDriverPixelRateTests {
         var rig = Rig(rungs: ["tv-1": 2])
         #expect(await rig.stream() == video(1280, 720, fps: 30, bitrate: 2_666_666))
 
-        await rig.lateReports()
+        await rig.lateReportsWithoutStep()
 
         #expect(rig.stops == 0)
         #expect(rig.factory.streams.count == 1)
