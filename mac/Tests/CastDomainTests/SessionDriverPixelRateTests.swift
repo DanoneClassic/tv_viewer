@@ -20,9 +20,12 @@ struct SessionDriverPixelRateTests {
         let factory = FakeMirroringFactory()
         let settings: StreamSettings
         let driver: SessionDriver
+        let planned: Bool
         var updates: AsyncStream<SessionUpdate>.AsyncIterator
 
-        init(rungs: [String: Int] = [:]) {
+        /// Without `planned` the driver has no planner and the test starts the stream itself.
+        init(rungs: [String: Int] = [:], planned: Bool = true) {
+            self.planned = planned
             var preferences = StreamPreferences(profile: .lowLatency, audioEnabled: false, displayId: nil, matchTV: false)
             preferences.pixelRateRungs = rungs
             settings = StreamSettings(store: InMemoryPreferencesStore(preferences))
@@ -30,7 +33,7 @@ struct SessionDriverPixelRateTests {
                 identity: Fixture.identity, trustStore: InMemoryTrustStore(), proofSigner: FakePairingProofSigner(), clock: clock)
             let autoStart = StreamAutoStart(settings: settings, display: FakeCaptureDisplay(Resolution(width: 1920, height: 1080)))
             driver = SessionDriver(
-                session: session, connector: connector, trustSaver: FakeTrustSaver(), mirroring: factory, autoStart: autoStart)
+                session: session, connector: connector, trustSaver: FakeTrustSaver(), mirroring: factory, autoStart: planned ? autoStart : nil)
             updates = driver.updates.makeAsyncIterator()
         }
 
@@ -53,6 +56,7 @@ struct SessionDriverPixelRateTests {
             await next { $0.event == .connectRequested(Fixture.tv) }
             await receive(.connectionEstablished)
             await receive(.helloAckReceived(Fixture.ack(.ok)))
+            if !planned { driver.submit(.startRequested(Fixture.config)) }
             return await started()
         }
 
@@ -119,5 +123,16 @@ struct SessionDriverPixelRateTests {
         #expect(rig.stops == 0)
         #expect(rig.factory.streams.count == 1)
         #expect(rig.settings.preferences.pixelRateRungs == ["tv-1": 2])
+    }
+
+    /// Only the planner knows the rungs; a driver without one keeps the stream it was given.
+    @Test func withoutAPlannerAnOverloadChangesNothing() async {
+        var rig = Rig(planned: false)
+        #expect(await rig.stream() == Fixture.video)
+
+        await rig.lateReportsWithoutStep()
+
+        #expect(rig.stops == 0)
+        #expect(rig.factory.streams.count == 1)
     }
 }
