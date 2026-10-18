@@ -38,24 +38,43 @@ public struct StreamAutoStart: Sendable {
     public func event(for link: LiveLink) -> SenderEvent {
         let preferences = settings.preferences
         if preferences.matchTV { match(link.receiver.display, preferences.profile) } else { matcher?.restore() }
-        guard let video = negotiate(for: link.receiver, profile: preferences.profile) else { return .mirroringFailed }
+        guard let ladder = ladder(for: link.receiver, profile: preferences.profile) else { return .mirroringFailed }
+        let rung = min(preferences.pixelRateRungs[link.receiver.deviceId] ?? 0, ladder.count - 1)
         let playsPcm = link.receiver.audioCodecs.contains(Self.pcm.codec)
         return .startRequested(StreamStart(
-            video: video, audio: preferences.audioEnabled && playsPcm ? Self.pcm : nil,
+            video: ladder[rung], audio: preferences.audioEnabled && playsPcm ? Self.pcm : nil,
             fit: preferences.fillScreen ? .crop : .stretch))
+    }
+
+    /// Remembers the next lower pixel-rate rung for the receiver on `link` (docs/protocol.md §5.1);
+    /// false when it is already on the lowest one or its stream cannot be planned. The receiver's
+    /// deviceId is the key, so a TV found again by another address keeps its rung.
+    @discardableResult
+    public func stepDown(for link: LiveLink) -> Bool {
+        let receiverId = link.receiver.deviceId
+        guard let ladder = ladder(for: link.receiver, profile: settings.preferences.profile) else { return false }
+        var stepped = false
+        settings.update { preferences in
+            let next = (preferences.pixelRateRungs[receiverId] ?? 0) + 1
+            guard next < ladder.count else { return }
+            preferences.pixelRateRungs[receiverId] = next
+            stepped = true
+        }
+        return stepped
     }
 
     private func match(_ tv: DisplayMode, _ profile: StreamProfile) {
         matcher?.match(tv: Resolution(width: tv.width, height: tv.height), limit: profile.maxResolution)
     }
 
-    private func negotiate(for receiver: ReceiverInfo, profile: StreamProfile) -> StreamConfig? {
-        guard let mac = display.pixelSize() else { return nil }
-        return try? StreamConfigNegotiator.negotiate(
-            tvDisplay: Resolution(width: receiver.display.width, height: receiver.display.height),
-            tvVideoCodecs: receiver.videoCodecs,
-            macDisplay: mac,
-            profile: profile)
+    /// The negotiated stream and the pixel-rate rungs below it.
+    private func ladder(for receiver: ReceiverInfo, profile: StreamProfile) -> [StreamConfig]? {
+        let tv = Resolution(width: receiver.display.width, height: receiver.display.height)
+        guard let mac = display.pixelSize(),
+              let negotiated = try? StreamConfigNegotiator.negotiate(
+                tvDisplay: tv, tvVideoCodecs: receiver.videoCodecs, macDisplay: mac, profile: profile)
+        else { return nil }
+        return StreamConfigNegotiator.ladder(from: negotiated, tv: tv)
     }
 }
 
