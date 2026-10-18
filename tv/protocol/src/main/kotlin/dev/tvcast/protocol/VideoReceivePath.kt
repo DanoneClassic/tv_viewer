@@ -58,6 +58,9 @@ class VideoReceivePath(
     /** Late and stale frames already reported. */
     private var reportedDiscards = 0L
 
+    /** Frames the sink declined with a surface to render to, not yet reported. */
+    private var declinedFrames = 0L
+
     /** Handles one datagram received at [nowMs]; true when KEYFRAME_REQUEST should be sent now. */
     fun onDatagram(datagram: ByteArray, nowMs: Long): Boolean {
         val packet = (MediaPacket.decode(datagram) as? MediaDecodeResult.Ok)?.packet ?: return false
@@ -70,8 +73,14 @@ class VideoReceivePath(
         if (!sink.canRender) return false
         val admitted = gate.admit(outcome, nowMs)
         val frame = admitted.frame ?: return admitted.sendKeyframeRequest
-        val declinedRequest = !sink.offer(frame) && sink.canRender && gate.onFrameLost(nowMs)
+        val declinedRequest = !sink.offer(frame) && sink.canRender && onDeclined(nowMs)
         return admitted.sendKeyframeRequest || declinedRequest
+    }
+
+    /** A declined frame is late for the sender's bitrate control too, or it would see a clean link. */
+    private fun onDeclined(nowMs: Long): Boolean {
+        declinedFrames++
+        return gate.onFrameLost(nowMs)
     }
 
     /** A video surface appeared (docs/protocol.md §4.9); true when KEYFRAME_REQUEST should be sent now. */
@@ -81,8 +90,9 @@ class VideoReceivePath(
     fun takeReport(): VideoReport {
         val discards = reassembler.lateFrames + reassembler.staleFrames
         val packets = loss.takeReport()
-        val report = VideoReport(packets.received, packets.lost, discards - reportedDiscards)
+        val report = VideoReport(packets.received, packets.lost, discards - reportedDiscards + declinedFrames)
         reportedDiscards = discards
+        declinedFrames = 0
         return report
     }
 
