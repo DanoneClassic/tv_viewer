@@ -1,6 +1,7 @@
 package dev.tvcast.transport
 
 import dev.tvcast.domain.AudioConfig
+import dev.tvcast.domain.SessionLog
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.VideoConfig
 import dev.tvcast.protocol.AudioReceivePath
@@ -55,6 +56,7 @@ class UdpMediaReceiver(
     private val port: Int = 0,
     private val address: InetAddress? = null,
     private val clock: MonotonicClock = SystemMonotonicClock(),
+    private val log: SessionLog = SessionLog.Silent,
 ) : MediaPipeline {
     /** The stream being received, or null; written only by [start] and [stop]. */
     @Volatile

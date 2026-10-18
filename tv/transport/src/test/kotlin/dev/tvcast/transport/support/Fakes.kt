@@ -102,7 +102,23 @@ class RecordingSessionLog : dev.tvcast.domain.SessionLog {
 
     val lines: List<String> get() = recorded
 
+    /** Lines written with [debug] / [warn], in order; they are in [lines] too. */
+    val debugLines: List<String> get() = debugged
+    val warnLines: List<String> get() = warned
+    private val debugged = CopyOnWriteArrayList<String>()
+    private val warned = CopyOnWriteArrayList<String>()
+
     override fun record(line: String) {
         recorded += line
+    }
+
+    override fun debug(line: String) {
+        debugged += line
+        record(line)
+    }
+
+    override fun warn(line: String) {
+        warned += line
+        record(line)
     }
 }
