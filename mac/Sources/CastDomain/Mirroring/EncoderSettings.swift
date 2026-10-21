@@ -23,8 +23,11 @@ public struct RateControl: Sendable, Equatable {
     public let dataRateLimits: [DataRateLimit]
 
     /// 1.5 × the average within any second, so a scene cut does not starve; 2 × the average
-    /// within any 100 ms, which bounds an IDR: a full-quality 1080p IDR in one burst is more than
-    /// a slow TV decoder and its 100 ms reassembly window (§4.5) can take.
+    /// within any 100 ms, meant to bound an IDR: a full-quality 1080p IDR in one burst is more
+    /// than a slow TV decoder and its 100 ms reassembly window (§4.5) can take. The 100 ms window
+    /// bounds an IDR only where the encoder honours it: VideoToolbox's low-latency rate control
+    /// ignores it (VTH264EncoderKeyframeSizeTests), so there sender pacing (SendSchedule) and the
+    /// keyframe hold-off are what protect the TV.
     public init(bitrate: Int) {
         let bytesPerSecond = bitrate / 8
         self.init(
