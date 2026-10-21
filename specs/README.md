@@ -29,6 +29,7 @@ The executable specification shared by `mac/` and `tv/`. See the `gherkin-specs`
 | §2.2 `RECEIVER_REPORT` counts (since the previous report) | `features/receiver/loss_tracking.feature`, `features/receiver/video_receive_path.feature` |
 | §4.6 Audio jitter buffer | `features/receiver/audio_jitter_buffer.feature` |
 | §5.1 Adaptive bitrate (AIMD) | `features/sender/bitrate_control.feature` |
+| §5.1 Pixel-rate adaptation (overload detection, ladder) | `features/sender/pixel_rate_adaptation.feature` |
 | §5.3 Resolution negotiation | `features/sender/stream_config.feature` |
 | `docs/architecture.md` SenderSession | `features/session/sender_session.feature` |
 | `docs/architecture.md` ReceiverSession | `features/session/receiver_session.feature` |

@@ -1,5 +1,19 @@
 import CastDomain
 import Testing
+import TestSupport
+
+private func rows(_ outline: String) -> [ExampleRow] {
+    (try? ExamplesTable.load(feature: "sender/pixel_rate_adaptation", outline: outline)) ?? []
+}
+
+/// "1,0,1" -> [1, 0, 1]; "none" -> [].
+private func ints(_ cell: String?) -> [Int] {
+    guard let cell, cell != "none" else { return [] }
+    return cell.split(separator: ",").compactMap { Int($0) }
+}
+
+/// The spec numbers reports from 1; the detector helper below returns 0-based positions.
+private func positions(_ cell: String?) -> [Int] { ints(cell).map { $0 - 1 } }
 
 /// One report a second, from 1 s on; `late` and `decode` give each report's lateFrames and decodeMs.
 private func reports(late: [Int] = [], decode: [Int] = [], received: Int = 100) -> [(Int64, ReceiverReport)] {
@@ -22,47 +36,34 @@ private func overloads(_ fed: [(Int64, ReceiverReport)], _ sut: OverloadDetector
 /// docs/protocol.md §5.1 "Pixel-rate adaptation": a receiver that cannot keep up with the pixel
 /// rate declines frames (lateFrames) or decodes ever slower (decodeMs); either asks for a lower rung.
 @Suite struct OverloadDetectorTests {
-    @Test(arguments: [
-        ([1, 1, 0, 0, 0, 0], [Int]()),
-        ([1, 1, 1], [2]),
-        ([1, 0, 1, 0, 1], [4]),
-        ([0, 3, 0, 5, 0, 0, 1], []),
-        ([1, 0, 0, 0, 0, 1, 1], []),
-        ([0, 0, 0, 0, 0, 0, 0], []),
-    ])
-    func lateFramesInThreeOfTheLastFiveReportsAreAnOverload(late: [Int], expected: [Int]) {
-        #expect(overloads(reports(late: late)) == expected)
+    @Test(arguments: rows("late frames in the last five reports decide the overload"))
+    func lateFramesInThreeOfTheLastFiveReportsAreAnOverload(row: ExampleRow) {
+        #expect(overloads(reports(late: ints(row["lateFrames"]))) == positions(row["overloadedAfter"]))
     }
 
-    @Test(arguments: [
-        ([10, 19, 19, 19, 19], [Int]()),
-        ([10, 20, 20, 20], [3]),
-        ([10, 20, 20, 10, 20, 20], []),
-        ([10, 20, 20, 15, 20, 20, 20], [6]),
-        ([20, 10, 20, 20, 20], [4]),
-        ([10, 20, 20, 0, 20, 20], []),
-        ([0, 10, 20, 20, 20], [4]),
-    ])
-    func decodingTwiceAsSlowAsTheStreamsBestForThreeReportsInARowIsAnOverload(decode: [Int], expected: [Int]) {
-        #expect(overloads(reports(decode: decode)) == expected)
+    @Test(arguments: rows("a streak of slow decodes decides the overload"))
+    func decodingTwiceAsSlowAsTheStreamsBestForThreeReportsInARowIsAnOverload(row: ExampleRow) {
+        #expect(overloads(reports(decode: ints(row["decodeMs"]))) == positions(row["overloadedAfter"]))
     }
 
     /// A report without received packets says nothing about the decoder's best.
-    @Test func theBestDecodeTimeOnlyCountsReportsThatReceivedVideo() {
-        var fed = reports(decode: [5], received: 0)
-        fed += reports(decode: [10, 10, 10, 10]).map { ($0.0 + 1_000, $0.1) }
+    @Test(arguments: rows("the best decodeMs counts only reports that received video"))
+    func theBestDecodeTimeOnlyCountsReportsThatReceivedVideo(row: ExampleRow) {
+        var fed = reports(decode: ints(row["emptyDecodeMs"]), received: 0)
+        fed += reports(decode: ints(row["decodeMs"])).map { ($0.0 + 1_000, $0.1) }
 
-        #expect(overloads(fed) == [])
+        #expect(overloads(fed) == positions(row["overloadedAfter"]))
     }
 
-    @Test(arguments: [(Int64(9_900), false), (10_000, true)])
-    func noStepIsAskedForBeforeTheHoldOffEnds(at time: Int64, overloaded: Bool) {
+    @Test(arguments: rows("the hold-off boundary"))
+    func noStepIsAskedForBeforeTheHoldOffEnds(row: ExampleRow) throws {
+        let time = try #require(Int64(row["atMs"] ?? ""))
         var sut = OverloadDetector(holdOffUntilMs: 10_000)
         let late = ReceiverReport(received: 100, lost: 0, lateFrames: 2)
         _ = sut.isOverloaded(after: late, atMs: time - 2_000)
         _ = sut.isOverloaded(after: late, atMs: time - 1_000)
 
-        #expect(sut.isOverloaded(after: late, atMs: time) == overloaded)
+        #expect(sut.isOverloaded(after: late, atMs: time) == (row["overloaded"] == "true"))
     }
 
     @Test func anOverloadHoldsFurtherStepsOffForTenSeconds() {
