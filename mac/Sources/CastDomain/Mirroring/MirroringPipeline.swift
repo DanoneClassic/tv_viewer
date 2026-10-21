@@ -9,8 +9,9 @@ import Foundation
 /// released and the sender closed.
 ///
 /// The keyframe hold-off (docs/protocol.md §5.4) runs on `clock`, the sender's monotonic clock,
-/// read when a KEYFRAME_REQUEST arrives and when an encoded frame comes out of the encoder. The
-/// frames' presentation times are not used for it: a static screen captures nothing, so they stop.
+/// read when a KEYFRAME_REQUEST arrives and when an encoded frame comes out of the encoder, and
+/// slept on until a deferred keyframe is due. The frames' presentation times are not used for
+/// it: a static screen captures nothing, so they stop.
 public actor MirroringPipeline<Image: Sendable> {
     private let source: any ScreenSource<Image>
     private let encoder: any VideoEncoder<Image>
@@ -21,7 +22,8 @@ public actor MirroringPipeline<Image: Sendable> {
     private var keyframes = KeyframeScheduler()
     private var timestamps = RisingTimestamps()
     private var bitrate: Int
-    private let clock: any MonotonicClock
+    private let clock: any SleepingClock
+    private var deferredKeyframe: Task<Void, Never>?
 
     /// `bitrate` is what `encoder` was set up with.
     public init(
@@ -31,7 +33,7 @@ public actor MirroringPipeline<Image: Sendable> {
         sender: any MediaSender,
         capture: CaptureConfiguration,
         bitrate: Int,
-        clock: any MonotonicClock
+        clock: any SleepingClock
     ) {
         self.source = source
         self.encoder = encoder
@@ -57,12 +59,15 @@ public actor MirroringPipeline<Image: Sendable> {
         }
     }
 
-    /// KEYFRAME_REQUEST (docs/protocol.md §5.4). Unless it falls within the hold-off after the
-    /// last IDR, the latest frame is offered again, because a static screen captures nothing new
-    /// to carry the keyframe.
+    /// KEYFRAME_REQUEST (docs/protocol.md §5.4). The latest frame is offered again, because a
+    /// static screen captures nothing new to carry the keyframe: at once, or when the hold-off
+    /// after the last IDR ends.
     public func forceKeyframe() {
-        guard keyframes.request(atMs: clock.nowMs()) == .now else { return }
-        sink.redeliverLatest()
+        switch keyframes.request(atMs: clock.nowMs()) {
+        case .now: sink.redeliverLatest()
+        case .deferred(let untilMs): deferKeyframe(untilMs: untilMs)
+        case .alreadyDeferred: break
+        }
     }
 
     /// A new bitrate from the AIMD controller, applied to the running encoder.
@@ -79,7 +84,20 @@ public actor MirroringPipeline<Image: Sendable> {
         try await sender.send(try packetizer.datagrams(for: encoded))
     }
 
+    private func deferKeyframe(untilMs: Int64) {
+        deferredKeyframe = Task { [clock] in
+            guard (try? await clock.sleep(untilMs: untilMs)) != nil else { return }
+            await self.holdOffEnded()
+        }
+    }
+
+    private func holdOffEnded() {
+        keyframes.holdOffEnded()
+        sink.redeliverLatest()
+    }
+
     private func release() async {
+        deferredKeyframe?.cancel()
         await source.stop()
         sink.finish()
         encoder.invalidate()
