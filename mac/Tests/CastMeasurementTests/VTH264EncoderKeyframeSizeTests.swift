@@ -67,14 +67,14 @@ private func keyframeSize(rate: RateControl?) async throws -> Int {
 /// VideoToolbox accepts `DataRateLimits` (status 0) but ignores it, the one-second and the
 /// 100 ms window alike; the IDR is byte-identical with and without. The 100 ms window stays
 /// configured for encoders that honour it, and the periodic IDR was made rare instead (§3.2).
-/// This measurement prints both sizes and pins only that the window never makes an IDR larger.
+/// This measurement pins only that the window never makes an IDR larger; the sizes are in the
+/// expectation's message when it fails. Run it with `make measure-mac`.
 @Suite(.serialized, .timeLimit(.minutes(1))) struct VTH264EncoderKeyframeSizeTests {
     @Test func theHundredMillisecondWindowNeverEnlargesTheKeyframe() async throws {
         let unbounded = try await keyframeSize(rate: oneSecondCapOnly)
         let bounded = try await keyframeSize(rate: nil)
 
-        print("IDR 1080p60 @ 12 Mbps, noise: one-second cap only = \(unbounded) B, with 100 ms window = \(bounded) B")
         #expect(bounded > 0)
-        #expect(bounded <= unbounded)
+        #expect(bounded <= unbounded, "IDR 1080p60 @ 12 Mbps, noise: one-second cap only = \(unbounded) B, with 100 ms window = \(bounded) B")
     }
 }

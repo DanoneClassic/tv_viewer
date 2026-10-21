@@ -17,7 +17,7 @@ BASE    ?= main
 CHANGED_OUT ?= reports/changed.json
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate gate-changed \
-        tasks tasks-check next brief verdict merge-task mac-app mac-dmg tv-apk tv-release emu-up emu-link tv-install interop
+        tasks tasks-check next brief verdict merge-task mac-app mac-dmg tv-apk tv-release emu-up emu-link tv-install interop measure-mac
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
@@ -26,7 +26,7 @@ test-tools:
 	@$(QUIET) --name test-tools --parser pytest -- $(PY) -m pytest -q tools
 
 test-mac:
-	@if [ -f mac/Package.swift ]; then $(QUIET) --name test-mac --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests; else echo "mac/: no package yet"; fi
+	@if [ -f mac/Package.swift ]; then $(QUIET) --name test-mac --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests --skip CastMeasurementTests; else echo "mac/: no package yet"; fi
 
 test-tv:
 	@if [ -x tv/gradlew ]; then $(QUIET) --name test-tv --parser gradle --junit-glob 'tv/*/build/test-results/test/*.xml' -- $(GRADLE_Q) test; else echo "tv/: no gradle project yet"; fi
@@ -54,7 +54,7 @@ crap: crap-mac crap-tv
 
 crap-mac:
 	@if [ -f mac/Package.swift ]; then \
-	  $(QUIET) --name crap-mac-test --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests && \
+	  $(QUIET) --name crap-mac-test --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests --skip CastMeasurementTests && \
 	  $(PY) -m tools.crap swift --package mac --out reports/crap/mac ; \
 	else echo "mac/: skip"; fi
 
@@ -126,3 +126,7 @@ tv-install:
 ## Needs a JVM and the Mac keychain; the interop tests are skipped from `make test` (they fail without the CLI).
 interop:
 	tools/interop/run.sh
+
+## Hardware encoder measurements (VideoToolbox); they report sizes and are skipped from `make test`.
+measure-mac:
+	swift test --package-path mac --filter CastMeasurementTests
