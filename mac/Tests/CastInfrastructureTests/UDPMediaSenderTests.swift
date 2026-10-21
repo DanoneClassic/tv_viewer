@@ -118,8 +118,9 @@ private func bytes(_ count: Int, seed: UInt8) -> Data {
         #expect(try await receiver.receive(200) == datagrams)
     }
 
-    /// A frame of up to 64 datagrams goes out in one burst, without a pause.
-    @Test func aSmallFrameIsNotPaced() async throws {
+    /// A frame of exactly one chunk arrives whole and in order. That it leaves without a pause
+    /// is SendSchedule's (one chunk, SendScheduleTests); timing it here would be flaky on CI.
+    @Test func aFrameOfOneFullChunkArrivesWholeAndInOrder() async throws {
         let receiver = try UDPLoopbackReceiver()
         let sender = UDPMediaSender(host: "127.0.0.1", port: receiver.port)
         defer { sender.close() }
