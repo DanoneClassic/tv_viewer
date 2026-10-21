@@ -1,0 +1,104 @@
+{
+  "description": "Sender pacing of one frame's datagrams, docs/protocol.md (sender paces large frames): the datagrams leave in order, in chunks of at most 64, consecutive chunks about 1 ms apart. 'chunkSizes' lists the size of each chunk in order.",
+  "cases": [
+    {
+      "name": "0 datagrams -> chunks of []",
+      "input": {
+        "datagramCount": 0
+      },
+      "expected": {
+        "maxDatagramsPerChunk": 64,
+        "pauseBetweenChunksMs": 1,
+        "chunkSizes": []
+      }
+    },
+    {
+      "name": "1 datagrams -> chunks of [1]",
+      "input": {
+        "datagramCount": 1
+      },
+      "expected": {
+        "maxDatagramsPerChunk": 64,
+        "pauseBetweenChunksMs": 1,
+        "chunkSizes": [
+          1
+        ]
+      }
+    },
+    {
+      "name": "64 datagrams -> chunks of [64]",
+      "input": {
+        "datagramCount": 64
+      },
+      "expected": {
+        "maxDatagramsPerChunk": 64,
+        "pauseBetweenChunksMs": 1,
+        "chunkSizes": [
+          64
+        ]
+      }
+    },
+    {
+      "name": "65 datagrams -> chunks of [64, 1]",
+      "input": {
+        "datagramCount": 65
+      },
+      "expected": {
+        "maxDatagramsPerChunk": 64,
+        "pauseBetweenChunksMs": 1,
+        "chunkSizes": [
+          64,
+          1
+        ]
+      }
+    },
+    {
+      "name": "128 datagrams -> chunks of [64, 64]",
+      "input": {
+        "datagramCount": 128
+      },
+      "expected": {
+        "maxDatagramsPerChunk": 64,
+        "pauseBetweenChunksMs": 1,
+        "chunkSizes": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "name": "129 datagrams -> chunks of [64, 64, 1]",
+      "input": {
+        "datagramCount": 129
+      },
+      "expected": {
+        "maxDatagramsPerChunk": 64,
+        "pauseBetweenChunksMs": 1,
+        "chunkSizes": [
+          64,
+          64,
+          1
+        ]
+      }
+    },
+    {
+      "name": "400 datagrams -> chunks of [64, 64, 64, 64, 64, 64, 16]",
+      "input": {
+        "datagramCount": 400
+      },
+      "expected": {
+        "maxDatagramsPerChunk": 64,
+        "pauseBetweenChunksMs": 1,
+        "chunkSizes": [
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          16
+        ]
+      }
+    }
+  ]
+}

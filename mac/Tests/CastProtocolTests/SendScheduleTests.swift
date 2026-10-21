@@ -1,25 +1,27 @@
 import Testing
 import CastProtocol
+import TestSupport
 
 @Suite
 struct SendScheduleTests {
     /// A frame of up to 64 datagrams leaves in one burst; a larger one (an IDR) in chunks of 64,
     /// so it does not overrun the access point's queue at once.
-    @Test(arguments: [
-        (0, [Range<Int>]()),
-        (1, [0..<1]),
-        (64, [0..<64]),
-        (65, [0..<64, 64..<65]),
-        (128, [0..<64, 64..<128]),
-        (129, [0..<64, 64..<128, 128..<129]),
-        (400, [0..<64, 64..<128, 128..<192, 192..<256, 256..<320, 320..<384, 384..<400]),
-    ])
-    func splitsAFramesDatagramsIntoChunksOfAtMost64(count: Int, chunks: [Range<Int>]) {
-        #expect(SendSchedule.chunks(count: count) == chunks)
+    @Test(arguments: try GoldenVectors.load("send_schedule"))
+    func splitsAFramesDatagramsIntoChunksOfAtMost64(golden: GoldenCase) throws {
+        let chunks = SendSchedule.chunks(count: try golden.input.int("datagramCount"))
+        let sizes = try golden.expected.array("chunkSizes").map { try $0.int() }
+
+        #expect(chunks.map(\.count) == sizes)
+        #expect(chunks.first?.lowerBound ?? 0 == 0)
+        #expect(zip(chunks, chunks.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+        #expect(SendSchedule.maxDatagramsPerChunk == (try golden.expected.int("maxDatagramsPerChunk")))
     }
 
     /// About 1 ms between chunks: a 400-datagram IDR leaves over ~6 ms.
-    @Test func chunksArePacedOneMillisecondApart() {
-        #expect(SendSchedule.pauseBetweenChunks == .milliseconds(1))
+    @Test(arguments: try GoldenVectors.load("send_schedule").prefix(1))
+    func chunksArePacedOneMillisecondApart(golden: GoldenCase) throws {
+        let pauseMs = try golden.expected.int("pauseBetweenChunksMs")
+
+        #expect(SendSchedule.pauseBetweenChunks == .milliseconds(pauseMs))
     }
 }
