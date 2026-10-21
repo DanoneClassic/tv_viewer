@@ -23,4 +23,30 @@ import Testing
         #expect(after - before >= 25)
         #expect(after - before < 1_000)
     }
+
+    @Test func sleepReturnsOnceTheDeadlineIsReached() async throws {
+        let clock = SystemClock()
+        let deadline = clock.nowMs() + 30
+
+        try await clock.sleep(untilMs: deadline)
+
+        #expect(clock.nowMs() >= deadline)
+    }
+
+    @Test func sleepUntilAPassedDeadlineReturnsAtOnce() async throws {
+        let clock = SystemClock()
+        let before = clock.nowMs()
+
+        try await clock.sleep(untilMs: before - 1_000)
+
+        #expect(clock.nowMs() - before < 500)
+    }
+
+    @Test func aCancelledSleepThrows() async {
+        let clock = SystemClock()
+        let sleeper = Task { try await clock.sleep(untilMs: clock.nowMs() + 60_000) }
+        sleeper.cancel()
+
+        await #expect(throws: CancellationError.self) { try await sleeper.value }
+    }
 }
