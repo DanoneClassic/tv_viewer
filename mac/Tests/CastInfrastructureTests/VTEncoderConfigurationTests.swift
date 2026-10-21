@@ -29,11 +29,11 @@ private func value(_ properties: [CFString: Any], _ key: CFString) -> Any? {
                 == kVTProfileLevel_H264_ConstrainedHigh_AutoLevel as String)
     }
 
-    @Test func aKeyframeComesEveryTenSecondsAtTheLatest() {
+    @Test func aKeyframeComesEverySixtySecondsAtTheLatest() {
         let properties = VTEncoderConfiguration.requiredProperties(for: settings)
 
-        #expect(value(properties, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration) as? Int == 10)
-        #expect(value(properties, kVTCompressionPropertyKey_MaxKeyFrameInterval) as? Int == 600)
+        #expect(value(properties, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration) as? Int == 60)
+        #expect(value(properties, kVTCompressionPropertyKey_MaxKeyFrameInterval) as? Int == 3_600)
     }
 
     @Test func startsAtTheSettingsBitrate() {
@@ -49,10 +49,11 @@ private func value(_ properties: [CFString: Any], _ key: CFString) -> Any? {
         #expect(value(properties, kVTCompressionPropertyKey_MaxFrameDelayCount) as? Int == 0)
     }
 
+    /// VideoToolbox takes the limits as alternating bytes / seconds: per second and per 100 ms.
     @Test func capsPeaksWhereTheEncoderSupportsIt() {
         let properties = VTEncoderConfiguration.bestEffortProperties(for: settings)
 
-        #expect(value(properties, kVTCompressionPropertyKey_DataRateLimits) as? [Int] == [2_250_000, 1])
+        #expect(value(properties, kVTCompressionPropertyKey_DataRateLimits) as? [Double] == [2_250_000, 1, 300_000, 0.1])
     }
 
     @Test func tagsTheStreamAsBT709() {
@@ -66,12 +67,12 @@ private func value(_ properties: [CFString: Any], _ key: CFString) -> Any? {
                 == kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String)
     }
 
-    @Test(arguments: [(2_000_000, 375_000), (12_000_000, 2_250_000)])
-    func aBitrateChangeSetsTheAverageAndThePeakCap(bitrate: Int, bytes: Int) {
+    @Test(arguments: [(2_000_000, 375_000.0, 50_000.0), (12_000_000, 2_250_000, 300_000)])
+    func aBitrateChangeSetsTheAverageAndThePeakCaps(bitrate: Int, perSecond: Double, per100Ms: Double) {
         let properties = VTEncoderConfiguration.rateProperties(for: RateControl(bitrate: bitrate))
 
         #expect(value(properties, kVTCompressionPropertyKey_AverageBitRate) as? Int == bitrate)
-        #expect(value(properties, kVTCompressionPropertyKey_DataRateLimits) as? [Int] == [bytes, 1])
+        #expect(value(properties, kVTCompressionPropertyKey_DataRateLimits) as? [Double] == [perSecond, 1, per100Ms, 0.1])
     }
 
     @Test func onlyAForcedFrameCarriesFrameProperties() {

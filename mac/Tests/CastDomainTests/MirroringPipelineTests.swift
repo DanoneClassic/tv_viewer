@@ -13,13 +13,14 @@ private struct Rig {
     let source: FakeScreenSource
     let encoder = FakeVideoEncoder()
     let sender = FakeMediaSender()
+    let clock = FakeSleepingClock()
     let pipeline: MirroringPipeline<Int>
 
     init(source: FakeScreenSource = FakeScreenSource(), packetizer: FakeVideoPacketizer = FakeVideoPacketizer()) {
         self.source = source
         pipeline = MirroringPipeline(
             source: source, encoder: encoder, packetizer: packetizer, sender: sender,
-            capture: capture, bitrate: 12_000_000)
+            capture: capture, bitrate: 12_000_000, clock: clock)
     }
 
     /// Runs the pipeline and returns once capture has been started.
@@ -34,6 +35,16 @@ private struct Rig {
         source.deliver(image, atUs: time)
         return await sender.nextBatch()
     }
+}
+
+/// Polls until `clock` has `count` pending sleeps; false if it never does within a second.
+private func waitForPendingSleeps(_ clock: FakeSleepingClock, toBe count: Int) async -> Bool {
+    for _ in 0..<1_000 {
+        if clock.pendingSleeps == count { return true }
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+    return false
 }
 
 /// The error `task` ended with, or nil if it returned.
@@ -88,12 +99,98 @@ struct MirroringPipelineTests {
         _ = await rig.send(2, atUs: 2_000)
         _ = await rig.encoder.nextCall()
         _ = await rig.encoder.nextCall()
+        rig.clock.advance(byMs: KeyframeScheduler.defaultHoldOffMs)
 
         await rig.pipeline.forceKeyframe()
         let again = await rig.encoder.nextCall()
 
         #expect(again == FakeVideoEncoder.Call(image: 2, presentationTimeUs: 2_001, forced: true))
         #expect(await rig.sender.nextBatch() == [Data([2])])
+        task.cancel()
+    }
+
+    /// docs/protocol.md §5.4: a request inside the hold-off is deferred; when the hold-off ends the
+    /// latest captured frame is encoded as the IDR, even when the screen captured nothing new.
+    @Test(arguments: try ExamplesTable.load(
+        feature: "sender/keyframe_requests",
+        outline: "at the end of the hold-off the latest captured frame is encoded as the IDR"))
+    func aDeferredRequestEncodesTheLatestFrameAsAnIDRWhenTheHoldOffEnds(row: ExampleRow) async throws {
+        let rig = Rig()
+        let task = await rig.run()
+        _ = await rig.send(1, atUs: 1_000)
+        _ = await rig.encoder.nextCall()
+        rig.clock.set(ms: 100)
+        await rig.pipeline.forceKeyframe()
+
+        var heldOff: [FakeVideoEncoder.Call?] = []
+        for image in try row.intList("capturedDuringHoldOff") {
+            _ = await rig.send(image, atUs: Int64(image) * 1_000)
+            heldOff.append(await rig.encoder.nextCall())
+        }
+        rig.clock.set(ms: 600)
+        let forced = await rig.encoder.nextCall()
+
+        #expect(heldOff.allSatisfy { $0?.forced == false })
+        #expect(forced?.image == (try row.int("forcedFrame")))
+        #expect(forced?.forced == true)
+        task.cancel()
+    }
+
+    /// Several requests inside one hold-off give exactly one forced IDR, at its end.
+    @Test func requestsInsideTheHoldOffForceExactlyOneIDR() async {
+        let rig = Rig()
+        let task = await rig.run()
+        _ = await rig.send(1, atUs: 1_000)
+        _ = await rig.encoder.nextCall()
+        rig.clock.set(ms: 100)
+        await rig.pipeline.forceKeyframe()
+        rig.clock.set(ms: 300)
+        await rig.pipeline.forceKeyframe()
+
+        rig.clock.set(ms: 600)
+        let forced = await rig.encoder.nextCall()
+        _ = await rig.sender.nextBatch()
+        _ = await rig.send(2, atUs: 2_000)
+        let next = await rig.encoder.nextCall()
+
+        #expect(forced?.forced == true)
+        #expect(next == FakeVideoEncoder.Call(image: 2, presentationTimeUs: 2_000, forced: false))
+        task.cancel()
+    }
+
+    /// However the run ends, no hold-off timer is left behind.
+    @Test func endingTheRunCancelsADeferredKeyframe() async {
+        let rig = Rig()
+        let task = await rig.run()
+        _ = await rig.send(1, atUs: 1_000)
+        rig.clock.set(ms: 100)
+        await rig.pipeline.forceKeyframe()
+        let pendingBefore = await waitForPendingSleeps(rig.clock, toBe: 1)
+
+        task.cancel()
+        _ = await failure(of: task)
+
+        #expect(pendingBefore)
+        #expect(await waitForPendingSleeps(rig.clock, toBe: 0))
+    }
+
+    /// The hold-off counts from when the IDR came out of the encoder, not from when it was asked for.
+    @Test func theHoldOffCountsFromWhenTheIDRWasEncoded() async {
+        let rig = Rig()
+        let task = await rig.run()
+        rig.encoder.holdNextFrame()
+        rig.source.deliver(1, atUs: 1_000)
+        _ = await rig.encoder.nextCall()
+        rig.clock.advance(byMs: 1_000)
+        rig.encoder.release()
+        _ = await rig.sender.nextBatch()
+        rig.clock.advance(byMs: KeyframeScheduler.defaultHoldOffMs - 1)
+
+        await rig.pipeline.forceKeyframe()
+        _ = await rig.send(2, atUs: 2_000)
+        let next = await rig.encoder.nextCall()
+
+        #expect(next?.forced == false)
         task.cancel()
     }
 

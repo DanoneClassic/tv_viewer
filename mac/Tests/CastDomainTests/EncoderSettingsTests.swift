@@ -32,12 +32,13 @@ struct EncoderSettingsTests {
         #expect(EncoderSettings(for: stream()).profile == .constrainedHigh)
     }
 
-    /// docs/protocol.md §3.2 (T8.5): a keyframe every 10 s; the periodic IDR is the largest frame.
-    @Test(arguments: [(60, 600), (30, 300)])
-    func aKeyframeComesAtLeastEveryTenSeconds(fps: Int, frames: Int) {
+    /// docs/protocol.md §3.2: a keyframe every 60 s. The periodic IDR is the largest frame and,
+    /// on a LAN, pure cost: loss recovery uses KEYFRAME_REQUEST.
+    @Test(arguments: [(60, 3_600), (30, 1_800)])
+    func aKeyframeComesAtLeastEverySixtySeconds(fps: Int, frames: Int) {
         let settings = EncoderSettings(for: stream(fps: fps))
 
-        #expect(settings.maxKeyframeIntervalSeconds == 10)
+        #expect(settings.maxKeyframeIntervalSeconds == 60)
         #expect(settings.maxKeyframeIntervalFrames == frames)
     }
 
@@ -50,13 +51,26 @@ struct EncoderSettingsTests {
 
 @Suite
 struct RateControlTests {
-    /// Peaks may reach 1.5 × the average within any one second, so a scene cut does not starve.
-    @Test(arguments: [(12_000_000, 2_250_000), (2_000_000, 375_000), (35_000_000, 6_562_500)])
-    func capsTheDataRateAtOneAndAHalfTimesTheAveragePerSecond(bitrate: Int, bytesPerSecond: Int) {
+    /// Peaks may reach 1.5 × the average within any one second, so a scene cut does not starve;
+    /// within any 100 ms they may reach 2 × the average, so an IDR is spread over several frame
+    /// times instead of one burst a slow TV cannot reassemble within its 100 ms window.
+    @Test(arguments: [
+        (12_000_000, 2_250_000, 300_000), (2_000_000, 375_000, 50_000), (35_000_000, 6_562_500, 875_000),
+    ])
+    func capsTheDataRatePerSecondAndPer100Ms(bitrate: Int, bytesPerSecond: Int, bytesPer100Ms: Int) {
         let rate = RateControl(bitrate: bitrate)
 
         #expect(rate.averageBitrate == bitrate)
-        #expect(rate.dataRateLimitBytes == bytesPerSecond)
-        #expect(rate.dataRateLimitSeconds == 1)
+        #expect(rate.dataRateLimits == [
+            DataRateLimit(bytes: bytesPerSecond, windowMs: 1_000),
+            DataRateLimit(bytes: bytesPer100Ms, windowMs: 100),
+        ])
+    }
+
+    @Test func aRateCanCarryItsOwnLimits() {
+        let rate = RateControl(averageBitrate: 12_000_000, dataRateLimits: [DataRateLimit(bytes: 1, windowMs: 1_000)])
+
+        #expect(rate.averageBitrate == 12_000_000)
+        #expect(rate.dataRateLimits == [DataRateLimit(bytes: 1, windowMs: 1_000)])
     }
 }

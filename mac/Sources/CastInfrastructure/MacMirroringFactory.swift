@@ -23,7 +23,8 @@ public struct MacMirroringFactory: MirroringFactory {
             packetizer: H264VideoPacketizer(),
             sender: sender,
             capture: CaptureConfiguration(for: start.video, displayId: display?.captureDisplayId(), fit: start.fit),
-            bitrate: start.video.bitrate)
+            bitrate: start.video.bitrate,
+            clock: SystemClock())
         guard let audio = start.audio.flatMap(Self.supported) else { return video }
         return AudioMirroringStream(
             video: video,
