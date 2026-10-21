@@ -5,11 +5,17 @@ public struct ReceiverReport: Sendable, Equatable {
     public let received: Int
     public let lost: Int
     public let lateFrames: Int
+    /// Mean deviation of frame arrival from the frame interval, ms; 0 when nothing was rendered (§4.8).
+    public let jitterMs: Int
+    /// Mean time from a frame's last fragment to its render, ms; 0 when nothing was rendered (§4.8).
+    public let decodeMs: Int
 
-    public init(received: Int, lost: Int, lateFrames: Int) {
+    public init(received: Int, lost: Int, lateFrames: Int, jitterMs: Int = 0, decodeMs: Int = 0) {
         self.received = received
         self.lost = lost
         self.lateFrames = lateFrames
+        self.jitterMs = jitterMs
+        self.decodeMs = decodeMs
     }
 }
 

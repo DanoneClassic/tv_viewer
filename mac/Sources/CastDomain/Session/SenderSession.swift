@@ -8,7 +8,7 @@ public struct SenderSession: Sendable {
     let identity: SenderIdentity
     let trustStore: any TrustStore
     private let proofSigner: any PairingProofSigner
-    private let clock: any MonotonicClock
+    let clock: any MonotonicClock
     let reconnectPolicy: ReconnectPolicy
     private var network = NetworkChangeDetector()
 
@@ -187,7 +187,7 @@ public struct SenderSession: Sendable {
             return Transition(current, [.startMirroring(config, mediaPort: mediaPort)])
         case .streamStopReceived:
             return Transition(.ready(link), [.stopMirroring])
-        case .restartStreamRequested:
+        case .restartStreamRequested, .pixelRateStepRequested:
             return Transition(.ready(link), [.stopMirroring, .sendStreamStop])
         case .keyframeRequestReceived:
             return Transition(current, [.forceKeyframe])

@@ -79,7 +79,7 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
         (.keyframeRequest(EmptyPayload()), .keyframeRequestReceived),
         (
             .receiverReport(ReceiverReportPayload(received: 100, lost: 2, lateFrames: 1, jitterMs: 4, decodeMs: 7)),
-            .receiverReportReceived(ReceiverReport(received: 100, lost: 2, lateFrames: 1))
+            .receiverReportReceived(ReceiverReport(received: 100, lost: 2, lateFrames: 1, jitterMs: 4, decodeMs: 7))
         ),
         (.ping(PingPayload(t: 123_456)), .pingReceived(t: 123_456)),
         (.pong(PongPayload(t: 5)), .pongReceived(t: 5)),

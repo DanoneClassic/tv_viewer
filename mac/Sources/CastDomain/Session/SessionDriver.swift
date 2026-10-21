@@ -38,7 +38,7 @@ public final class SessionDriver: Sendable {
         let (updates, outbound) = AsyncStream.makeStream(of: SessionUpdate.self)
         let worker = SessionWorker(
             session: session, connector: connector, trustSaver: trustSaver,
-            media: MirroringRunner(factory: mirroring, inbound: inbound), autoStart: autoStart,
+            media: MirroringRunner(factory: mirroring, inbound: inbound, clock: session.clock), autoStart: autoStart,
             inbound: inbound, outbound: outbound, log: log, activity: activity, displayMatch: displayMatch
         )
         Task {
@@ -136,9 +136,9 @@ private actor SessionWorker {
         if restarting { inbound.yield(.startMirroringRequested) }
     }
 
-    /// A restart request that really stopped a stream (the link is `ready` again).
+    /// A restart (changed settings or a lower pixel-rate rung) that really stopped a stream (the link is `ready` again).
     private func restartsStream(_ event: SenderEvent) -> Bool {
-        guard event == .restartStreamRequested, case .ready = session.state else { return false }
+        guard event == .restartStreamRequested || event == .pixelRateStepRequested, case .ready = session.state else { return false }
         return true
     }
 
@@ -158,10 +158,18 @@ private actor SessionWorker {
 
     /// The event the session should handle: a user's request for a stream becomes a planned
     /// `startRequested`, and is dropped unless the link is ready and a planner is configured.
+    /// A pixel-rate step goes on only while streaming and when the planner found a lower rung.
     private func planned(_ event: SenderEvent) -> SenderEvent? {
-        guard event == .startMirroringRequested else { return event }
-        guard case .ready(let link) = session.state else { return nil }
-        return autoStart?.event(for: link)
+        switch event {
+        case .startMirroringRequested:
+            guard case .ready(let link) = session.state else { return nil }
+            return autoStart?.event(for: link)
+        case .pixelRateStepRequested:
+            guard case .streaming(let link, _) = session.state, autoStart?.stepDown(for: link) == true else { return nil }
+            return event
+        default:
+            return event
+        }
     }
 
     private func perform(_ effect: SenderEffect) async {

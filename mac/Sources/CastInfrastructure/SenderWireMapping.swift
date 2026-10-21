@@ -79,7 +79,9 @@ public enum SenderWireMapping {
     }
 
     private static func domain(_ report: ReceiverReportPayload) -> ReceiverReport {
-        ReceiverReport(received: report.received, lost: report.lost, lateFrames: report.lateFrames)
+        ReceiverReport(
+            received: report.received, lost: report.lost, lateFrames: report.lateFrames,
+            jitterMs: report.jitterMs, decodeMs: report.decodeMs)
     }
 
     private static func domain(_ reason: CastProtocol.ByeReason) -> CastDomain.ByeReason {
