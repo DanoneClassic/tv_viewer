@@ -1,5 +1,6 @@
 package dev.tvcast.platform
 
+import dev.tvcast.domain.SessionLog
 import dev.tvcast.domain.VideoSize
 import dev.tvcast.protocol.DecoderFormat
 import dev.tvcast.protocol.DecoderInput
@@ -7,10 +8,14 @@ import dev.tvcast.protocol.DecoderInputSlots
 import dev.tvcast.protocol.InputPlacement
 import dev.tvcast.protocol.RenderTimings
 import dev.tvcast.transport.MonotonicClock
+import dev.tvcast.transport.RateLimitedWarning
 import dev.tvcast.transport.SystemMonotonicClock
 
 /** The few codec calls a [DecoderSession] makes; [AndroidDecoderCodec] is the MediaCodec one. */
 interface DecoderCodec {
+    /** The decoder component in use (MediaCodec.getName()), for the log. */
+    val name: String get() = "unknown"
+
     /** What the codec reports from its own thread. */
     interface Listener {
         fun onInputAvailable(index: Int)
@@ -53,8 +58,10 @@ class DecoderSession(
     private val clock: MonotonicClock = SystemMonotonicClock(),
     /** Told the visible size of the decoded picture whenever the codec reports it (T8.2); called on the codec's thread. */
     private val onVideoSize: (VideoSize) -> Unit = {},
+    private val log: SessionLog = SessionLog.Silent,
 ) {
     private val slots = DecoderInputSlots()
+    private val declined = RateLimitedWarning(log, clock)
 
     /** True once the codec reported an error; the owner then releases this session. */
     @Volatile
@@ -65,7 +72,9 @@ class DecoderSession(
         try {
             codec.configure(format, Callbacks())
             codec.start()
+            log.record("decoder: configured ${codec.name} ${format.width}x${format.height} sps=${format.config.sps.size}B pps=${format.config.pps.size}B")
         } catch (e: Exception) {
+            log.warn("decoder: configure failed ${codec.name}: ${e.message}")
             // A configured-but-unreleased codec holds a hardware decoder until the process dies.
             codec.release()
             throw e
@@ -78,7 +87,7 @@ class DecoderSession(
             InputPlacement.Declined -> false
             InputPlacement.Held -> true
             is InputPlacement.Queue -> queue(placement)
-        }
+        }.also { if (!it) declined.warn("decoder: declined frame") }
 
     fun close() {
         try {
@@ -87,6 +96,7 @@ class DecoderSession(
             // Already in the error state; release() still frees it.
         }
         codec.release()
+        log.record("decoder: released ${codec.name}")
     }
 
     /** Noted before queueing: the codec may release the output before queue() has returned. */
@@ -106,6 +116,7 @@ class DecoderSession(
                 queue(held)
             } catch (e: IllegalStateException) {
                 failed = true
+                log.warn("decoder: queue failed ${codec.name}")
             }
         }
 
@@ -113,6 +124,7 @@ class DecoderSession(
 
         override fun onError() {
             failed = true
+            log.warn("decoder: error ${codec.name}")
         }
     }
 }

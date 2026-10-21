@@ -201,3 +201,10 @@ plus 8 extra): 12 killed (4 of them by the suite's 1-minute time limit), 3 equiv
 | `NWControlChannel.swift:89` (`finish`, `connection.stateUpdateHandler = nil`) | manual: statement removed | Only breaks a retain cycle (handler → self); no event, byte or stream end changes. A leak, not behaviour. |
 | `NWControlChannel.swift:88` (`finish`, `sink = nil`) | manual: statement removed | The continuation is already finished; `yield` on a finished `AsyncStream.Continuation` is a documented no-op. |
 | `NWControlChannel.swift:74` (`receiveNext`, `maximumLength: 65536` → `1`) | manual: constant | Reads become 1 byte each; `ControlFrameDecoder` handles partial reads (`aFrameWrittenByteByByteArrivesAsOneMessage`), so only throughput changes. |
+
+## SessionLogLines (tv :transport), session log branch
+
+| file:line | mutator | why equivalent |
+|---|---|---|
+| `SessionLogLines.kt:34` (`label`, `simpleName ?: "Unknown"`) | RemoveConditionalMutator | `simpleName` is null only for anonymous or local classes; every `SessionState` is a named sealed type, so the fallback is unreachable. |
+| `SessionLogLines.kt:38` (`audio`, trailing `?: "none"` check) | RemoveConditionalMutator | The null case is already decided by the safe call (`audio=none` is asserted); the second check sits on the non-null path of `let`, whose block never returns null. |

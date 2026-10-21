@@ -67,7 +67,9 @@ class ReceiverRuntime(context: Context) : ServingControl {
         audioCodecs = listOf("pcm"),
     )
 
-    private val video = MediaCodecVideoSink()
+    private val log = LogcatSessionLog()
+
+    private val video = MediaCodecVideoSink(log)
 
     /**
      * The UDP media side. Its keyframe requests are queued for the control server's input loop, the
@@ -78,6 +80,7 @@ class ReceiverRuntime(context: Context) : ServingControl {
         audio = AudioTrackSink(),
         onKeyframeRequest = { server.requestKeyframe() },
         port = MEDIA_PORT,
+        log = log,
     )
 
     private val random = SecureRandomSource()
@@ -98,6 +101,7 @@ class ReceiverRuntime(context: Context) : ServingControl {
             isPermitted = { Settings.canDrawOverlays(context) },
             start = { context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
         ),
+        log = log,
     )
     private val advertiser = NsdAdvertiser(
         AndroidNsdRegistrar(context.getSystemService(NsdManager::class.java)),

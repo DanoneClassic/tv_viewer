@@ -34,6 +34,7 @@ class ServerFixture(
     presence: ReceiverPresence = ReceiverPresence.SHOWN,
     /** How the server brings the app forward for a sender the user chose. */
     foreground: ForegroundLauncher = ForegroundLauncher { false },
+    val log: RecordingSessionLog = RecordingSessionLog(),
 ) : AutoCloseable {
     private val random = SecureRandomSource()
 
@@ -52,6 +53,7 @@ class ServerFixture(
         ticker = ticker,
         presence = presence,
         foreground = foreground,
+        log = log,
     )
 
     /** Where senders connect; a [restart] moves it to a fresh ephemeral port. */

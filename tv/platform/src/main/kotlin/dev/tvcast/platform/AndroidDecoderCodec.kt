@@ -20,6 +20,8 @@ import java.nio.ByteBuffer
 class AndroidDecoderCodec(private val surface: Surface, private val handler: Handler) : DecoderCodec {
     private val codec = MediaCodec.createDecoderByType(MIME)
 
+    override val name: String get() = codec.name
+
     override fun configure(format: DecoderFormat, listener: DecoderCodec.Listener) {
         codec.setCallback(Callbacks(listener), handler)
         codec.configure(mediaFormat(format), surface, null, 0)
