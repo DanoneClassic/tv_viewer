@@ -23,11 +23,12 @@ class FrameReassemblerStaleTest {
     }
 
     @Test
-    fun `staleness counts from a frame's first fragment, not its latest`() {
+    fun `staleness counts from a frame's latest fragment, not its first`() {
         reassembler.accept(packet(5, index = 0, count = 3), nowMs = 0)
         reassembler.accept(packet(5, index = 1, count = 3), nowMs = 90)
 
-        assertThat(reassembler.expireStale(nowMs = 101)).containsExactly(5)
+        assertThat(reassembler.expireStale(nowMs = 101)).isEmpty()
+        assertThat(reassembler.expireStale(nowMs = 191)).containsExactly(5)
     }
 
     @Test

@@ -64,7 +64,7 @@ Feature: Frame reassembly
       | 4294967295 | 2          | 0             | 0          | 1          | 0             | [0]       | 1          |
       | 4294967294 | 1          | 0             | 4294967295 | 1          | 0             | [4294967294,4294967295] | 0 |
 
-  Rule: an incomplete frame older than 100 ms by arrival time is discarded as stale
+  Rule: an incomplete frame that received no fragment for 100 ms (measured from its last received fragment) is discarded as stale
 
   @protocol-4.5
   Scenario Outline: stale-frame expiry at exactly 100 ms and one tick past it
@@ -78,6 +78,26 @@ Feature: Frame reassembly
       | 99        | still incomplete and not discarded  |
       | 100       | still incomplete and not discarded  |
       | 101       | discarded as stale                  |
+
+  @protocol-4.5
+  Scenario Outline: the stale clock restarts at every received fragment
+    Given a reassembler for the video stream
+    And fragment 0 of frame 5 with fragmentCount 3 arrives at time 0 ms
+    And fragment 1 of frame 5 with fragmentCount 3 arrives at time 90 ms
+    When time advances to <elapsedMs> ms with no other fragments arriving
+    Then frame 5 is <state>
+
+    Examples: 99/100/101 ms after the last fragment, 189-191 ms after the first
+      | elapsedMs | state                               |
+      | 189       | still incomplete and not discarded  |
+      | 190       | still incomplete and not discarded  |
+      | 191       | discarded as stale                  |
+
+  @protocol-4.5
+  Scenario: a large frame whose fragments keep arriving for longer than 100 ms completes
+    Given a reassembler for the video stream
+    When fragments of frame 5 with fragmentCount 300 arrive one per millisecond from time 0 ms
+    Then completed frames are [5]
 
   @protocol-4.5
   Scenario Outline: a stale-discarded frame is not later completed by a late fragment
