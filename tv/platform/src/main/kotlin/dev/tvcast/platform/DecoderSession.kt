@@ -89,13 +89,15 @@ class DecoderSession(
 
     /**
      * A waiting frame never reached the codec (it did not fit, or the codec threw), so the frames
-     * behind it were dropped; the next [offer] reports the loss. Guarded by [slots].
+     * behind it were dropped; the next [offer] reports the loss, unless it is a keyframe, which
+     * heals the chain by itself. Guarded by [slots].
      */
     private var chainBroken = false
 
     /**
      * Queues [input] or holds it until an input buffer comes back; false when it is lost to the
-     * picture, or when a frame waiting before it was (the caller then waits for a keyframe).
+     * picture, or when it is a P-frame and a frame waiting before it was (the caller then waits
+     * for a keyframe). A keyframe is never turned away for an earlier loss: it needs no reference.
      */
     fun offer(input: DecoderInput, configuring: Boolean): Boolean =
         when (val placement = synchronized(slots) { place(input, configuring) }) {
@@ -105,9 +107,9 @@ class DecoderSession(
         }.also { if (!it) declined.warn("decoder: declined frame") }
 
     private fun place(input: DecoderInput, configuring: Boolean): InputPlacement {
-        if (!chainBroken) return slots.offer(input, configuring)
+        val reportLoss = chainBroken && !input.isKeyframe
         chainBroken = false
-        return InputPlacement.Declined
+        return if (reportLoss) InputPlacement.Declined else slots.offer(input, configuring)
     }
 
     /** Releases the codec; a second call does nothing (a released MediaCodec throws on every call). */
