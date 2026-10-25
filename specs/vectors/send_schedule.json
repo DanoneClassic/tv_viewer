@@ -1,5 +1,5 @@
 {
-  "description": "Sender pacing of one frame's datagrams, docs/protocol.md (sender paces large frames): the datagrams leave in order, in chunks of at most 64, consecutive chunks about 1 ms apart. 'chunkSizes' lists the size of each chunk in order.",
+  "description": "One frame's datagrams, docs/protocol.md \u00a73.2: they leave in order, handed to the network in batches of at most 64 with no pause between batches (a sleep between them stretched to 10-20 ms on macOS and stalled the picture on the TV). 'chunkSizes' lists the size of each batch in order.",
   "cases": [
     {
       "name": "0 datagrams -> chunks of []",
@@ -8,7 +8,7 @@
       },
       "expected": {
         "maxDatagramsPerChunk": 64,
-        "pauseBetweenChunksMs": 1,
+        "pauseBetweenChunksMs": 0,
         "chunkSizes": []
       }
     },
@@ -19,7 +19,7 @@
       },
       "expected": {
         "maxDatagramsPerChunk": 64,
-        "pauseBetweenChunksMs": 1,
+        "pauseBetweenChunksMs": 0,
         "chunkSizes": [
           1
         ]
@@ -32,7 +32,7 @@
       },
       "expected": {
         "maxDatagramsPerChunk": 64,
-        "pauseBetweenChunksMs": 1,
+        "pauseBetweenChunksMs": 0,
         "chunkSizes": [
           64
         ]
@@ -45,7 +45,7 @@
       },
       "expected": {
         "maxDatagramsPerChunk": 64,
-        "pauseBetweenChunksMs": 1,
+        "pauseBetweenChunksMs": 0,
         "chunkSizes": [
           64,
           1
@@ -59,7 +59,7 @@
       },
       "expected": {
         "maxDatagramsPerChunk": 64,
-        "pauseBetweenChunksMs": 1,
+        "pauseBetweenChunksMs": 0,
         "chunkSizes": [
           64,
           64
@@ -73,7 +73,7 @@
       },
       "expected": {
         "maxDatagramsPerChunk": 64,
-        "pauseBetweenChunksMs": 1,
+        "pauseBetweenChunksMs": 0,
         "chunkSizes": [
           64,
           64,
@@ -88,7 +88,7 @@
       },
       "expected": {
         "maxDatagramsPerChunk": 64,
-        "pauseBetweenChunksMs": 1,
+        "pauseBetweenChunksMs": 0,
         "chunkSizes": [
           64,
           64,

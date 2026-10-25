@@ -102,9 +102,9 @@ private func bytes(_ count: Int, seed: UInt8) -> Data {
         #expect(try received.map { try MediaPacket.decode($0).header.fragmentIndex } == Array(0..<UInt16(datagrams.count)))
     }
 
-    /// A large frame (an IDR) leaves in chunks of 64 datagrams about 1 ms apart, still complete
-    /// and in order: 200 datagrams are 4 chunks, so at least 3 pauses.
-    @Test func aLargeFrameIsPacedInChunksAndArrivesComplete() async throws {
+    /// A large frame (an IDR) leaves at once, complete and in order: a pause between its batches
+    /// held the whole video pipeline (macOS stretches a 1 ms sleep to 10-20 ms).
+    @Test func aLargeFrameLeavesWithoutPausesAndArrivesComplete() async throws {
         let receiver = try UDPLoopbackReceiver()
         let sender = UDPMediaSender(host: "127.0.0.1", port: receiver.port)
         defer { sender.close() }
@@ -114,7 +114,7 @@ private func bytes(_ count: Int, seed: UInt8) -> Data {
         try await sender.send(datagrams)
         let elapsed = ContinuousClock.now - started
 
-        #expect(elapsed >= SendSchedule.pauseBetweenChunks * 3)
+        #expect(elapsed < .milliseconds(50))
         #expect(try await receiver.receive(200) == datagrams)
     }
 
