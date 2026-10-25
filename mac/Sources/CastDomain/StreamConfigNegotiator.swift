@@ -99,10 +99,12 @@ public enum StreamConfigNegotiator {
     static let lowRungHeight = 720
 
     private static func scaled(_ negotiated: StreamConfig, to size: Resolution, fps: Int) -> StreamConfig {
-        let bitrate = max(
+        let ceiling = max(
             BitrateController.floorBitrate,
             negotiated.maxBitrate * pixelRate(size, fps) / pixelRate(negotiated))
-        return StreamConfig(codec: negotiated.codec, resolution: size, fps: fps, bitrate: bitrate, maxBitrate: bitrate)
+        return StreamConfig(
+            codec: negotiated.codec, resolution: size, fps: fps,
+            bitrate: min(ceiling, safeStartBitrate), maxBitrate: ceiling)
     }
 
     private static func pixelRate(_ config: StreamConfig) -> Int {
