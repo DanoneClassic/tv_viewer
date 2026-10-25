@@ -103,6 +103,23 @@ class DecoderSessionTest {
         assertThat(codec.queued).isEmpty()
     }
 
+    /** A keyframe with unchanged SPS/PPS is not a configuring frame, yet it repairs the chain on its own. */
+    @Test
+    fun `a keyframe offered right after a broken chain heals it`() {
+        val nextPFrame = DecoderInput(byteArrayOf(3), 33_333, isKeyframe = false)
+        val codec = FakeCodec(fits = { it != pFrame })
+        val session = DecoderSession(codec, format)
+        session.offer(pFrame, configuring = false)
+        codec.handBack(0)
+
+        assertThat(session.offer(keyframe, configuring = false)).isTrue()
+        codec.handBack(1)
+        assertThat(session.offer(nextPFrame, configuring = false)).isTrue()
+        codec.handBack(2)
+
+        assertThat(codec.queued).containsExactly(1 to keyframe, 2 to nextPFrame)
+    }
+
     @Test
     fun `once the broken chain was reported, later frames go in again`() {
         val codec = FakeCodec(fits = { !it.isKeyframe })
