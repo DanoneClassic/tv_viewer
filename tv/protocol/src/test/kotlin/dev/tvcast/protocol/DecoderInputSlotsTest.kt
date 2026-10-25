@@ -128,6 +128,27 @@ class DecoderInputSlotsTest {
     }
 
     @Test
+    fun `a configuring frame drops the older frames waiting, then newer ones wait behind it`() {
+        slots.offer(frame(1), configuring = false)
+        slots.offer(frame(2), configuring = false)
+
+        assertThat(slots.offer(keyframe, configuring = true)).isEqualTo(InputPlacement.Held)
+        slots.offer(frame(3), configuring = false)
+
+        assertThat(listOf(0, 1, 2).map { slots.onInputAvailable(it) })
+            .containsExactly(InputPlacement.Queue(0, keyframe), InputPlacement.Queue(1, frame(3)), null)
+    }
+
+    @Test
+    fun `a configuring frame is never declined, even when the FIFO is full`() {
+        (1..8).forEach { slots.offer(frame(it), configuring = false) }
+
+        assertThat(slots.offer(keyframe, configuring = true)).isEqualTo(InputPlacement.Held)
+        assertThat(slots.onInputAvailable(0)).isEqualTo(InputPlacement.Queue(0, keyframe))
+        assertThat(slots.onInputAvailable(1)).isNull()
+    }
+
+    @Test
     fun `buffers that come back with nothing waiting are used by later frames in order`() {
         assertThat(listOf(3, 6).map { slots.onInputAvailable(it) }).containsOnlyNulls()
 
