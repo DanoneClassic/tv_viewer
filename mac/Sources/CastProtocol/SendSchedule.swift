@@ -4,7 +4,9 @@ import Foundation
 /// sent in one burst it overruns access-point queues, and the losses cost another IDR.
 public enum SendSchedule {
     public static let maxDatagramsPerChunk = 64
-    public static let pauseBetweenChunks = Duration.milliseconds(1)
+    /// No pause: a 1 ms sleep between batches stretched to 10-20 ms on macOS and held the whole
+    /// video pipeline (an IDR of ~900 datagrams took ~280 ms to leave), stalling the TV picture.
+    public static let pauseBetweenChunks = Duration.zero
 
     /// Index ranges of the datagrams sent together, in order; consecutive chunks are
     /// `pauseBetweenChunks` apart.

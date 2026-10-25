@@ -54,7 +54,6 @@ public final class UDPMediaSender: MediaSender, @unchecked Sendable {
         try await withTaskCancellationHandler {
             for chunk in chunks.dropLast() {
                 connection.batch { sendIdempotent(datagrams[chunk]) }
-                try await Task.sleep(for: SendSchedule.pauseBetweenChunks)
             }
             if let error = await sendAwaitingLast(datagrams[final]), !UDPMediaSetup.isTransient(error) {
                 throw error
