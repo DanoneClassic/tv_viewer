@@ -17,7 +17,7 @@ struct StreamConfigNegotiationTests {
 
         #expect(config.fps == fps)
         #expect(config.maxBitrate == maxBitrate)
-        #expect(config.bitrate == maxBitrate)
+        #expect(config.bitrate == min(maxBitrate, 12_000_000))
         #expect(config.resolution.width == width)
         #expect(config.codec == "h264")
     }
