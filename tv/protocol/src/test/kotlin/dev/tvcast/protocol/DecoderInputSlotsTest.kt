@@ -27,6 +27,16 @@ class DecoderInputSlotsTest {
     }
 
     @Test
+    fun `a queued placement names the buffer and the frame for the adapter`() {
+        slots.onInputAvailable(4)
+
+        val placement = slots.offer(pFrame, configuring = false) as InputPlacement.Queue
+
+        assertThat(placement.index).isEqualTo(4)
+        assertThat(placement.input).isEqualTo(pFrame)
+    }
+
+    @Test
     fun `buffers are used in the order the codec handed them back, each once`() {
         slots.onInputAvailable(4)
         slots.onInputAvailable(1)
