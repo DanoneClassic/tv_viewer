@@ -19,7 +19,7 @@ struct SendScheduleTests {
 
     /// About 1 ms between chunks: a 400-datagram IDR leaves over ~6 ms.
     @Test(arguments: try GoldenVectors.load("send_schedule").prefix(1))
-    func chunksArePacedOneMillisecondApart(golden: GoldenCase) throws {
+    func batchesLeaveWithoutAPause(golden: GoldenCase) throws {
         let pauseMs = try golden.expected.int("pauseBetweenChunksMs")
 
         #expect(SendSchedule.pauseBetweenChunks == .milliseconds(pauseMs))
