@@ -5,15 +5,17 @@ import org.junit.jupiter.api.Test
 
 /**
  * Which input buffer a frame goes into. A codec hands its input buffers back asynchronously, and
- * only some time after it started, so the frame that configured it would otherwise find none free
- * and be lost, leaving the picture black until the next keyframe. That one frame is held instead,
- * never waited for.
+ * a burst of frames (the configuring one, or a screen change on the Mac) can briefly find none
+ * free. Declining such a frame breaks the P-frame chain and forces a keyframe, so frames wait in a
+ * short FIFO instead, never blocking the caller; only an overflowing FIFO declines.
  */
 class DecoderInputSlotsTest {
     private val slots = DecoderInputSlots()
     private val keyframe = DecoderInput(byteArrayOf(1), 0, isKeyframe = true)
     private val newerKeyframe = DecoderInput(byteArrayOf(2), 16_666, isKeyframe = true)
     private val pFrame = DecoderInput(byteArrayOf(3), 33_333, isKeyframe = false)
+
+    private fun frame(n: Int) = DecoderInput(byteArrayOf(n.toByte()), n * 16_666L, isKeyframe = false)
 
     @Test
     fun `a frame goes into a buffer the codec has handed back`() {
@@ -29,12 +31,28 @@ class DecoderInputSlotsTest {
 
         assertThat(slots.offer(keyframe, configuring = false)).isEqualTo(InputPlacement.Queue(4, keyframe))
         assertThat(slots.offer(pFrame, configuring = false)).isEqualTo(InputPlacement.Queue(1, pFrame))
-        assertThat(slots.offer(pFrame, configuring = false)).isEqualTo(InputPlacement.Declined)
+        assertThat(slots.offer(pFrame, configuring = false)).isEqualTo(InputPlacement.Held)
     }
 
     @Test
-    fun `a frame with no free buffer is declined`() {
-        assertThat(slots.offer(pFrame, configuring = false)).isEqualTo(InputPlacement.Declined)
+    fun `a frame with no free buffer is held until one comes back`() {
+        assertThat(slots.offer(pFrame, configuring = false)).isEqualTo(InputPlacement.Held)
+
+        assertThat(slots.onInputAvailable(7)).isEqualTo(InputPlacement.Queue(7, pFrame))
+    }
+
+    @Test
+    fun `a burst with no buffers is queued in arrival order as buffers come back`() {
+        val burst = listOf(frame(1), frame(2), frame(3))
+
+        assertThat(burst.map { slots.offer(it, configuring = false) }).containsOnly(InputPlacement.Held)
+
+        assertThat(listOf(5, 2, 9).map { slots.onInputAvailable(it) }).containsExactly(
+            InputPlacement.Queue(5, frame(1)),
+            InputPlacement.Queue(2, frame(2)),
+            InputPlacement.Queue(9, frame(3)),
+        )
+        assertThat(slots.onInputAvailable(0)).isNull()
     }
 
     @Test
@@ -60,14 +78,25 @@ class DecoderInputSlotsTest {
 
         assertThat(slots.offer(newerKeyframe, configuring = true)).isEqualTo(InputPlacement.Held)
         assertThat(slots.onInputAvailable(0)).isEqualTo(InputPlacement.Queue(0, newerKeyframe))
+        assertThat(slots.onInputAvailable(1)).isNull()
     }
 
     @Test
-    fun `a frame after the held one, still with no buffer, is declined and the held frame kept`() {
+    fun `a frame after the held configuring frame waits behind it`() {
         slots.offer(keyframe, configuring = true)
 
-        assertThat(slots.offer(pFrame, configuring = false)).isEqualTo(InputPlacement.Declined)
+        assertThat(slots.offer(pFrame, configuring = false)).isEqualTo(InputPlacement.Held)
         assertThat(slots.onInputAvailable(0)).isEqualTo(InputPlacement.Queue(0, keyframe))
+        assertThat(slots.onInputAvailable(1)).isEqualTo(InputPlacement.Queue(1, pFrame))
+    }
+
+    @Test
+    fun `buffers that come back with nothing waiting are used by later frames in order`() {
+        assertThat(listOf(3, 6).map { slots.onInputAvailable(it) }).containsOnlyNulls()
+
+        assertThat(slots.offer(frame(1), configuring = false)).isEqualTo(InputPlacement.Queue(3, frame(1)))
+        assertThat(slots.offer(frame(2), configuring = false)).isEqualTo(InputPlacement.Queue(6, frame(2)))
+        assertThat(slots.offer(frame(3), configuring = false)).isEqualTo(InputPlacement.Held)
     }
 
     @Test

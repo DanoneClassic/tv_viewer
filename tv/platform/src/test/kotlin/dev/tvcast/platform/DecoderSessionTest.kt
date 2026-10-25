@@ -50,10 +50,33 @@ class DecoderSessionTest {
     }
 
     @Test
-    fun `a frame with no free buffer is declined`() {
-        val session = DecoderSession(FakeCodec(), format)
+    fun `a frame with no free buffer is accepted and queued when the codec hands one back`() {
+        val codec = FakeCodec()
+        val session = DecoderSession(codec, format)
 
-        assertThat(session.offer(pFrame, configuring = false)).isFalse()
+        assertThat(session.offer(pFrame, configuring = false)).isTrue()
+        assertThat(codec.queued).isEmpty()
+
+        codec.handBack(4)
+
+        assertThat(codec.queued).containsExactly(4 to pFrame)
+    }
+
+    @Test
+    fun `a burst waiting for buffers is queued in order, each timed from its own arrival`() {
+        val codec = FakeCodec()
+        val timings = RenderTimings()
+        var nowMs = 0L
+        val session = DecoderSession(codec, format, timings, MonotonicClock { nowMs })
+        val burst = (1..3).map { DecoderInput(byteArrayOf(it.toByte()), it * 16_666L, isKeyframe = false, arrivedAtMs = it * 10L) }
+        burst.forEach { session.offer(it, configuring = false) }
+
+        listOf(7, 2, 5).forEach { codec.handBack(it) }
+        nowMs = 50
+        burst.forEach { codec.output(it.presentationTimeUs) }
+
+        assertThat(codec.queued).containsExactly(7 to burst[0], 2 to burst[1], 5 to burst[2])
+        assertThat(timings.take()).isEqualTo(RenderedPeriod(frames = 3, decodeMs = 30))
     }
 
     @Test
