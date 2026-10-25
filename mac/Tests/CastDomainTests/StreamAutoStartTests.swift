@@ -11,8 +11,8 @@ private func autoStart(_ display: Resolution? = retina, profile: StreamProfile =
 
 private let pcm = AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2)
 
-private func start(_ resolution: Resolution, bitrate: Int = 12_000_000, audio: AudioConfig? = pcm) -> SenderEvent {
-    let video = StreamConfig(codec: "h264", resolution: resolution, fps: 60, bitrate: bitrate, maxBitrate: bitrate)
+private func start(_ resolution: Resolution, bitrate: Int = 12_000_000, maxBitrate: Int? = nil, audio: AudioConfig? = pcm) -> SenderEvent {
+    let video = StreamConfig(codec: "h264", resolution: resolution, fps: 60, bitrate: bitrate, maxBitrate: maxBitrate ?? bitrate)
     return .startRequested(StreamStart(video: video, audio: audio))
 }
 
@@ -43,7 +43,7 @@ private let paired = SenderEvent.pairResultReceived(PairResult(ok: true, pairing
         let (previous, state) = try step(from: "handshaking", by: ackOk)
         let sut = autoStart(Resolution(width: 1280, height: 800), profile: .balanced)
 
-        #expect(sut.event(from: previous, to: state) == start(Resolution(width: 1280, height: 720), bitrate: 20_000_000))
+        #expect(sut.event(from: previous, to: state) == start(Resolution(width: 1280, height: 720), bitrate: 12_000_000, maxBitrate: 20_000_000))
     }
 
     /// Only the step from the handshake into `ready` starts a stream: a TV that stopped the stream

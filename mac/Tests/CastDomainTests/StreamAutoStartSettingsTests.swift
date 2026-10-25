@@ -16,8 +16,8 @@ private func justConnected() throws -> (previous: SenderState, state: SenderStat
     return (previous, harness.session.state, link)
 }
 
-private func video(_ resolution: Resolution, bitrate: Int) -> StreamConfig {
-    StreamConfig(codec: "h264", resolution: resolution, fps: 60, bitrate: bitrate, maxBitrate: bitrate)
+private func video(_ resolution: Resolution, bitrate: Int, maxBitrate: Int? = nil) -> StreamConfig {
+    StreamConfig(codec: "h264", resolution: resolution, fps: 60, bitrate: bitrate, maxBitrate: maxBitrate ?? bitrate)
 }
 
 /// The settings menu decides what the next stream looks like (T6.1).
@@ -51,7 +51,7 @@ private func video(_ resolution: Resolution, bitrate: Int) -> StreamConfig {
 
         let event = autoStart.event(from: step.previous, to: step.state)
 
-        #expect(event == .startRequested(StreamStart(video: video(Resolution(width: 1280, height: 720), bitrate: 20_000_000), audio: pcm)))
+        #expect(event == .startRequested(StreamStart(video: video(Resolution(width: 1280, height: 720), bitrate: 12_000_000, maxBitrate: 20_000_000), audio: pcm)))
     }
 
     /// The menu may change the settings at any time; the stream that starts next uses the new ones.
