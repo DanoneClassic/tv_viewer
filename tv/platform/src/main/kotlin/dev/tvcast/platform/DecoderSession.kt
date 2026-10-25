@@ -44,8 +44,8 @@ interface DecoderCodec {
 
 /**
  * One configured and started codec: which input buffer each frame goes into is
- * [DecoderInputSlots]'s decision, so the frame that configured the codec waits for the codec's
- * first input buffer instead of being lost.
+ * [DecoderInputSlots]'s decision, so frames that find no free input buffer (the configuring one,
+ * or a burst) wait for the codec's next buffers instead of being lost.
  *
  * Threads: [offer] and [close] run on the caller's thread (serialised by MediaCodecVideoSink), the
  * listener calls on the codec's callback thread; [slots] is shared under its own lock.
@@ -85,7 +85,7 @@ class DecoderSession(
         }
     }
 
-    /** Queues [input] or holds it ([configuring] only); false when it is lost to the picture. */
+    /** Queues [input] or holds it until an input buffer comes back; false when it is lost to the picture. */
     fun offer(input: DecoderInput, configuring: Boolean): Boolean =
         when (val placement = synchronized(slots) { slots.offer(input, configuring) }) {
             InputPlacement.Declined -> false
@@ -118,9 +118,9 @@ class DecoderSession(
         }
 
         override fun onInputAvailable(index: Int) {
-            val held = synchronized(slots) { slots.onInputAvailable(index) } ?: return
+            val waiting = synchronized(slots) { slots.onInputAvailable(index) } ?: return
             try {
-                queue(held)
+                queue(waiting)
             } catch (e: IllegalStateException) {
                 failed = true
                 log.warn("decoder: queue failed $name")
