@@ -63,6 +63,10 @@ class DecoderSession(
     private val slots = DecoderInputSlots()
     private val declined = RateLimitedWarning(log, clock)
 
+    /** Read once: a released MediaCodec throws on getName(), and the log still needs it after release. */
+    private val name = codec.name
+    private var closed = false
+
     /** True once the codec reported an error; the owner then releases this session. */
     @Volatile
     var failed = false
@@ -72,9 +76,9 @@ class DecoderSession(
         try {
             codec.configure(format, Callbacks())
             codec.start()
-            log.record("decoder: configured ${codec.name} ${format.width}x${format.height} sps=${format.config.sps.size}B pps=${format.config.pps.size}B")
+            log.record("decoder: configured $name ${format.width}x${format.height} sps=${format.config.sps.size}B pps=${format.config.pps.size}B")
         } catch (e: Exception) {
-            log.warn("decoder: configure failed ${codec.name}: ${e.message}")
+            log.warn("decoder: configure failed $name: ${e.message}")
             // A configured-but-unreleased codec holds a hardware decoder until the process dies.
             codec.release()
             throw e
@@ -89,14 +93,17 @@ class DecoderSession(
             is InputPlacement.Queue -> queue(placement)
         }.also { if (!it) declined.warn("decoder: declined frame") }
 
+    /** Releases the codec; a second call does nothing (a released MediaCodec throws on every call). */
     fun close() {
+        if (closed) return
+        closed = true
         try {
             codec.stop()
         } catch (e: IllegalStateException) {
             // Already in the error state; release() still frees it.
         }
         codec.release()
-        log.record("decoder: released ${codec.name}")
+        log.record("decoder: released $name")
     }
 
     /** Noted before queueing: the codec may release the output before queue() has returned. */
@@ -116,7 +123,7 @@ class DecoderSession(
                 queue(held)
             } catch (e: IllegalStateException) {
                 failed = true
-                log.warn("decoder: queue failed ${codec.name}")
+                log.warn("decoder: queue failed $name")
             }
         }
 
@@ -124,7 +131,7 @@ class DecoderSession(
 
         override fun onError() {
             failed = true
-            log.warn("decoder: error ${codec.name}")
+            log.warn("decoder: error $name")
         }
     }
 }

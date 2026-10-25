@@ -42,6 +42,16 @@ class DecoderSessionLogTest {
     }
 
     @Test
+    fun `closing twice does not throw`() {
+        val session = DecoderSession(LoggedCodec(), format, clock = clock, log = log)
+        session.close()
+
+        session.close()
+
+        assertThat(log.lines).containsOnlyOnce("decoder: released OMX.fake.avc")
+    }
+
+    @Test
     fun `a codec error is a warning`() {
         val codec = LoggedCodec()
         DecoderSession(codec, format, clock = clock, log = log)
@@ -92,8 +102,11 @@ class DecoderSessionLogTest {
         }
     }
 
+    /** Behaves like MediaCodec where it matters here: a released codec no longer answers [name]. */
     private class LoggedCodec(private val failConfigure: Boolean = false, private val failQueue: Boolean = false) : DecoderCodec {
-        override val name = "OMX.fake.avc"
+        private var released = false
+        override val name: String
+            get() = if (released) throw IllegalStateException("codec is released already") else "OMX.fake.avc"
         lateinit var listener: DecoderCodec.Listener
 
         override fun configure(format: DecoderFormat, listener: DecoderCodec.Listener) {
@@ -110,6 +123,8 @@ class DecoderSessionLogTest {
 
         override fun stop() = Unit
 
-        override fun release() = Unit
+        override fun release() {
+            released = true
+        }
     }
 }
