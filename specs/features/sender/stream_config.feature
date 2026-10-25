@@ -45,7 +45,7 @@ Feature: Stream resolution negotiation
 
   Rule: a stream starts at the lower of its profile's ceiling and 12 Mbps, and the ceiling stays the profile's
 
-  @protocol-5.3
+  @protocol-5.1
   Scenario Outline: the start bitrate is capped at 12 Mbps and the ceiling is the profile's
     Given the profile <profile>
     When the stream is negotiated
