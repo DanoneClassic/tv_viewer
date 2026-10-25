@@ -81,11 +81,53 @@ class DecoderSessionTest {
 
     @Test
     fun `a frame the codec cannot take is declined`() {
-        val codec = FakeCodec(fits = false)
+        val codec = FakeCodec(fits = { false })
         val session = DecoderSession(codec, format)
         codec.handBack(0)
 
         assertThat(session.offer(pFrame, configuring = false)).isFalse()
+    }
+
+    @Test
+    fun `a waiting keyframe that does not fit its buffer breaks the chain behind it`() {
+        val codec = FakeCodec(fits = { !it.isKeyframe })
+        val session = DecoderSession(codec, format)
+        session.offer(keyframe, configuring = true)
+        session.offer(pFrame, configuring = false)
+
+        codec.handBack(0)
+        codec.handBack(1)
+
+        assertThat(codec.queued).isEmpty()
+        assertThat(session.offer(pFrame, configuring = false)).isFalse()
+        assertThat(codec.queued).isEmpty()
+    }
+
+    @Test
+    fun `once the broken chain was reported, later frames go in again`() {
+        val codec = FakeCodec(fits = { !it.isKeyframe })
+        val session = DecoderSession(codec, format)
+        session.offer(keyframe, configuring = true)
+        codec.handBack(0)
+        session.offer(pFrame, configuring = false)
+
+        assertThat(session.offer(pFrame, configuring = false)).isTrue()
+        codec.handBack(1)
+        assertThat(codec.queued).containsExactly(1 to pFrame)
+    }
+
+    @Test
+    fun `a waiting frame the codec throws on leaves the frames behind it unqueued`() {
+        val codec = FakeCodec(throwsOn = { it.isKeyframe })
+        val session = DecoderSession(codec, format)
+        session.offer(keyframe, configuring = true)
+        session.offer(pFrame, configuring = false)
+
+        codec.handBack(0)
+        codec.handBack(1)
+
+        assertThat(session.failed).isTrue()
+        assertThat(codec.queued).isEmpty()
     }
 
     @Test
@@ -198,7 +240,11 @@ class DecoderSessionTest {
         assertThat(codec.calls).endsWith("release")
     }
 
-    private class FakeCodec(private val failOn: String? = null, private val fits: Boolean = true) : DecoderCodec {
+    private class FakeCodec(
+        private val failOn: String? = null,
+        private val fits: (DecoderInput) -> Boolean = { true },
+        private val throwsOn: (DecoderInput) -> Boolean = { false },
+    ) : DecoderCodec {
         val calls = mutableListOf<String>()
         val queued = mutableListOf<Pair<Int, DecoderInput>>()
         private var listener: DecoderCodec.Listener? = null
@@ -226,8 +272,10 @@ class DecoderSessionTest {
 
         override fun queue(index: Int, input: DecoderInput): Boolean {
             call("queue")
-            if (fits) queued += index to input
-            return fits
+            if (throwsOn(input)) throw IllegalStateException("codec stopped")
+            val fit = fits(input)
+            if (fit) queued += index to input
+            return fit
         }
 
         override fun stop() = call("stop")
