@@ -443,6 +443,8 @@ class TcpControlServer(
     private fun answer(failure: SessionEvent, call: () -> SessionEvent?): SessionEvent? = try {
         call()
     } catch (e: Exception) {
+        // The session only learns "an adapter failed"; the cause is kept for adb logcat.
+        log.warn("adapter failed: $failure: $e")
         failure
     }
 
