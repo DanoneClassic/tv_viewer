@@ -44,8 +44,8 @@ interface DecoderCodec {
 
 /**
  * One configured and started codec: which input buffer each frame goes into is
- * [DecoderInputSlots]'s decision, so the frame that configured the codec waits for the codec's
- * first input buffer instead of being lost.
+ * [DecoderInputSlots]'s decision, so frames that find no free input buffer (the configuring one,
+ * or a burst) wait for the codec's next buffers instead of being lost.
  *
  * Threads: [offer] and [close] run on the caller's thread (serialised by MediaCodecVideoSink), the
  * listener calls on the codec's callback thread; [slots] is shared under its own lock.
@@ -65,6 +65,8 @@ class DecoderSession(
 
     /** Read once: a released MediaCodec throws on getName(), and the log still needs it after release. */
     private val name = codec.name
+
+    /** Guarded by [slots]: the codec's callback thread reads it. */
     private var closed = false
 
     /** True once the codec reported an error; the owner then releases this session. */
@@ -85,18 +87,38 @@ class DecoderSession(
         }
     }
 
-    /** Queues [input] or holds it ([configuring] only); false when it is lost to the picture. */
+    /**
+     * A waiting frame never reached the codec (it did not fit, or the codec threw), so the frames
+     * behind it were dropped; the next [offer] reports the loss, unless it is a keyframe, which
+     * heals the chain by itself. Guarded by [slots].
+     */
+    private var chainBroken = false
+
+    /**
+     * Queues [input] or holds it until an input buffer comes back; false when it is lost to the
+     * picture, or when it is a P-frame and a frame waiting before it was (the caller then waits
+     * for a keyframe). A keyframe is never turned away for an earlier loss: it needs no reference.
+     */
     fun offer(input: DecoderInput, configuring: Boolean): Boolean =
-        when (val placement = synchronized(slots) { slots.offer(input, configuring) }) {
+        when (val placement = synchronized(slots) { place(input, configuring) }) {
             InputPlacement.Declined -> false
             InputPlacement.Held -> true
             is InputPlacement.Queue -> queue(placement)
         }.also { if (!it) declined.warn("decoder: declined frame") }
 
+    private fun place(input: DecoderInput, configuring: Boolean): InputPlacement {
+        val reportLoss = chainBroken && !input.isKeyframe
+        chainBroken = false
+        return if (reportLoss) InputPlacement.Declined else slots.offer(input, configuring)
+    }
+
     /** Releases the codec; a second call does nothing (a released MediaCodec throws on every call). */
     fun close() {
-        if (closed) return
-        closed = true
+        synchronized(slots) {
+            if (closed) return
+            closed = true
+            slots.dropWaiting()
+        }
         try {
             codec.stop()
         } catch (e: IllegalStateException) {
@@ -118,13 +140,23 @@ class DecoderSession(
         }
 
         override fun onInputAvailable(index: Int) {
-            val held = synchronized(slots) { slots.onInputAvailable(index) } ?: return
+            // A late callback from a released codec must not take a frame out of the slots.
+            val waiting = synchronized(slots) { if (closed) null else slots.onInputAvailable(index) } ?: return
             try {
-                queue(held)
+                if (queue(waiting)) return
+                breakChain()
+                declined.warn("decoder: declined frame")
             } catch (e: IllegalStateException) {
+                // The session is failed and about to be released; its own warning says why.
+                breakChain()
                 failed = true
                 log.warn("decoder: queue failed $name")
             }
+        }
+
+        private fun breakChain() = synchronized(slots) {
+            slots.dropWaiting()
+            chainBroken = true
         }
 
         override fun onOutputFormat(format: DecodedFormat) = onVideoSize(format.visibleSize())

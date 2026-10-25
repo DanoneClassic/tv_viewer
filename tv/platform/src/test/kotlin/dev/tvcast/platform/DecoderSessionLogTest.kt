@@ -73,8 +73,41 @@ class DecoderSessionLogTest {
     }
 
     @Test
-    fun `frames declined within 250 ms are one warning with the rest counted`() {
+    fun `a frame waiting for an input buffer is no warning`() {
         val session = DecoderSession(LoggedCodec(), format, clock = clock, log = log)
+
+        session.offer(pFrame, configuring = false)
+
+        assertThat(log.warnings).isEmpty()
+    }
+
+    @Test
+    fun `a frame overflowing the waiting frames is a declined warning`() {
+        val session = DecoderSession(LoggedCodec(), format, clock = clock, log = log)
+
+        repeat(8) { session.offer(pFrame, configuring = false) }
+        assertThat(log.warnings).isEmpty()
+
+        assertThat(session.offer(pFrame, configuring = false)).isFalse()
+        assertThat(log.warnings).containsExactly("decoder: declined frame")
+    }
+
+    @Test
+    fun `a waiting frame that does not fit its buffer is a declined warning`() {
+        val codec = LoggedCodec(fits = false)
+        val session = DecoderSession(codec, format, clock = clock, log = log)
+        session.offer(pFrame, configuring = false)
+
+        codec.listener.onInputAvailable(0)
+
+        assertThat(log.warnings).containsExactly("decoder: declined frame")
+    }
+
+    @Test
+    fun `frames declined within 250 ms are one warning with the rest counted`() {
+        val codec = LoggedCodec(fits = false)
+        val session = DecoderSession(codec, format, clock = clock, log = log)
+        (0..2).forEach { codec.listener.onInputAvailable(it) }
 
         session.offer(pFrame, configuring = false)
         nowMs = 100
@@ -103,7 +136,11 @@ class DecoderSessionLogTest {
     }
 
     /** Behaves like MediaCodec where it matters here: a released codec no longer answers [name]. */
-    private class LoggedCodec(private val failConfigure: Boolean = false, private val failQueue: Boolean = false) : DecoderCodec {
+    private class LoggedCodec(
+        private val failConfigure: Boolean = false,
+        private val failQueue: Boolean = false,
+        private val fits: Boolean = true,
+    ) : DecoderCodec {
         private var released = false
         override val name: String
             get() = if (released) throw IllegalStateException("codec is released already") else "OMX.fake.avc"
@@ -118,7 +155,7 @@ class DecoderSessionLogTest {
 
         override fun queue(index: Int, input: DecoderInput): Boolean {
             if (failQueue) throw IllegalStateException("codec stopped")
-            return true
+            return fits
         }
 
         override fun stop() = Unit

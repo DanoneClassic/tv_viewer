@@ -19,10 +19,11 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * The video decoder for [VideoSink]: H.264 in, frames rendered to [setSurface]'s surface the
  * moment they are decoded. When to configure, reconfigure or skip a frame is
- * [VideoDecoderPolicy]'s decision; which input buffer a frame goes into (and holding the
- * configuring frame until the codec has one) is [DecoderSession]'s.
+ * [VideoDecoderPolicy]'s decision; which input buffer a frame goes into (and holding frames in a
+ * short FIFO until the codec has one) is [DecoderSession]'s.
  *
- * Never blocks the receive thread: a frame with no free input buffer is declined, never waited for.
+ * Never blocks the receive thread: a frame with no free input buffer waits in that FIFO without
+ * the thread waiting; only a frame overflowing it is declined.
  *
  * Threads: [offer] runs on the UDP receive thread, [setSurface] on the main thread, codec callbacks
  * on a dedicated handler thread. [lock] serialises the first two; the callbacks never take it.
