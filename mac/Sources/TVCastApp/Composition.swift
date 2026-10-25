@@ -49,6 +49,9 @@ enum Composition {
             displayMatch: displayMatch)
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
+        if let target = LaunchOptions(arguments: ProcessInfo.processInfo.arguments).connectTarget {
+            viewModel.connectManually(target)
+        }
         Task { await tick(driver) }
         return Models(
             menu: viewModel,
