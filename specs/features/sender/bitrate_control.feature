@@ -66,3 +66,20 @@ Feature: Adaptive bitrate control (AIMD)
       | followingClean | newMbps |
       | 2               | 8       |
       | 3               | 9       |
+
+  Rule: loss above 10% halves the bitrate instead of multiplying it by 0.8
+
+  @protocol-5.1
+  Scenario Outline: the 10% loss boundary decides between the 0.8x and the 0.5x decrease
+    Given a bitrate controller streaming at <currentMbps> Mbps on profile lowLatency
+    When a RECEIVER_REPORT with loss <lossPercent>% and lateFrames <lateFrames> arrives
+    Then the new bitrate is <newMbps> Mbps
+
+    Examples: 10.0/10.1 percent boundary, the 2 Mbps floor and late frames with heavy loss
+      | currentMbps | lossPercent | lateFrames | newMbps |
+      | 10          | 10.0        | 0          | 8       |
+      | 10          | 10.1        | 0          | 5       |
+      | 10          | 50.0        | 0          | 5       |
+      | 10          | 10.1        | 3          | 5       |
+      | 10          | 2.1         | 0          | 8       |
+      | 3           | 10.1        | 0          | 2       |

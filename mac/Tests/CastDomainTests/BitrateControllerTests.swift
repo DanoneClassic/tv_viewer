@@ -32,6 +32,8 @@ struct BitrateControllerTests {
     static let increase = rows("the increase fires only on the third consecutive clean report, and stays under the cap")
     static let streak = rows("an interrupting non-zero-loss report resets the consecutive-clean-report count")
 
+    static let fastBackOff = rows("the 10% loss boundary decides between the 0.8x and the 0.5x decrease")
+
     @Test func specTablesAreLoaded() {
         #expect(Self.boundary.count == 5)
         #expect(Self.floor.count == 3)
@@ -42,6 +44,17 @@ struct BitrateControllerTests {
     @Test(arguments: boundary)
     func lossAboveTwoPercentOrLateFramesDecreasesBy20Percent(row: ExampleRow) throws {
         var sut = try controller("10", "lowLatency")
+        sut.handle(try report(lossPercent: try row.string("lossPercent"), lateFrames: try row.int("lateFrames")))
+        #expect(sut.bitrate == (try bps(try row.string("newMbps"))))
+    }
+
+    @Test func fastBackOffTableIsLoaded() {
+        #expect(Self.fastBackOff.count == 6)
+    }
+
+    @Test(arguments: fastBackOff)
+    func lossAboveTenPercentHalvesTheBitrate(row: ExampleRow) throws {
+        var sut = try controller(try row.string("currentMbps"), "lowLatency")
         sut.handle(try report(lossPercent: try row.string("lossPercent"), lateFrames: try row.int("lateFrames")))
         #expect(sut.bitrate == (try bps(try row.string("newMbps"))))
     }
