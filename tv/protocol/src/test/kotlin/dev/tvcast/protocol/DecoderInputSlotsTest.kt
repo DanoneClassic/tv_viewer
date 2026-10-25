@@ -68,12 +68,13 @@ class DecoderInputSlotsTest {
     }
 
     /** 8 frames ≈ 133 ms at 60 fps: a burst fits, a stuck codec does not hide behind an ever-growing queue. */
-    @ParameterizedTest(name = "{0} frames waiting → last one {1}")
-    @CsvSource("1, Held", "7, Held", "8, Held", "9, Declined")
-    fun `at most eight frames wait by default`(offered: Int, last: String) {
+    @ParameterizedTest(name = "{0} frames waiting → last one declined: {1}")
+    @CsvSource("1, false", "7, false", "8, false", "9, true")
+    fun `at most eight frames wait by default`(offered: Int, overflows: Boolean) {
         val placements = (1..offered).map { slots.offer(frame(it), configuring = false) }
 
-        assertThat(placements.last().toString()).isEqualTo(last)
+        val last: InputPlacement = if (overflows) InputPlacement.Declined else InputPlacement.Held
+        assertThat(placements.last()).isEqualTo(last)
         assertThat(placements.dropLast(1)).allSatisfy { assertThat(it).isEqualTo(InputPlacement.Held) }
     }
 
