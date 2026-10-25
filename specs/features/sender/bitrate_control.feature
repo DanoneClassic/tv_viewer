@@ -1,5 +1,6 @@
 Feature: Adaptive bitrate control (AIMD)
-  docs/protocol.md §5.1: if loss > 2% or lateFrames > 0, multiply bitrate by 0.8, not below 2 Mbps.
+  docs/protocol.md §5.1: if loss > 2% or lateFrames > 0, multiply bitrate by 0.8, not below 2 Mbps;
+  if loss > 10%, multiply it by 0.5 instead.
   If loss is 0 for 3 reports in a row, add 1 Mbps, up to the profile max.
 
   Rule: loss above 2%, or any late frames, multiplicatively decreases the bitrate by 0.8x

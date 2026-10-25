@@ -83,7 +83,8 @@ public enum StreamConfigNegotiator {
     /// The rungs of docs/protocol.md §5.1 "Pixel-rate adaptation", from the negotiated stream down:
     /// the same picture at 30 fps, then the largest TV-shaped picture at most 720 lines tall at
     /// 30 fps. A rung that would not lower the pixel rate is left out. Each rung's bitrate (and
-    /// ceiling) is the negotiated one scaled by the pixel rate, but not below the AIMD floor.
+    /// ceiling) is the negotiated one scaled by the pixel rate, but not below the AIMD floor; it starts at
+    /// the lower of that ceiling and `safeStartBitrate`.
     public static func ladder(from negotiated: StreamConfig, tv: Resolution) -> [StreamConfig] {
         let resolution = negotiated.resolution
         let small = resolution.height > lowRungHeight ? fit(tv, width: resolution.width, height: lowRungHeight) : resolution
