@@ -55,6 +55,9 @@ class DecoderInputSlots(
         return InputPlacement.Queue(index, waiting)
     }
 
+    /** Forgets every waiting frame: one never reached the codec, so those behind it would decode garbage. */
+    fun dropWaiting() = pending.clear()
+
     private companion object {
         const val DEFAULT_CAPACITY = 8
     }
