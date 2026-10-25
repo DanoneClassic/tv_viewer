@@ -22,15 +22,26 @@ sealed interface InputPlacement {
  * the UDP receive thread. A configuring frame clears the FIFO, since nothing older may be queued
  * after it.
  *
+ * The FIFO is bounded by [capacity]: a frame that would overflow it is declined and the FIFO
+ * emptied, because dropping one middle P-frame and queueing the rest would decode garbage; the
+ * receiver then waits for a keyframe, as for any lost frame.
+ *
  * Not thread-safe: the adapter serialises its two callers (receive thread and codec callbacks).
  */
-class DecoderInputSlots {
+class DecoderInputSlots(
+    /** Frames that may wait for a buffer; the default 8 is about 133 ms at 60 fps. */
+    private val capacity: Int = DEFAULT_CAPACITY,
+) {
     private val free = ArrayDeque<Int>()
     private val pending = ArrayDeque<DecoderInput>()
 
     fun offer(input: DecoderInput, configuring: Boolean): InputPlacement {
         free.removeFirstOrNull()?.let { return InputPlacement.Queue(it, input) }
         if (configuring) pending.clear()
+        if (pending.size >= capacity) {
+            pending.clear()
+            return InputPlacement.Declined
+        }
         pending.addLast(input)
         return InputPlacement.Held
     }
@@ -42,5 +53,9 @@ class DecoderInputSlots {
             return null
         }
         return InputPlacement.Queue(index, waiting)
+    }
+
+    private companion object {
+        const val DEFAULT_CAPACITY = 8
     }
 }
