@@ -85,13 +85,28 @@ class DecoderSession(
         }
     }
 
-    /** Queues [input] or holds it until an input buffer comes back; false when it is lost to the picture. */
+    /**
+     * A waiting frame never reached the codec (it did not fit, or the codec threw), so the frames
+     * behind it were dropped; the next [offer] reports the loss. Guarded by [slots].
+     */
+    private var chainBroken = false
+
+    /**
+     * Queues [input] or holds it until an input buffer comes back; false when it is lost to the
+     * picture, or when a frame waiting before it was (the caller then waits for a keyframe).
+     */
     fun offer(input: DecoderInput, configuring: Boolean): Boolean =
-        when (val placement = synchronized(slots) { slots.offer(input, configuring) }) {
+        when (val placement = synchronized(slots) { place(input, configuring) }) {
             InputPlacement.Declined -> false
             InputPlacement.Held -> true
             is InputPlacement.Queue -> queue(placement)
         }.also { if (!it) declined.warn("decoder: declined frame") }
+
+    private fun place(input: DecoderInput, configuring: Boolean): InputPlacement {
+        if (!chainBroken) return slots.offer(input, configuring)
+        chainBroken = false
+        return InputPlacement.Declined
+    }
 
     /** Releases the codec; a second call does nothing (a released MediaCodec throws on every call). */
     fun close() {
@@ -120,11 +135,20 @@ class DecoderSession(
         override fun onInputAvailable(index: Int) {
             val waiting = synchronized(slots) { slots.onInputAvailable(index) } ?: return
             try {
-                queue(waiting)
+                if (queue(waiting)) return
+                breakChain()
+                declined.warn("decoder: declined frame")
             } catch (e: IllegalStateException) {
+                // The session is failed and about to be released; its own warning says why.
+                breakChain()
                 failed = true
                 log.warn("decoder: queue failed $name")
             }
+        }
+
+        private fun breakChain() = synchronized(slots) {
+            slots.dropWaiting()
+            chainBroken = true
         }
 
         override fun onOutputFormat(format: DecodedFormat) = onVideoSize(format.visibleSize())
