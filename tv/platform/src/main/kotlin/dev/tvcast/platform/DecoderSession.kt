@@ -65,6 +65,8 @@ class DecoderSession(
 
     /** Read once: a released MediaCodec throws on getName(), and the log still needs it after release. */
     private val name = codec.name
+
+    /** Guarded by [slots]: the codec's callback thread reads it. */
     private var closed = false
 
     /** True once the codec reported an error; the owner then releases this session. */
@@ -110,8 +112,11 @@ class DecoderSession(
 
     /** Releases the codec; a second call does nothing (a released MediaCodec throws on every call). */
     fun close() {
-        if (closed) return
-        closed = true
+        synchronized(slots) {
+            if (closed) return
+            closed = true
+            slots.dropWaiting()
+        }
         try {
             codec.stop()
         } catch (e: IllegalStateException) {
@@ -133,7 +138,8 @@ class DecoderSession(
         }
 
         override fun onInputAvailable(index: Int) {
-            val waiting = synchronized(slots) { slots.onInputAvailable(index) } ?: return
+            // A late callback from a released codec must not take a frame out of the slots.
+            val waiting = synchronized(slots) { if (closed) null else slots.onInputAvailable(index) } ?: return
             try {
                 if (queue(waiting)) return
                 breakChain()
