@@ -131,6 +131,18 @@ class DecoderSessionTest {
     }
 
     @Test
+    fun `a buffer handed back after close queues no stale frame`() {
+        val codec = FakeCodec()
+        val session = DecoderSession(codec, format)
+        session.offer(keyframe, configuring = true)
+
+        session.close()
+        codec.handBack(0)
+
+        assertThat(codec.calls).doesNotContain("queue")
+    }
+
+    @Test
     fun `a codec that cannot be configured is released, and the failure reported`() {
         val codec = FakeCodec(failOn = "configure")
 
