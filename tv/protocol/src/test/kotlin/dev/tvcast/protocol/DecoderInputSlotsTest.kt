@@ -168,6 +168,17 @@ class DecoderInputSlotsTest {
         assertThat(slots.offer(frame(3), configuring = false)).isEqualTo(InputPlacement.Held)
     }
 
+    /** The adapter's way out when a waiting frame never reached the codec: the frames behind it reference it. */
+    @Test
+    fun `after dropping the waiting frames no older frame is handed to a later buffer`() {
+        (1..3).forEach { slots.offer(frame(it), configuring = false) }
+
+        slots.dropWaiting()
+
+        assertThat(slots.onInputAvailable(0)).isNull()
+        assertThat(slots.offer(frame(4), configuring = false)).isEqualTo(InputPlacement.Queue(0, frame(4)))
+    }
+
     @Test
     fun `a buffer handed back to the slots is free again`() {
         slots.onInputAvailable(5)
