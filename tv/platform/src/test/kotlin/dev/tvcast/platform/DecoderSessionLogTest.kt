@@ -82,6 +82,17 @@ class DecoderSessionLogTest {
     }
 
     @Test
+    fun `a frame overflowing the waiting frames is a declined warning`() {
+        val session = DecoderSession(LoggedCodec(), format, clock = clock, log = log)
+
+        repeat(8) { session.offer(pFrame, configuring = false) }
+        assertThat(log.warnings).isEmpty()
+
+        assertThat(session.offer(pFrame, configuring = false)).isFalse()
+        assertThat(log.warnings).containsExactly("decoder: declined frame")
+    }
+
+    @Test
     fun `frames declined within 250 ms are one warning with the rest counted`() {
         val codec = LoggedCodec(fits = false)
         val session = DecoderSession(codec, format, clock = clock, log = log)

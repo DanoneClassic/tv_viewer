@@ -2,6 +2,8 @@ package dev.tvcast.protocol
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 /**
  * Which input buffer a frame goes into. A codec hands its input buffers back asynchronously, and
@@ -53,6 +55,41 @@ class DecoderInputSlotsTest {
             InputPlacement.Queue(9, frame(3)),
         )
         assertThat(slots.onInputAvailable(0)).isNull()
+    }
+
+    /** 8 frames ≈ 133 ms at 60 fps: a burst fits, a stuck codec does not hide behind an ever-growing queue. */
+    @ParameterizedTest(name = "{0} frames waiting → last one {1}")
+    @CsvSource("1, Held", "7, Held", "8, Held", "9, Declined")
+    fun `at most eight frames wait by default`(offered: Int, last: String) {
+        val placements = (1..offered).map { slots.offer(frame(it), configuring = false) }
+
+        assertThat(placements.last().toString()).isEqualTo(last)
+        assertThat(placements.dropLast(1)).containsOnly(InputPlacement.Held)
+    }
+
+    @Test
+    fun `an overflowing FIFO is emptied, so no frame of the broken chain is queued later`() {
+        (1..9).forEach { slots.offer(frame(it), configuring = false) }
+
+        assertThat(slots.onInputAvailable(0)).isNull()
+        assertThat(slots.offer(frame(10), configuring = false)).isEqualTo(InputPlacement.Queue(0, frame(10)))
+    }
+
+    @Test
+    fun `after an overflow later frames wait again`() {
+        (1..9).forEach { slots.offer(frame(it), configuring = false) }
+
+        assertThat(slots.offer(frame(10), configuring = false)).isEqualTo(InputPlacement.Held)
+        assertThat(slots.onInputAvailable(3)).isEqualTo(InputPlacement.Queue(3, frame(10)))
+        assertThat(slots.onInputAvailable(4)).isNull()
+    }
+
+    @Test
+    fun `the capacity is a constructor parameter`() {
+        val small = DecoderInputSlots(capacity = 2)
+
+        assertThat((1..3).map { small.offer(frame(it), configuring = false) })
+            .containsExactly(InputPlacement.Held, InputPlacement.Held, InputPlacement.Declined)
     }
 
     @Test
