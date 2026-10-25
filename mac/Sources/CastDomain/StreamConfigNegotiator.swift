@@ -52,7 +52,11 @@ public enum StreamConfigNegotiator {
     /// The only codec the sender encodes (protocol v1).
     static let codec = "h264"
 
-    /// Starts at the profile's bitrate ceiling; the AIMD controller lowers it if the link needs it.
+    /// A stream starts here at most: a weak receiver drops packets when 50 Mbps arrives at once, while
+    /// climbing from a safe rate costs only a few seconds (AIMD, docs/protocol.md section 5.1).
+    public static let safeStartBitrate = 12_000_000
+
+    /// Starts at the lower of the profile's ceiling and `safeStartBitrate`; AIMD climbs to the ceiling.
     public static func negotiate(
         tvDisplay: Resolution,
         tvVideoCodecs: [String],
@@ -64,7 +68,7 @@ public enum StreamConfigNegotiator {
             codec: codec,
             resolution: resolution(tv: tvDisplay, mac: macDisplay, profile: profile),
             fps: profile.fps,
-            bitrate: profile.maxBitrate,
+            bitrate: min(profile.maxBitrate, safeStartBitrate),
             maxBitrate: profile.maxBitrate)
     }
 
@@ -79,7 +83,8 @@ public enum StreamConfigNegotiator {
     /// The rungs of docs/protocol.md §5.1 "Pixel-rate adaptation", from the negotiated stream down:
     /// the same picture at 30 fps, then the largest TV-shaped picture at most 720 lines tall at
     /// 30 fps. A rung that would not lower the pixel rate is left out. Each rung's bitrate (and
-    /// ceiling) is the negotiated one scaled by the pixel rate, but not below the AIMD floor.
+    /// ceiling) is the negotiated one scaled by the pixel rate, but not below the AIMD floor; it starts at
+    /// the lower of that ceiling and `safeStartBitrate`.
     public static func ladder(from negotiated: StreamConfig, tv: Resolution) -> [StreamConfig] {
         let resolution = negotiated.resolution
         let small = resolution.height > lowRungHeight ? fit(tv, width: resolution.width, height: lowRungHeight) : resolution
@@ -95,10 +100,12 @@ public enum StreamConfigNegotiator {
     static let lowRungHeight = 720
 
     private static func scaled(_ negotiated: StreamConfig, to size: Resolution, fps: Int) -> StreamConfig {
-        let bitrate = max(
+        let ceiling = max(
             BitrateController.floorBitrate,
             negotiated.maxBitrate * pixelRate(size, fps) / pixelRate(negotiated))
-        return StreamConfig(codec: negotiated.codec, resolution: size, fps: fps, bitrate: bitrate, maxBitrate: bitrate)
+        return StreamConfig(
+            codec: negotiated.codec, resolution: size, fps: fps,
+            bitrate: min(ceiling, safeStartBitrate), maxBitrate: ceiling)
     }
 
     private static func pixelRate(_ config: StreamConfig) -> Int {

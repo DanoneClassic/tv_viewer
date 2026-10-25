@@ -48,7 +48,9 @@ public struct BitrateController: Sendable, Equatable {
         let previous = bitrate
         if report.lost * 100 > 2 * total || report.lateFrames > 0 {
             cleanStreak = 0
-            bitrate = max(Self.floorBitrate, bitrate * 8 / 10)
+            // Heavy loss means the receiver is overrun, not mildly congested: back off at once.
+            let heavy = report.lost * 100 > 10 * total
+            bitrate = max(Self.floorBitrate, heavy ? bitrate / 2 : bitrate * 8 / 10)
         } else if report.lost == 0 {
             cleanStreak += 1
             if cleanStreak == Self.cleanReportsForIncrease {

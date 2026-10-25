@@ -42,3 +42,17 @@ Feature: Stream resolution negotiation
     Examples: a small TV caps the result even under a higher profile limit
       | tvWidth | tvHeight | macWidth | macHeight | profile  | width | height |
       | 1280    | 720      | 2560     | 1600      | balanced | 1280  | 720    |
+
+  Rule: a stream starts at the lower of its profile's ceiling and 12 Mbps, and the ceiling stays the profile's
+
+  @protocol-5.1
+  Scenario Outline: the start bitrate is capped at 12 Mbps and the ceiling is the profile's
+    Given the profile <profile>
+    When the stream is negotiated
+    Then the start bitrate is <startBitrate> bit/s and the ceiling is <maxBitrate> bit/s
+
+    Examples: only a profile above 12 Mbps starts below its ceiling
+      | profile    | startBitrate | maxBitrate |
+      | lowLatency | 12000000     | 12000000   |
+      | balanced   | 12000000     | 20000000   |
+      | quality    | 12000000     | 50000000   |

@@ -87,7 +87,7 @@ Feature: Pixel-rate adaptation
 
     Examples: a 30 fps stream has no first rung
       | tvWidth | tvHeight | streamWidth | streamHeight | streamFps | maxBitrate | rungs |
-      | 3840    | 2160     | 3840        | 2160         | 30        | 50000000   | 3840x2160@30:50000000 > 1280x720@30:5555555 |
+      | 3840    | 2160     | 3840        | 2160         | 30        | 50000000   | 3840x2160@30:12000000 > 1280x720@30:5555555 |
 
     Examples: a stream of 720 lines has no last rung
       | tvWidth | tvHeight | streamWidth | streamHeight | streamFps | maxBitrate | rungs |
@@ -97,8 +97,22 @@ Feature: Pixel-rate adaptation
     Examples: the lowest rung keeps the TV's aspect ratio with even sides
       | tvWidth | tvHeight | streamWidth | streamHeight | streamFps | maxBitrate | rungs |
       | 1920    | 1200     | 1920        | 1200         | 60        | 12000000   | 1920x1200@60:12000000 > 1920x1200@30:6000000 > 1152x720@30:2160000 |
-      | 1366    | 768      | 1366        | 768          | 60        | 20000000   | 1366x768@60:20000000 > 1366x768@30:10000000 > 1280x720@30:8784773 |
+      | 1366    | 768      | 1366        | 768          | 60        | 20000000   | 1366x768@60:12000000 > 1366x768@30:10000000 > 1280x720@30:8784773 |
 
     Examples: a rung's bitrate never goes below the 2 Mbps floor
       | tvWidth | tvHeight | streamWidth | streamHeight | streamFps | maxBitrate | rungs |
       | 1920    | 1080     | 1920        | 1080         | 60        | 5000000    | 1920x1080@60:5000000 > 1920x1080@30:2500000 > 1280x720@30:2000000 |
+
+  Rule: a rung starts at the lower of its ceiling and 12 Mbps
+
+  @protocol-5.1
+  Scenario Outline: a rung whose scaled ceiling is above 12 Mbps still starts at 12 Mbps
+    Given a TV display of <tvWidth>x<tvHeight>
+    And a negotiated stream of <streamWidth>x<streamHeight>@<streamFps> with a profile max of <maxBitrate> bit/s
+    When the pixel-rate ladder is built
+    Then the rungs are <rungs>
+    And the rung ceilings are <ceilings>
+
+    Examples: 4K60 at 50 Mbps has a 25 Mbps ceiling at 30 fps, but starts at 12 Mbps
+      | tvWidth | tvHeight | streamWidth | streamHeight | streamFps | maxBitrate | rungs | ceilings |
+      | 3840    | 2160     | 3840        | 2160         | 60        | 50000000   | 3840x2160@60:12000000 > 3840x2160@30:12000000 > 1280x720@30:2777777 | 50000000 > 25000000 > 2777777 |
