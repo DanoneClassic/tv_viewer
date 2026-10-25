@@ -64,7 +64,7 @@ class DecoderInputSlotsTest {
         val placements = (1..offered).map { slots.offer(frame(it), configuring = false) }
 
         assertThat(placements.last().toString()).isEqualTo(last)
-        assertThat(placements.dropLast(1)).containsOnly(InputPlacement.Held)
+        assertThat(placements.dropLast(1)).allSatisfy { assertThat(it).isEqualTo(InputPlacement.Held) }
     }
 
     @Test
