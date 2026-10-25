@@ -52,7 +52,11 @@ public enum StreamConfigNegotiator {
     /// The only codec the sender encodes (protocol v1).
     static let codec = "h264"
 
-    /// Starts at the profile's bitrate ceiling; the AIMD controller lowers it if the link needs it.
+    /// A stream starts here at most: a weak receiver drops packets when 50 Mbps arrives at once, while
+    /// climbing from a safe rate costs only a few seconds (AIMD, docs/protocol.md section 5.1).
+    public static let safeStartBitrate = 12_000_000
+
+    /// Starts at the lower of the profile's ceiling and `safeStartBitrate`; AIMD climbs to the ceiling.
     public static func negotiate(
         tvDisplay: Resolution,
         tvVideoCodecs: [String],
@@ -64,7 +68,7 @@ public enum StreamConfigNegotiator {
             codec: codec,
             resolution: resolution(tv: tvDisplay, mac: macDisplay, profile: profile),
             fps: profile.fps,
-            bitrate: profile.maxBitrate,
+            bitrate: min(profile.maxBitrate, safeStartBitrate),
             maxBitrate: profile.maxBitrate)
     }
 
