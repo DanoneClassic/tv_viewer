@@ -14,18 +14,28 @@ public struct SenderIdentity: Sendable, Equatable {
     }
 }
 
+/// Why a HELLO is sent (ADR-007): the TV comes to the foreground only for the user's own connect.
+public enum HelloIntent: Sendable, Equatable {
+    /// The user picked this TV.
+    case user
+    /// An automatic retry after a lost session (T7.3).
+    case reconnect
+}
+
 /// The domain's view of a HELLO to send.
 public struct HelloRequest: Sendable, Equatable {
     public let protocolVersion: Int
     public let deviceId: String
     public let deviceName: String
     public let pairingToken: String?
+    public let intent: HelloIntent
 
-    public init(protocolVersion: Int, deviceId: String, deviceName: String, pairingToken: String?) {
+    public init(protocolVersion: Int, deviceId: String, deviceName: String, pairingToken: String?, intent: HelloIntent = .user) {
         self.protocolVersion = protocolVersion
         self.deviceId = deviceId
         self.deviceName = deviceName
         self.pairingToken = pairingToken
+        self.intent = intent
     }
 }
 
@@ -98,10 +108,13 @@ public struct PairResult: Sendable, Equatable {
 public struct StreamStart: Sendable, Equatable {
     public let video: StreamConfig
     public let audio: AudioConfig?
+    /// Local to the Mac (not on the wire): how the display fills the stream (ADR-009).
+    public let fit: ScreenFit
 
-    public init(video: StreamConfig, audio: AudioConfig?) {
+    public init(video: StreamConfig, audio: AudioConfig?, fit: ScreenFit = .stretch) {
         self.video = video
         self.audio = audio
+        self.fit = fit
     }
 }
 
@@ -138,6 +151,9 @@ public enum SessionFailure: Sendable, Equatable {
     case busy
     /// Capture, encoding or the UDP sender failed on this Mac.
     case mirroring
+    /// The TV answered the user's HELLO with BYE user: its app is not open and could not come
+    /// forward by itself (ADR-007).
+    case tvAppNotOpen
 
     /// The failure a BYE from the receiver stands for; nil for `user`, which is a normal end.
     init?(bye reason: ByeReason) {

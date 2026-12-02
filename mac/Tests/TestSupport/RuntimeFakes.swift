@@ -9,8 +9,10 @@ public final class FakeControlConnection: ControlConnection, @unchecked Sendable
     private var sentEffects: [SenderEffect] = []
     private var closeCalls = 0
     private var failSends = false
+    private let peer: PeerAddress?
 
-    public init() {
+    public init(resolvedPeer: PeerAddress? = nil) {
+        peer = resolvedPeer
         (stream, sink) = AsyncStream.makeStream(of: SenderEvent.self)
     }
 
@@ -23,6 +25,8 @@ public final class FakeControlConnection: ControlConnection, @unchecked Sendable
         }
         if shouldFail { throw FakeSendError() }
     }
+
+    public func resolvedPeer() -> PeerAddress? { peer }
 
     public func close() {
         lock.withLock { closeCalls += 1 }
@@ -44,10 +48,13 @@ public final class FakeControlConnector: ControlConnector, @unchecked Sendable {
     private let lock = NSLock()
     private var opened: [(endpoint: Endpoint, connection: FakeControlConnection)] = []
 
-    public init() {}
+    private let peer: PeerAddress?
+
+    /// Every connection it opens reports `resolvedPeer` as the address it reached.
+    public init(resolvedPeer: PeerAddress? = nil) { peer = resolvedPeer }
 
     public func open(_ endpoint: Endpoint) -> any ControlConnection {
-        let connection = FakeControlConnection()
+        let connection = FakeControlConnection(resolvedPeer: peer)
         lock.withLock { opened.append((endpoint, connection)) }
         return connection
     }
@@ -71,4 +78,29 @@ public final class FakeTrustSaver: TrustSaver, @unchecked Sendable {
     }
 
     public var tokens: [String: String] { lock.withLock { saved } }
+}
+
+/// A session log that keeps every entry for inspection.
+public final class FakeSessionLog: SessionLog, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [SessionLogEntry] = []
+
+    public init() {}
+
+    public func record(_ entry: SessionLogEntry) { lock.withLock { recorded.append(entry) } }
+
+    public var entries: [SessionLogEntry] { lock.withLock { recorded } }
+}
+
+/// An activity assertion that records what the driver asked of it.
+public final class FakeActivityAssertion: ActivityAssertion, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+
+    public init() {}
+
+    public func begin() { lock.withLock { recorded.append("begin") } }
+    public func end() { lock.withLock { recorded.append("end") } }
+
+    public var calls: [String] { lock.withLock { recorded } }
 }

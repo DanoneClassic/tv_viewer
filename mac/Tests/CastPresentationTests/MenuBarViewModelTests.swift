@@ -227,6 +227,7 @@ private let nonce = Data(repeating: 7, count: 16)
         (.protocolError, "failure.protocolError"),
         (.busy, "failure.busy"),
         (.mirroring, "failure.mirroring"),
+        (.tvAppNotOpen, "failure.tvAppNotOpen"),
     ])
     func everyFailureHasItsOwnMessageKey(failure: SessionFailure, key: String) {
         #expect(failure.messageKey == key)

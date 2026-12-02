@@ -38,13 +38,13 @@ class ReceiverSessionTimeoutsTest {
     }
 
     @Test
-    fun `a tick within the heartbeat window keeps the session and only pings`() {
+    fun `a tick within the heartbeat window keeps the session and only pings and reports`() {
         tv.toStreaming(at = 0)
 
         tv.tick(3_000)
 
         assertThat(SessionHarness.nameOf(tv.state)).isEqualTo("streaming")
-        assertThat(tv.effects).containsExactly(Effect.SendPing(t = 3_000))
+        assertThat(tv.effects).containsExactly(Effect.SendPing(t = 3_000), Effect.SendReceiverReport)
     }
 
     @ParameterizedTest(name = "{0}")

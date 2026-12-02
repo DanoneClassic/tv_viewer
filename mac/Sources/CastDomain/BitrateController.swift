@@ -5,11 +5,17 @@ public struct ReceiverReport: Sendable, Equatable {
     public let received: Int
     public let lost: Int
     public let lateFrames: Int
+    /// Mean deviation of frame arrival from the frame interval, ms; 0 when nothing was rendered (§4.8).
+    public let jitterMs: Int
+    /// Mean time from a frame's last fragment to its render, ms; 0 when nothing was rendered (§4.8).
+    public let decodeMs: Int
 
-    public init(received: Int, lost: Int, lateFrames: Int) {
+    public init(received: Int, lost: Int, lateFrames: Int, jitterMs: Int = 0, decodeMs: Int = 0) {
         self.received = received
         self.lost = lost
         self.lateFrames = lateFrames
+        self.jitterMs = jitterMs
+        self.decodeMs = decodeMs
     }
 }
 
@@ -25,8 +31,13 @@ public struct BitrateController: Sendable, Equatable {
     private var cleanStreak = 0
 
     public init(bitrate: Int, profile: StreamProfile) {
-        self.maxBitrate = profile.maxBitrate
-        self.bitrate = min(max(bitrate, Self.floorBitrate), profile.maxBitrate)
+        self.init(bitrate: bitrate, maxBitrate: profile.maxBitrate)
+    }
+
+    /// `maxBitrate` is the ceiling of the negotiated stream (its profile's).
+    init(bitrate: Int, maxBitrate: Int) {
+        self.maxBitrate = maxBitrate
+        self.bitrate = min(max(bitrate, Self.floorBitrate), maxBitrate)
     }
 
     /// Returns the new bitrate when it changed, `nil` otherwise.
@@ -37,7 +48,9 @@ public struct BitrateController: Sendable, Equatable {
         let previous = bitrate
         if report.lost * 100 > 2 * total || report.lateFrames > 0 {
             cleanStreak = 0
-            bitrate = max(Self.floorBitrate, bitrate * 8 / 10)
+            // Heavy loss means the receiver is overrun, not mildly congested: back off at once.
+            let heavy = report.lost * 100 > 10 * total
+            bitrate = max(Self.floorBitrate, heavy ? bitrate / 2 : bitrate * 8 / 10)
         } else if report.lost == 0 {
             cleanStreak += 1
             if cleanStreak == Self.cleanReportsForIncrease {

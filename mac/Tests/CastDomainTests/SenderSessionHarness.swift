@@ -103,6 +103,7 @@ func stateLabel(_ state: SenderState) -> String {
     case .pairing: return "pairing"
     case .ready: return "ready"
     case .streaming: return "streaming"
+    case .reconnecting: return "reconnecting"
     case .failed(let failure): return "failed(\(failureLabel(failure)))"
     }
 }
@@ -116,5 +117,6 @@ private func failureLabel(_ failure: SessionFailure) -> String {
     case .protocolError: return "protocol_error"
     case .busy: return "busy"
     case .mirroring: return "mirroring"
+    case .tvAppNotOpen: return "tv_app_not_open"
     }
 }

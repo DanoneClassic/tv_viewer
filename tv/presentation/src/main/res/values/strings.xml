@@ -3,4 +3,31 @@
     <string name="pairing_title">Pair with %1$s</string>
     <string name="pairing_hint">Enter this code on your Mac</string>
     <string name="connected_title">Connected</string>
+    <string name="streaming_hint">Mirroring your Mac</string>
+    <string name="error_pairing_failed_title">Couldn\'t pair</string>
+    <string name="error_pairing_failed_hint">Too many wrong codes</string>
+    <plurals name="error_retry_in">
+        <item quantity="one">Try again in %1$d second</item>
+        <item quantity="other">Try again in %1$d seconds</item>
+    </plurals>
+    <string name="error_version_title">Versions don\'t match</string>
+    <string name="error_version_hint">Update TV Cast on your Mac and on this TV</string>
+    <string name="error_busy_title">Already in use</string>
+    <string name="error_busy_hint">Another Mac is connected to this TV</string>
+    <string name="error_lost_title">Connection lost</string>
+    <string name="error_lost_hint">Check that your Mac and TV are on the same Wi-Fi</string>
+    <string name="hud_rtt">RTT %1$s ms</string>
+    <string name="hud_decode">Decode %1$s ms</string>
+    <string name="hud_jitter">Jitter %1$s ms</string>
+    <string name="hud_fps">FPS %1$s</string>
+    <string name="hud_bitrate">Bitrate %1$s Mbit/s</string>
+    <string name="hud_loss">Loss %1$s%%</string>
+    <string name="hud_frame_age">Frame age %1$s ms</string>
+    <string name="hud_stalls">Stalls %1$s</string>
+    <string name="hud_max_gap">Max gap %1$s ms</string>
+    <string name="hud_waiting">Measuring…</string>
+    <string name="autostart_title">Open with your Mac</string>
+    <string name="autostart_hint">Allow “Display over other apps” once, and TV Cast opens when you pick this TV on your Mac.</string>
+    <string name="autostart_open">Open Settings</string>
+    <string name="autostart_later">Not now</string>
 </resources>

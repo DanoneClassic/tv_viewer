@@ -24,7 +24,8 @@ class ReceiverSessionKeepaliveTest {
     fun `the receiver pings once a second while a sender is connected`(state: String, now: Long, pings: Boolean) {
         tv.toState(state, at = 0).tick(now)
 
-        assertThat(tv.effects).isEqualTo(if (pings) listOf(Effect.SendPing(t = now)) else emptyList<Effect>())
+        assertThat(tv.effects.filterIsInstance<Effect.SendPing>())
+            .isEqualTo(if (pings) listOf(Effect.SendPing(t = now)) else emptyList<Effect>())
         assertThat(SessionHarness.nameOf(tv.state)).isEqualTo(state)
     }
 

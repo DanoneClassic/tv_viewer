@@ -49,6 +49,7 @@ class ReceiverSessionStreamTest {
                 config = StreamConfig(smaller, CONFIG.audio),
                 lastFrameAt = 500,
                 lastPingSentAt = 0,
+                lastReportAt = 0,
             ),
         )
         assertThat(tv.effects).isEmpty()

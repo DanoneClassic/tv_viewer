@@ -103,6 +103,17 @@ let package = Package(
             path: "Tests/CastInfrastructureTests"
         ),
 
+        // Measurements on the real hardware encoder; they report rather than gate, so they
+        // only run under `make measure-mac`.
+        .testTarget(
+            name: "CastMeasurementTests",
+            dependencies: [
+                "CastDomain",
+                "CastInfrastructure",
+            ],
+            path: "Tests/CastMeasurementTests"
+        ),
+
         // Real Mac adapters against tv/receiver-cli; only runs under `make interop`.
         .testTarget(
             name: "CastInteropTests",

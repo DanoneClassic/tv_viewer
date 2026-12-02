@@ -8,7 +8,12 @@ public enum MenuPhase: Sendable, Equatable {
     case connecting(deviceName: String)
     /// The TV shows a PIN. `isChecking` is true while the TV verifies the PIN just sent.
     case pairing(deviceName: String, attemptsLeft: Int, isChecking: Bool)
+    /// Connected, but nothing is mirrored: the TV stopped the stream, or it has not started yet.
     case connected(deviceName: String)
+    /// The screen is being sent to the TV.
+    case streaming(deviceName: String)
+    /// The connection was lost; it is being tried again.
+    case reconnecting(deviceName: String)
     case failed(SessionFailure)
 
     init(state: SenderState) {
@@ -17,7 +22,9 @@ public enum MenuPhase: Sendable, Equatable {
         case .connecting(let tv), .handshaking(let tv, _): self = .connecting(deviceName: tv.name)
         case .awaitingPin(let pending): self = .pairing(deviceName: pending.tv.name, attemptsLeft: pending.attemptsLeft, isChecking: false)
         case .pairing(let pending): self = .pairing(deviceName: pending.tv.name, attemptsLeft: pending.attemptsLeft, isChecking: true)
-        case .ready(let link), .streaming(let link, _): self = .connected(deviceName: link.tv.name)
+        case .ready(let link): self = .connected(deviceName: link.tv.name)
+        case .streaming(let link, _): self = .streaming(deviceName: link.tv.name)
+        case .reconnecting(let retry): self = .reconnecting(deviceName: retry.tv.name)
         case .failed(let failure): self = .failed(failure)
         }
     }
@@ -34,6 +41,7 @@ extension SessionFailure {
         case .protocolError: return "failure.protocolError"
         case .busy: return "failure.busy"
         case .mirroring: return "failure.mirroring"
+        case .tvAppNotOpen: return "failure.tvAppNotOpen"
         }
     }
 }
@@ -47,11 +55,18 @@ public final class MenuBarViewModel {
     /// The last PIN sent was not 4 digits; the prompt stays open.
     public private(set) var pinWasRejected = false
     public private(set) var manualEntryError: ManualEntryError?
+    /// The sound stopped while the picture goes on; shown as a calm note until the stream ends.
+    public private(set) var audioLost = false
+    /// Smoothed round trip to the TV in ms (docs/protocol.md §4.10); only while streaming.
+    public private(set) var roundTripMs: Int?
+    /// "Add TV…" was tapped: the address field is open.
+    public private(set) var isAddingTV = false
 
     private var directory = DeviceDirectory()
     private let browser: any DeviceBrowser
     private let driver: SessionDriver
-    private var tasks: [Task<Void, Never>] = []
+    private var following: Task<Void, Never>?
+    private var browsing: Task<Void, Never>?
 
     public init(browser: any DeviceBrowser, driver: SessionDriver) {
         self.browser = browser
@@ -60,33 +75,55 @@ public final class MenuBarViewModel {
 
     /// Starts discovery and follows the session; call once.
     public func start() {
-        let browsing = browser.start()
         let updates = driver.updates
-        tasks = [
-            Task { [weak self] in
-                for await event in browsing where !Task.isCancelled { self?.apply(event) }
-            },
-            // A stream hands out what it already buffered even after cancellation, so check here.
-            Task { [weak self] in
-                for await update in updates where !Task.isCancelled { self?.apply(update) }
-            },
-        ]
+        browse()
+        // A stream hands out what it already buffered even after cancellation, so check here.
+        following = Task { [weak self] in
+            for await update in updates where !Task.isCancelled { self?.apply(update) }
+        }
     }
 
     public func stop() {
         browser.stop()
-        tasks.forEach { $0.cancel() }
-        tasks = []
+        browsing?.cancel()
+        following?.cancel()
+        browsing = nil
+        following = nil
+    }
+
+    private func browse() {
+        let events = browser.start()
+        browsing = Task { [weak self] in
+            for await event in events where !Task.isCancelled { self?.apply(event) }
+        }
+    }
+
+    /// The TVs found on the old network may be gone or have moved: browse again from scratch.
+    private func restartDiscovery() {
+        browser.stop()
+        browsing?.cancel()
+        apply(.reset)
+        browse()
     }
 
     public func connect(to device: TVDevice) {
         driver.submit(.connectRequested(device))
     }
 
+    public func beginAddingTV() {
+        isAddingTV = true
+    }
+
+    public func cancelAddingTV() {
+        isAddingTV = false
+        manualEntryError = nil
+    }
+
     public func connectManually(_ text: String) {
         switch ManualEntry.parse(text) {
         case .success(let device):
             manualEntryError = nil
+            isAddingTV = false
             directory.removeManual(id: device.id)
             directory.addManual(device)
             devices = directory.devices
@@ -94,6 +131,11 @@ public final class MenuBarViewModel {
         case .failure(let error):
             manualEntryError = error
         }
+    }
+
+    /// Asks for a stream on the connected TV, planned with the current settings.
+    public func startMirroring() {
+        driver.submit(.startMirroringRequested)
     }
 
     public func submitPin(_ pin: String) {
@@ -115,12 +157,30 @@ public final class MenuBarViewModel {
     }
 
     private func apply(_ update: SessionUpdate) {
+        if update.effects.contains(.restartDiscovery) { restartDiscovery() }
         phase = MenuPhase(state: update.state)
+        audioLost = phase.isStreaming && (audioLost || update.effects.contains(.reportAudioFailure))
+        roundTripMs = phase.isStreaming ? (update.effects.roundTripMs ?? roundTripMs) : nil
         if update.effects.contains(.rejectMalformedPin) {
             pinWasRejected = true
         } else if update.event.startsPinAttempt {
             pinWasRejected = false
         }
+    }
+}
+
+private extension MenuPhase {
+    var isStreaming: Bool {
+        if case .streaming = self { return true }
+        return false
+    }
+}
+
+private extension [SenderEffect] {
+    /// The round trip the session reported with this update, if any.
+    var roundTripMs: Int? {
+        for case .reportRoundTrip(let milliseconds) in self { return milliseconds }
+        return nil
     }
 }
 

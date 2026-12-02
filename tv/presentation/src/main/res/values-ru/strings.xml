@@ -1,6 +1,35 @@
 <resources>
-    <string name="idle_ready">Готово — откройте меню на вашем Mac</string>
-    <string name="pairing_title">Подключение к %1$s</string>
-    <string name="pairing_hint">Введите этот код на вашем Mac</string>
+    <string name="idle_ready">Готово — откройте меню на Mac</string>
+    <string name="pairing_title">Связать с %1$s</string>
+    <string name="pairing_hint">Введите этот код на Mac</string>
     <string name="connected_title">Подключено</string>
+    <string name="streaming_hint">Трансляция экрана Mac</string>
+    <string name="error_pairing_failed_title">Не удалось связать</string>
+    <string name="error_pairing_failed_hint">Слишком много неверных кодов</string>
+    <plurals name="error_retry_in">
+        <item quantity="one">Повторите через %1$d секунду</item>
+        <item quantity="few">Повторите через %1$d секунды</item>
+        <item quantity="many">Повторите через %1$d секунд</item>
+        <item quantity="other">Повторите через %1$d секунды</item>
+    </plurals>
+    <string name="error_version_title">Версии не совпадают</string>
+    <string name="error_version_hint">Обновите TV Cast на Mac и на этом телевизоре</string>
+    <string name="error_busy_title">Уже используется</string>
+    <string name="error_busy_hint">К этому телевизору подключён другой Mac</string>
+    <string name="error_lost_title">Соединение потеряно</string>
+    <string name="error_lost_hint">Проверьте, что Mac и телевизор в одной сети Wi-Fi</string>
+    <string name="hud_rtt">RTT %1$s мс</string>
+    <string name="hud_decode">Декодирование %1$s мс</string>
+    <string name="hud_jitter">Джиттер %1$s мс</string>
+    <string name="hud_fps">Кадров/с %1$s</string>
+    <string name="hud_bitrate">Битрейт %1$s Мбит/с</string>
+    <string name="hud_loss">Потери %1$s%%</string>
+    <string name="hud_frame_age">Возраст кадра %1$s мс</string>
+    <string name="hud_stalls">Рывки %1$s</string>
+    <string name="hud_max_gap">Макс. пауза %1$s мс</string>
+    <string name="hud_waiting">Измерение…</string>
+    <string name="autostart_title">Открытие с Mac</string>
+    <string name="autostart_hint">Один раз разрешите «Поверх других приложений», и TV Cast откроется, когда вы выберете этот телевизор на Mac.</string>
+    <string name="autostart_open">Открыть настройки</string>
+    <string name="autostart_later">Не сейчас</string>
 </resources>

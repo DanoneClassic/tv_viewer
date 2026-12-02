@@ -53,6 +53,26 @@ import CastInfrastructure
         return listener
     }
 
+    /// After a network change the menu browses again with the same browser.
+    @Test(.timeLimit(.minutes(1)))
+    func aStoppedBrowserFindsAReceiverWhenStartedAgain() async throws {
+        let id = UUID().uuidString.lowercased()
+        let advertiser = try advertise(id: id, name: "Gate TV \(id.prefix(8))")
+        defer { advertiser.cancel() }
+        let browser = BonjourDeviceBrowser(serviceType: Self.testServiceType)
+        defer { browser.stop() }
+        let first = browser.start()
+        browser.stop()
+        for await _ in first {}
+
+        var found: TVDevice?
+        for await event in browser.start() {
+            if case .found(let device) = event, device.id == id { found = device; break }
+        }
+
+        #expect(found?.id == id)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func stopBeforeAnyResultStillEndsTheStreamWhenCalledTwice() async {
         let browser = BonjourDeviceBrowser(serviceType: "_tvcast-test._tcp")

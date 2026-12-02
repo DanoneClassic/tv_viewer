@@ -41,10 +41,13 @@ allow = [
   "VideoToolbox",
   "CoreMedia",
   "CoreVideo",
+  "CoreGraphics",
   "CoreAudio",
   "AVFoundation",
   "Security",
   "OSLog",
+  "ServiceManagement",
+  "AppKit",  # NSWorkspace sleep/wake notifications (WorkspacePowerEvents)
   "Dispatch",
   "kotlin.*",
   "kotlinx.*",

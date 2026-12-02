@@ -2,6 +2,8 @@ package dev.tvcast.transport.support
 
 import dev.tvcast.domain.StreamConfig
 import dev.tvcast.domain.TrustStore
+import dev.tvcast.protocol.VideoMeasurements
+import dev.tvcast.protocol.VideoReport
 import dev.tvcast.transport.MediaPipeline
 import dev.tvcast.transport.MonotonicClock
 import java.util.concurrent.ConcurrentHashMap
@@ -66,9 +68,21 @@ class RecordingMediaPipeline(
 ) : MediaPipeline {
     val started = CopyOnWriteArrayList<StreamConfig>()
 
+    /** What the next [takeReport] returns; null means there is nothing to report. */
+    @Volatile
+    var report: VideoReport? = null
+
     @Volatile
     var stops = 0
         private set
+
+    /** What the next [takeMeasurements] returns; null means nothing was measured. */
+    @Volatile
+    var measurements: VideoMeasurements? = null
+
+    override fun takeReport(): VideoReport? = report
+
+    override fun takeMeasurements(): VideoMeasurements? = measurements
 
     override fun start(config: StreamConfig): Int {
         if (failOnStart) throw IllegalStateException("no decoder")
@@ -79,5 +93,32 @@ class RecordingMediaPipeline(
     override fun stop() {
         if (failOnStop) throw IllegalStateException("decoder stuck")
         stops++
+    }
+}
+
+/** Remembers every line the server logged, in order. */
+class RecordingSessionLog : dev.tvcast.domain.SessionLog {
+    private val recorded = CopyOnWriteArrayList<String>()
+
+    val lines: List<String> get() = recorded
+
+    /** Lines written with [debug] / [warn], in order; they are in [lines] too. */
+    val debugLines: List<String> get() = debugged
+    val warnLines: List<String> get() = warned
+    private val debugged = CopyOnWriteArrayList<String>()
+    private val warned = CopyOnWriteArrayList<String>()
+
+    override fun record(line: String) {
+        recorded += line
+    }
+
+    override fun debug(line: String) {
+        debugged += line
+        record(line)
+    }
+
+    override fun warn(line: String) {
+        warned += line
+        record(line)
     }
 }

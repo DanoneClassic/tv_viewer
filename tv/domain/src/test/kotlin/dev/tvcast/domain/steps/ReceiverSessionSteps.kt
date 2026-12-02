@@ -86,9 +86,20 @@ class ReceiverSessionSteps {
         tv.on(SessionEvent.Disconnected, at)
     }
 
+    @When("^client B's first frame is HELLO from (the active sender|another sender) at time (\\d+) ms$")
+    fun parkedHello(who: String, at: Long) {
+        val senderId = if (who == "the active sender") tv.activeSender() else "mac-device-other"
+        tv.parkedHello(senderId, at)
+    }
+
     @When("the receiver stops")
     fun receiverStops() {
         tv.stop()
+    }
+
+    @When("the person leaves the TV app")
+    fun personLeavesApp() {
+        tv.hide()
     }
 
     @When("the sender disconnects")
@@ -129,6 +140,130 @@ class ReceiverSessionSteps {
     @When("the current time reaches {long} ms with no HELLO received")
     fun timeReachesWithoutHello(now: Long) {
         tv.tick(now)
+    }
+
+    // ---- Pairing back-off (docs/protocol.md §2.4, ADR-006) ----
+
+    /** When the most recent pairing window ran out of attempts. */
+    private var lastFailureAt: Long = 0
+
+    @Given("{int} pairing window(s) has/have failed in a row, {int} minutes apart")
+    fun windowsFailed(failures: Int, minutesApart: Int) {
+        repeat(failures) { i ->
+            val at = i * minutesApart * MINUTE_MS
+            tv.connect(at).helloUnknown(at)
+            failCurrentWindow()
+        }
+    }
+
+    @Given("^(an unpaired sender|a paired sender with its valid pairingToken|a paired sender with a wrong pairingToken|a sender speaking another protocol version) says HELLO (\\d+) ms after the last failure$")
+    fun saysHelloAfterLastFailure(sender: String, elapsed: Long) {
+        helloFrom(sender, lastFailureAt + elapsed)
+    }
+
+    @Given("an unpaired sender says HELLO at time {long} ms")
+    fun unpairedHelloAt(at: Long) {
+        helloFrom(UNPAIRED, at)
+    }
+
+    @Given("it enters {int} wrong PIN(s)")
+    fun entersWrongPins(wrong: Int) {
+        repeat(wrong) { tv.confirmWrongPin() }
+    }
+
+    @Then("pairing fails with attemptsLeft 0")
+    fun pairingFails() {
+        assertThat(nameOf(tv.state)).isEqualTo("advertising")
+        assertThat(tv.effects).containsExactly(
+            Effect.SendPairResult(ok = false, pairingToken = null, attemptsLeft = 0),
+            Effect.HidePin,
+            Effect.SendBye(ByeReason.PAIRING_FAILED),
+            Effect.CloseConnection,
+        )
+        lastFailureAt = tv.now
+    }
+
+    @Then("PAIR_RESULT ok false reports attemptsLeft {int}")
+    fun wrongPinReports(attemptsLeft: Int) {
+        assertThat(nameOf(tv.state)).isEqualTo("showingPin")
+        assertThat(tv.effects).containsExactly(
+            Effect.SendPairResult(ok = false, pairingToken = null, attemptsLeft = attemptsLeft),
+        )
+    }
+
+    @When("an unpaired sender says HELLO right away")
+    fun unpairedHelloRightAway() {
+        helloFrom(UNPAIRED, tv.now)
+    }
+
+    @When("that pairing window fails as well")
+    fun thatWindowFails() {
+        failCurrentWindow()
+    }
+
+    @When("that pairing window ends because {}")
+    fun thatWindowEnds(ending: String) {
+        val end = windowEndings[ending] ?: error("no step mapping for window ending '$ending'")
+        end(tv)
+        assertThat(nameOf(tv.state)).isEqualTo("advertising")
+    }
+
+    @When("it pairs with the correct PIN after {int} wrong PINs")
+    fun pairsAfterWrongPins(wrong: Int) {
+        repeat(wrong) { tv.confirmWrongPin() }
+        tv.confirmCorrectPin()
+        assertThat(nameOf(tv.state)).isEqualTo("connected")
+    }
+
+    @Then("pairing is refused")
+    fun pairingRefused() {
+        assertThat(nameOf(tv.state)).isEqualTo("advertising")
+        assertThat(tv.effects).containsExactly(Effect.SendBye(ByeReason.PAIRING_FAILED), Effect.CloseConnection)
+        assertThat(tv.pinOnScreen).isNull()
+    }
+
+    @Then("pairing is offered")
+    fun pairingOffered() {
+        assertThat(nameOf(tv.state)).isEqualTo("showingPin")
+        val ack = tv.effects.filterIsInstance<Effect.SendHelloAck>().single()
+        assertThat(ack.status).isEqualTo(HelloStatus.PAIRING_REQUIRED)
+        assertThat(tv.pinOnScreen).matches("[0-9]{4}")
+    }
+
+    @Then("the sender is connected without a PIN")
+    fun connectedWithoutPin() {
+        assertThat(nameOf(tv.state)).isEqualTo("connected")
+        assertThat(tv.effects).containsExactly(Effect.SendHelloAck(HelloStatus.OK, SessionHarness.IDENTITY))
+        assertThat(tv.pinOnScreen).isNull()
+    }
+
+    /** Probes both sides of the lock's end: refused exactly at [lockMs], offered 1 ms later. */
+    @Then("pairing stays locked for {long} ms after the last failure")
+    fun pairingLockedFor(lockMs: Long) {
+        helloFrom(UNPAIRED, lastFailureAt + lockMs)
+        pairingRefused()
+        helloFrom(UNPAIRED, lastFailureAt + lockMs + 1)
+        pairingOffered()
+    }
+
+    /** A fresh connection from [sender] at [at], then its HELLO. */
+    private fun helloFrom(sender: String, at: Long) {
+        tv.connect(at)
+        when (sender) {
+            UNPAIRED -> tv.helloUnknown(at)
+            "a paired sender with its valid pairingToken" -> tv.helloKnown(at)
+            "a paired sender with a wrong pairingToken" -> tv.hello(SessionHarness.KNOWN_SENDER, "not-the-issued-token", at = at)
+            "a sender speaking another protocol version" ->
+                tv.hello(SessionHarness.KNOWN_SENDER, SessionHarness.KNOWN_TOKEN, version = 2, at = at)
+            else -> error("unknown sender '$sender'")
+        }
+    }
+
+    /** Spends what is left of the window on screen (3 attempts at most) on wrong PINs, until it fails. */
+    private fun failCurrentWindow() {
+        repeat(3) { if (tv.state is SessionState.ShowingPin) tv.confirmWrongPin() }
+        assertThat(tv.effects).contains(Effect.SendBye(ByeReason.PAIRING_FAILED))
+        lastFailureAt = tv.now
     }
 
     // ---- Then ----
@@ -181,6 +316,17 @@ class ReceiverSessionSteps {
         assertThat(tv.clients[name]).isEqualTo(Client.HUNG_UP)
     }
 
+    @Then("the old session ends without a BYE: {}")
+    fun oldSessionEnds(undone: String) {
+        val teardown = sessionEndings[undone] ?: error("no step mapping for '$undone'")
+        assertThat(tv.effects).containsExactlyElementsOf(teardown + Effect.CloseConnection + Effect.AdmitParkedClient)
+    }
+
+    @Then("no error is shown")
+    fun noErrorShown() {
+        assertThat(tv.notice).isNull()
+    }
+
     @Then("the session still serves sender A")
     fun sessionStillServesSenderA() {
         assertThat((tv.state as SessionState.Connected).senderId).isEqualTo(SessionHarness.KNOWN_SENDER)
@@ -194,6 +340,21 @@ class ReceiverSessionSteps {
     @Then("no PING is sent")
     fun noPingSent() {
         assertThat(tv.keepaliveSent).noneMatch { it.startsWith("PING ") }
+    }
+
+    @Then("a RECEIVER_REPORT is sent")
+    fun aReportSent() {
+        assertThat(tv.effects).contains(Effect.SendReceiverReport)
+    }
+
+    @Then("no RECEIVER_REPORT is sent")
+    fun noReportSent() {
+        assertThat(tv.effects).doesNotContain(Effect.SendReceiverReport)
+    }
+
+    @Then("a KEYFRAME_REQUEST is sent")
+    fun aKeyframeRequestSent() {
+        assertThat(tv.effects).containsExactly(Effect.SendKeyframeRequest)
     }
 
     @Then("PONG with t {long} is sent")
@@ -224,6 +385,25 @@ class ReceiverSessionSteps {
     }
 
     private companion object {
+        const val MINUTE_MS = 60_000L
+        const val UNPAIRED = "an unpaired sender"
+
+        /** PIN_WAIT_TIMEOUT_MS + 1: the first tick after the 120 s PIN wait. */
+        const val PIN_WAIT_EXPIRED_MS = 120_001L
+
+        val sessionEndings: Map<String, List<Effect>> = mapOf(
+            "its connection is closed" to emptyList(),
+            "its media is stopped and its connection closed" to listOf(Effect.StopMedia),
+            "its PIN is hidden and its connection closed" to listOf(Effect.HidePin),
+        )
+
+        val windowEndings: Map<String, (SessionHarness) -> Unit> = mapOf(
+            "the PIN wait times out" to { it.tick(it.now + PIN_WAIT_EXPIRED_MS) },
+            "the sender says BYE" to { it.bye(ByeReason.USER) },
+            "the sender disconnects" to { it.on(SessionEvent.Disconnected) },
+            "the sender sends a malformed frame" to { it.on(SessionEvent.ProtocolErrorReceived) },
+        )
+
         val events: Map<String, (SessionHarness) -> Unit> = mapOf(
             "a client connects" to { it.connect() },
             "HELLO with a known pairingToken is received" to { it.helloKnown() },
@@ -235,6 +415,7 @@ class ReceiverSessionSteps {
             "BYE with reason user is received" to { it.bye(ByeReason.USER) },
             "the sender disconnects" to { it.on(SessionEvent.Disconnected) },
             "a malformed frame is received" to { it.on(SessionEvent.ProtocolErrorReceived) },
+            "the video path asks for a keyframe" to { it.on(SessionEvent.KeyframeRequested) },
             "an unknown message type is received" to { it.on(SessionEvent.UnknownMessageReceived) },
         )
 
@@ -292,6 +473,24 @@ class ReceiverSessionSteps {
                     Effect.SendBye(ByeReason.TIMEOUT),
                     Effect.CloseConnection,
                 )
+            },
+            // The goodbye comes after the teardown and is the last frame before the close.
+            "BYE with reason user is sent" to { tv ->
+                assertThat(tv.effects).containsExactly(Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
+            },
+            "BYE with reason user is sent, PIN is hidden" to { tv ->
+                assertThat(tv.effects).containsExactly(Effect.HidePin, Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
+            },
+            "BYE with reason user is sent, media stopped, a waiting sender let in" to { tv ->
+                assertThat(tv.effects).containsExactly(
+                    Effect.StopMedia,
+                    Effect.SendBye(ByeReason.USER),
+                    Effect.CloseConnection,
+                    Effect.AdmitParkedClient,
+                )
+            },
+            "BYE with reason user is sent, media stopped" to { tv ->
+                assertThat(tv.effects).containsExactly(Effect.StopMedia, Effect.SendBye(ByeReason.USER), Effect.CloseConnection)
             },
             "BYE with reason protocol_error is sent" to { tv ->
                 assertThat(tv.effects).contains(

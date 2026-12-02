@@ -79,10 +79,10 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
         (.keyframeRequest(EmptyPayload()), .keyframeRequestReceived),
         (
             .receiverReport(ReceiverReportPayload(received: 100, lost: 2, lateFrames: 1, jitterMs: 4, decodeMs: 7)),
-            .receiverReportReceived(ReceiverReport(received: 100, lost: 2, lateFrames: 1))
+            .receiverReportReceived(ReceiverReport(received: 100, lost: 2, lateFrames: 1, jitterMs: 4, decodeMs: 7))
         ),
         (.ping(PingPayload(t: 123_456)), .pingReceived(t: 123_456)),
-        (.pong(PongPayload(t: 5)), .frameReceived),
+        (.pong(PongPayload(t: 5)), .pongReceived(t: 5)),
         (.unknown(type: 0x55, payload: Data("{}".utf8)), .unknownMessageReceived),
     ])
     func receiverMessagesMapToSessionEvents(message: ControlMessage, expected: SenderEvent) {
@@ -101,7 +101,7 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
         #expect(SenderWireMapping.event(for: .received(.bye(ByePayload(reason: reason)))) == .byeReceived(expected))
     }
 
-    /// Sender-to-receiver types coming back are not defined by docs/protocol.md; like PONG they
+    /// Sender-to-receiver types coming back are not defined by docs/protocol.md; they
     /// only prove the receiver is alive.
     @Test(arguments: [
         ControlMessage.hello(HelloPayload(protocolVersion: 1, deviceId: "x", deviceName: "x")),
@@ -119,7 +119,18 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
     func helloCarriesIdentityAndToken(token: String?) {
         let effect = SenderEffect.sendHello(HelloRequest(protocolVersion: 1, deviceId: "mac-1", deviceName: "Mac", pairingToken: token))
 
-        #expect(SenderWireMapping.message(for: effect) == .hello(HelloPayload(protocolVersion: 1, deviceId: "mac-1", deviceName: "Mac", pairingToken: token)))
+        #expect(SenderWireMapping.message(for: effect) == .hello(HelloPayload(
+            protocolVersion: 1, deviceId: "mac-1", deviceName: "Mac", pairingToken: token, intent: .user)))
+    }
+
+    /// ADR-007: the TV comes to the foreground only for `user`; a retry says `reconnect`.
+    @Test(arguments: [(CastDomain.HelloIntent.user, CastProtocol.HelloIntent.user), (.reconnect, .reconnect)])
+    func helloSaysWhyItIsSent(intent: CastDomain.HelloIntent, wire: CastProtocol.HelloIntent) {
+        let effect = SenderEffect.sendHello(
+            HelloRequest(protocolVersion: 1, deviceId: "mac-1", deviceName: "Mac", pairingToken: "tok", intent: intent))
+
+        guard case .hello(let hello)? = SenderWireMapping.message(for: effect) else { Issue.record("not a HELLO"); return }
+        #expect(hello.intent == wire)
     }
 
     @Test(arguments: [
@@ -127,6 +138,7 @@ private let wireVideo = VideoConfig(codec: "h264", width: 1920, height: 1080, fp
         (.sendPing(t: 9_000_000_000), .ping(PingPayload(t: 9_000_000_000))),
         (.sendPong(t: 17), .pong(PongPayload(t: 17))),
         (.sendStreamReconfigure(video), .streamReconfigure(wireVideo)),
+        (.sendStreamStop, .streamStop(EmptyPayload())),
         (.sendStreamStart(StreamStart(video: video, audio: nil)), .streamStart(StreamStartPayload(video: wireVideo, audio: nil))),
         (
             .sendStreamStart(StreamStart(video: video, audio: CastDomain.AudioConfig(codec: "pcm", sampleRate: 48_000, channels: 2))),

@@ -22,6 +22,7 @@ public enum SenderWireMapping {
         case .sendPairConfirm(let proof): return .pairConfirm(PairConfirmPayload(proof: proof))
         case .sendStreamStart(let start): return .streamStart(payload(start))
         case .sendStreamReconfigure(let video): return .streamReconfigure(payload(video))
+        case .sendStreamStop: return .streamStop(EmptyPayload())
         case .sendBye(let reason): return .bye(ByePayload(reason: wire(reason)))
         case .sendPing(let t): return .ping(PingPayload(t: Int(t)))
         case .sendPong(let t): return .pong(PongPayload(t: Int(t)))
@@ -35,6 +36,7 @@ public enum SenderWireMapping {
         case .pairResult(let result): return .pairResultReceived(domain(result))
         case .bye(let bye): return .byeReceived(domain(bye.reason))
         case .ping(let ping): return .pingReceived(t: Int64(ping.t))
+        case .pong(let pong): return .pongReceived(t: Int64(pong.t))
         case .unknown: return .unknownMessageReceived
         default: return streamEvent(for: message)
         }
@@ -77,7 +79,9 @@ public enum SenderWireMapping {
     }
 
     private static func domain(_ report: ReceiverReportPayload) -> ReceiverReport {
-        ReceiverReport(received: report.received, lost: report.lost, lateFrames: report.lateFrames)
+        ReceiverReport(
+            received: report.received, lost: report.lost, lateFrames: report.lateFrames,
+            jitterMs: report.jitterMs, decodeMs: report.decodeMs)
     }
 
     private static func domain(_ reason: CastProtocol.ByeReason) -> CastDomain.ByeReason {
@@ -107,8 +111,16 @@ public enum SenderWireMapping {
             protocolVersion: hello.protocolVersion,
             deviceId: hello.deviceId,
             deviceName: hello.deviceName,
-            pairingToken: hello.pairingToken
+            pairingToken: hello.pairingToken,
+            intent: wire(hello.intent)
         )
+    }
+
+    private static func wire(_ intent: CastDomain.HelloIntent) -> CastProtocol.HelloIntent {
+        switch intent {
+        case .user: return .user
+        case .reconnect: return .reconnect
+        }
     }
 
     private static func payload(_ start: StreamStart) -> StreamStartPayload {

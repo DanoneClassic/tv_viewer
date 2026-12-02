@@ -31,6 +31,31 @@ private let lowerVideo = StreamConfig(
         #expect(harness.label == "ready")
     }
 
+    /// Changed settings stop the running stream and keep the session, so a new stream can be planned on the same link.
+    @Test func aRestartRequestStopsMirroringAndTellsTheReceiverButKeepsTheSession() throws {
+        var harness = SessionHarness()
+        try harness.drive(to: "streaming")
+
+        let effects = harness.send(.restartStreamRequested)
+
+        #expect(effects == [.stopMirroring, .sendStreamStop])
+        #expect(harness.label == "ready")
+    }
+
+    /// The plan's crop/stretch choice stays with the stream when its bitrate or size is reconfigured.
+    @Test func aReconfiguredStreamKeepsItsScreenFit() throws {
+        var harness = SessionHarness()
+        try harness.drive(to: "ready")
+        let cropped = StreamStart(video: Fixture.config.video, audio: Fixture.config.audio, fit: .crop)
+        _ = harness.send(.startRequested(cropped))
+
+        _ = harness.send(.reconfigureRequested(lowerVideo))
+        let started = harness.send(.streamStartedReceived(mediaPort: 47_801))
+
+        let reconfigured = StreamStart(video: lowerVideo, audio: Fixture.config.audio, fit: .crop)
+        #expect(started == [.startMirroring(reconfigured, mediaPort: 47_801)])
+    }
+
     @Test func keyframeRequestForcesAnIdrWhileStreaming() throws {
         var harness = SessionHarness()
         try harness.drive(to: "streaming")
@@ -50,6 +75,7 @@ private let lowerVideo = StreamConfig(
         .receiverReportReceived(report),
         .reconfigureRequested(lowerVideo),
         .streamStopReceived,
+        .restartStreamRequested,
     ])
     func streamOnlyEventsAreIgnoredWhenNotStreaming(event: SenderEvent) throws {
         var harness = SessionHarness()
@@ -81,6 +107,18 @@ private let lowerVideo = StreamConfig(
 
         #expect(harness.label == "failed(mirroring)")
         #expect(effects == [.stopMirroring, .sendBye(.protocolError), .closeConnection, .reportFailure(.mirroring)])
+    }
+
+    /// A stream that cannot even be planned (no common codec, no display to capture) fails a
+    /// connected session before STREAM_START, so the user sees why nothing is mirrored.
+    @Test func aMirroringFailureBeforeTheStreamEndsTheConnectedSession() throws {
+        var harness = SessionHarness()
+        try harness.drive(to: "ready")
+
+        let effects = harness.send(.mirroringFailed)
+
+        #expect(harness.label == "failed(mirroring)")
+        #expect(effects == [.sendBye(.protocolError), .closeConnection, .reportFailure(.mirroring)])
     }
 
     /// The pairing already succeeded on the TV; an unsaved token only means pairing again next time.

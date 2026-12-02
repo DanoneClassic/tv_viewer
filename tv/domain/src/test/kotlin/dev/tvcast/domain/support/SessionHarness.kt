@@ -4,11 +4,15 @@ import dev.tvcast.domain.AudioConfig
 import dev.tvcast.domain.ByeReason
 import dev.tvcast.domain.DisplayMode
 import dev.tvcast.domain.Effect
+import dev.tvcast.domain.HelloIntent
 import dev.tvcast.domain.Nonce
 import dev.tvcast.domain.NonceGenerator
+import dev.tvcast.domain.PairingBackoff
 import dev.tvcast.domain.PairingVerifier
 import dev.tvcast.domain.PinGenerator
 import dev.tvcast.domain.ReceiverIdentity
+import dev.tvcast.domain.ReceiverNotice
+import dev.tvcast.domain.ReceiverPresence
 import dev.tvcast.domain.ReceiverSession
 import dev.tvcast.domain.SessionEvent
 import dev.tvcast.domain.SessionState
@@ -31,10 +35,13 @@ class SessionHarness(
     identity: ReceiverIdentity = IDENTITY,
     /** The UDP port the (pretend) media receiver listens on once started. */
     private val mediaPort: Int = MEDIA_PORT,
-    /** Adapters that throw: the harness then answers with the matching failure event. */
-    private val failing: Set<Adapter> = emptySet(),
+    /**
+     * Adapters that throw (or, for [Adapter.FOREGROUND], may not bring the app forward): the harness
+     * then answers with the matching failure event.
+     */
+    var failing: Set<Adapter> = emptySet(),
 ) {
-    enum class Adapter { MEDIA_START, MEDIA_STOP, TRUST_STORE }
+    enum class Adapter { MEDIA_START, MEDIA_STOP, TRUST_STORE, FOREGROUND }
 
     private val verifier = PairingVerifier(JcaHmacSha256())
     private val random = ScriptedRandomSource(pinDraw, firstByte = 0)
@@ -52,6 +59,25 @@ class SessionHarness(
     var effects: List<Effect> = emptyList()
         private set
     var now: Long = 0
+        private set
+
+    /** The receiver-wide pairing back-off, kept across sessions the way the control server keeps it. */
+    var backoff: PairingBackoff = PairingBackoff()
+        private set
+
+    /**
+     * Whether the TV app is shown (ADR-007), kept across sessions the way the control server keeps it.
+     * A harness starts shown, as every receiver did before ADR-007.
+     */
+    var presence: ReceiverPresence = ReceiverPresence.SHOWN
+        private set
+
+    /** How often the session asked to bring the app to the foreground. */
+    var broughtForward: Int = 0
+        private set
+
+    /** What the TV tells the user about the most recent event's chain (an error, say), or null. */
+    var notice: ReceiverNotice? = null
         private set
 
     /** The PIN currently displayed on the TV, or null. */
@@ -92,13 +118,18 @@ class SessionHarness(
     fun on(event: SessionEvent, at: Long = now): SessionHarness {
         now = at
         val chain = mutableListOf<Effect>()
+        var told: ReceiverNotice? = null
         var next: SessionEvent? = event
         while (next != null) {
-            val transition = session.transition(state, next, at)
+            val transition = session.transition(state, next, at, backoff, presence)
             state = transition.state
+            backoff = transition.backoff
+            presence = transition.presence
+            transition.notice?.let { told = it }
             next = performUntilAnswered(transition.effects, chain)
         }
         effects = chain
+        notice = told
         return this
     }
 
@@ -117,6 +148,7 @@ class SessionHarness(
             Effect.StopMedia -> return stopMedia()
             is Effect.StoreTrust -> return storeTrust(effect)
             Effect.AdmitParkedClient -> return admitParked()
+            Effect.BringToForeground -> return bringToForeground()
             else -> Unit
         }
         when (effect) {
@@ -141,6 +173,11 @@ class SessionHarness(
         if (Adapter.MEDIA_START in failing) return SessionEvent.MediaStartFailed
         mediaRunningWith = effect.config
         return SessionEvent.MediaStarted(mediaPort)
+    }
+
+    private fun bringToForeground(): SessionEvent? {
+        broughtForward++
+        return if (Adapter.FOREGROUND in failing) SessionEvent.ForegroundUnavailable else null
     }
 
     private fun stopMedia(): SessionEvent? {
@@ -191,6 +228,16 @@ class SessionHarness(
         at: Long = now,
     ) = on(SessionEvent.HelloReceived(version, senderId, name, token), at)
 
+    /** A HELLO that says why the sender connects (ADR-007). */
+    fun helloWithIntent(senderId: String, token: String?, intent: HelloIntent, at: Long = now) =
+        on(SessionEvent.HelloReceived(1, senderId, "Test Mac", token, intent), at)
+
+    /** The TV app is shown (Android onStart) at [at]. */
+    fun show(at: Long = now) = on(SessionEvent.ReceiverShown, at)
+
+    /** The TV app is no longer shown (Home, another app) at [at]. */
+    fun hide(at: Long = now) = on(SessionEvent.ReceiverHidden, at)
+
     fun helloKnown(at: Long = now) = hello(KNOWN_SENDER, KNOWN_TOKEN, at = at)
 
     fun helloUnknown(at: Long = now) = hello(NEW_SENDER, null, at = at)
@@ -222,6 +269,17 @@ class SessionHarness(
 
     fun stop(at: Long = now) = on(SessionEvent.ReceiverStopped, at)
 
+    /** The waiting sender's first frame, read while it waits, is a HELLO from [senderId] (T8.8). */
+    fun parkedHello(senderId: String, at: Long = now) = on(SessionEvent.ParkedHelloRead(senderId), at)
+
+    /** Who the active session serves; a session still waiting for HELLO is taken to be [KNOWN_SENDER]'s. */
+    fun activeSender(): String = when (val current = state) {
+        is SessionState.ShowingPin -> current.senderId
+        is SessionState.Connected -> current.senderId
+        is SessionState.Streaming -> current.senderId
+        else -> KNOWN_SENDER
+    }
+
     // ---- reach a named state through real protocol steps ----
 
     fun toHandshaking(at: Long = 0) = connect(at)
@@ -238,6 +296,7 @@ class SessionHarness(
         "showingPin" -> toShowingPin(at)
         "connected" -> toConnected(at)
         "streaming" -> toStreaming(at)
+        "awaitingForeground" -> hide(at).connect(at).helloKnown(at)
         else -> error("unknown state name '$name'")
     }
 
@@ -270,6 +329,7 @@ class SessionHarness(
             is SessionState.ShowingPin -> "showingPin"
             is SessionState.Connected -> "connected"
             is SessionState.Streaming -> "streaming"
+            is SessionState.AwaitingForeground -> "awaitingForeground"
         }
     }
 }

@@ -17,7 +17,7 @@ BASE    ?= main
 CHANGED_OUT ?= reports/changed.json
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate gate-changed \
-        tasks tasks-check next brief verdict merge-task mac-app tv-apk emu-up emu-link tv-install interop
+        tasks tasks-check next brief verdict merge-task mac-app mac-dmg tv-apk tv-release release emu-up emu-link tv-install interop measure-mac
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
@@ -26,7 +26,7 @@ test-tools:
 	@$(QUIET) --name test-tools --parser pytest -- $(PY) -m pytest -q tools
 
 test-mac:
-	@if [ -f mac/Package.swift ]; then $(QUIET) --name test-mac --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests; else echo "mac/: no package yet"; fi
+	@if [ -f mac/Package.swift ]; then $(QUIET) --name test-mac --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests --skip CastMeasurementTests; else echo "mac/: no package yet"; fi
 
 test-tv:
 	@if [ -x tv/gradlew ]; then $(QUIET) --name test-tv --parser gradle --junit-glob 'tv/*/build/test-results/test/*.xml' -- $(GRADLE_Q) test; else echo "tv/: no gradle project yet"; fi
@@ -54,7 +54,7 @@ crap: crap-mac crap-tv
 
 crap-mac:
 	@if [ -f mac/Package.swift ]; then \
-	  $(QUIET) --name crap-mac-test --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests && \
+	  $(QUIET) --name crap-mac-test --parser swift -- swift test -q --package-path mac --enable-code-coverage --skip CastInteropTests --skip CastMeasurementTests && \
 	  $(PY) -m tools.crap swift --package mac --out reports/crap/mac ; \
 	else echo "mac/: skip"; fi
 
@@ -102,8 +102,26 @@ merge-task:
 mac-app:
 	mac/scripts/bundle.sh
 
+## VERSION=x.y.z stamps the app and names the dmg. Needs macOS (swift, codesign, hdiutil).
+mac-dmg: mac-app
+	mac/scripts/dmg.sh
+
 tv-apk:
 	$(GRADLE) :app:assembleDebug
+
+## Release APK: signed with TVCAST_KEYSTORE* env vars (see README), debug-signed when unset.
+tv-release:
+	$(GRADLE) :app:assembleRelease
+	@ls -1 tv/app/build/outputs/apk/release/*.apk
+
+## Both installers for one version, collected in dist/ (git-ignored).
+VERSION ?= 1.0.0
+release: export VERSION := $(VERSION)
+release: mac-dmg tv-release
+	@mkdir -p dist
+	cp build/TVCast-$(VERSION).dmg dist/
+	cp tv/app/build/outputs/apk/release/app-release.apk dist/TVCast-tv-$(VERSION).apk
+	@ls -1 dist/*$(VERSION)*
 
 emu-up:
 	tools/emulator/emu-up.sh
@@ -117,3 +135,7 @@ tv-install:
 ## Needs a JVM and the Mac keychain; the interop tests are skipped from `make test` (they fail without the CLI).
 interop:
 	tools/interop/run.sh
+
+## Hardware encoder measurements (VideoToolbox); they report sizes and are skipped from `make test`.
+measure-mac:
+	swift test --package-path mac --filter CastMeasurementTests

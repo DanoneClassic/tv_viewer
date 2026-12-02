@@ -47,6 +47,15 @@ class FrameReassemblerTest {
     }
 
     @Test
+    fun `a completed frame carries the arrival time of its last fragment`() {
+        reassembler.accept(packet(7, index = 0, count = 2), nowMs = 10)
+
+        val frame = reassembler.accept(packet(7, index = 1, count = 2), nowMs = 25).completed!!
+
+        assertThat(frame.arrivedAtMs).isEqualTo(25)
+    }
+
+    @Test
     fun `a P-frame is not reported as a keyframe`() {
         val frame = reassembler.accept(packet(7, index = 0, count = 1), nowMs = 0).completed!!
 

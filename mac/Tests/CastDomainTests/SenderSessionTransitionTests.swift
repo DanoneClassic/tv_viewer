@@ -39,6 +39,9 @@ private let specEffects: [String: [SenderEffect]] = [
     "stop is requested by the user => the control connection is closed":
         [.stopMirroring, .sendBye(.user), .closeConnection],
     "BYE with reason user is received => the control connection is closed": [.stopMirroring, .closeConnection],
+    // ADR-007: the TV app is not open and could not come forward.
+    "BYE with reason user is received => the connection is closed, an error is shown":
+        [.closeConnection, .reportFailure(.tvAppNotOpen)],
     "BYE with reason protocol_error is received => the control connection is closed":
         [.stopMirroring, .closeConnection, .reportFailure(.protocolError)],
 ]

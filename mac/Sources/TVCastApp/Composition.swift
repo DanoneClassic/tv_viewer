@@ -10,7 +10,20 @@ enum Composition {
     /// Session timers (handshake timeout, PING, heartbeat) are driven by this tick.
     private static let tickInterval = Duration.milliseconds(500)
 
-    static func makeViewModel() -> MenuBarViewModel {
+    /// What the menu bar window shows: the connection and the settings.
+    struct Models {
+        let menu: MenuBarViewModel
+        let settings: SettingsViewModel
+        /// Puts the Mac display mode back on quit (T8.7).
+        let displayMatch: DisplayModeMatcher
+    }
+
+    static func makeModels() -> Models {
+        let settings = StreamSettings(store: UserDefaultsPreferencesStore())
+        let displays = SystemDisplayList()
+        // One object answers both "what size is the stream planned from" and "what is captured".
+        let display = PreferredCaptureDisplay(settings: settings, displays: displays)
+        let displayMatch = DisplayModeMatcher(modes: CGDisplayModes(), displayId: { display.displayIdToSwitch() })
         let keychain = KeychainTrustStore()
         let session = SenderSession(
             identity: SenderIdentity(
@@ -22,11 +35,30 @@ enum Composition {
             proofSigner: HMACPairingProofSigner(),
             clock: SystemClock()
         )
-        let driver = SessionDriver(session: session, connector: NWControlConnector(), trustSaver: keychain)
+        let driver = SessionDriver(
+            session: session,
+            connector: NWControlConnector(),
+            trustSaver: keychain,
+            mirroring: MacMirroringFactory(display: display),
+            // docs/protocol.md §5.2: lowLatency is the default profile until the user picks another.
+            autoStart: StreamAutoStart(settings: settings, display: display, matcher: displayMatch),
+            power: WorkspacePowerEvents(),
+            network: PathMonitorEvents(),
+            log: OSLogSessionLog(),
+            activity: ProcessActivityAssertion(),
+            displayMatch: displayMatch)
         let viewModel = MenuBarViewModel(browser: BonjourDeviceBrowser(), driver: driver)
         viewModel.start()
+        if let target = LaunchOptions(arguments: ProcessInfo.processInfo.arguments).connectTarget {
+            viewModel.connectManually(target)
+        }
         Task { await tick(driver) }
-        return viewModel
+        return Models(
+            menu: viewModel,
+            settings: SettingsViewModel(
+                settings: settings, displays: displays, launchAtLogin: SMAppLaunchAtLogin(),
+                streamSettingChanged: { driver.submit(.restartStreamRequested) }),
+            displayMatch: displayMatch)
     }
 
     private static func tick(_ driver: SessionDriver) async {

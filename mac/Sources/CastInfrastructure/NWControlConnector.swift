@@ -30,6 +30,10 @@ private struct NWControlConnection: ControlConnection {
         try await channel.send(message)
     }
 
+    func resolvedPeer() -> PeerAddress? {
+        channel.resolvedPeer()
+    }
+
     func close() {
         channel.close()
     }

@@ -7,6 +7,8 @@ class ReassembledFrame(
     val isCodecConfig: Boolean,
     val timestamp: Long,
     val data: ByteArray,
+    /** Monotonic ms at which the frame's last fragment arrived; the start of its receive-to-render time. */
+    val arrivedAtMs: Long = 0,
 )
 
 /**
@@ -35,8 +37,9 @@ data class ReassemblyOutcome(
  * a frame is never held back for an older one. frameIds are compared with
  * u32 serial-number arithmetic, so the frame after 2^32 - 1 is 0.
  *
- * An incomplete frame whose first fragment arrived more than [staleLimitMs]
- * ago is discarded as stale ([expireStale], also run on every [accept]).
+ * An incomplete frame whose last fragment arrived more than [staleLimitMs]
+ * ago is discarded as stale (a large keyframe may take longer than that to
+ * arrive in total, so the clock restarts at every fragment) ([expireStale], also run on every [accept]).
  *
  * Time is passed in as monotonic milliseconds; nothing here reads a clock.
  *
@@ -62,26 +65,27 @@ class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) 
         val header = packet.header
         if (!isAfterFloor(header.frameId)) return nothingCompleted(stale)
         val frame = pending.getOrPut(header.frameId) { PendingFrame(header, nowMs) }
+        frame.lastArrivalMs = nowMs
         if (!frame.add(header, packet.payload)) return nothingCompleted(stale)
-        return complete(frame, stale)
+        return complete(frame, stale, nowMs)
     }
 
     /** Discards incomplete frames older than the stale limit at [nowMs]; returns their frameIds. */
     fun expireStale(nowMs: Long): List<Long> {
-        val stale = pending.values.filter { nowMs - it.firstArrivalMs > staleLimitMs }.map { it.first.frameId }
+        val stale = pending.values.filter { nowMs - it.lastArrivalMs > staleLimitMs }.map { it.first.frameId }
         stale.forEach { discard(it) }
         staleFrames += stale.size
         return stale
     }
 
-    private fun complete(frame: PendingFrame, stale: List<Long>): ReassemblyOutcome {
+    private fun complete(frame: PendingFrame, stale: List<Long>, arrivedAtMs: Long): ReassemblyOutcome {
         val frameId = frame.first.frameId
         val late = pending.keys.filter { isNewer(frameId, than = it) }
         late.forEach(pending::remove)
         lateFrames += late.size
         val missingBefore = floor?.let { frameId != (it + 1) and U32_MASK } ?: false
         discard(frameId)
-        return ReassemblyOutcome(frame.toFrame(), stale + late, missingBefore)
+        return ReassemblyOutcome(frame.toFrame(arrivedAtMs), stale + late, missingBefore)
     }
 
     /** Forgets [frameId] and ignores its fragments, and those of older frames, from now on. */
@@ -94,7 +98,7 @@ class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) 
 
     private fun nothingCompleted(stale: List<Long>) = ReassemblyOutcome(null, stale, framesMissingBefore = false)
 
-    private class PendingFrame(val first: MediaPacketHeader, val firstArrivalMs: Long) {
+    private class PendingFrame(val first: MediaPacketHeader, var lastArrivalMs: Long) {
         private val fragments: MutableMap<Int, ByteArray> = HashMap()
 
         /** Adds a fragment; returns true once the frame has every fragment. */
@@ -104,7 +108,7 @@ class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) 
             return fragments.size == first.fragmentCount
         }
 
-        fun toFrame(): ReassembledFrame {
+        fun toFrame(arrivedAtMs: Long): ReassembledFrame {
             // One allocation for the whole access unit: a 1080p keyframe can be
             // ~100 fragments, and this runs on the receive path.
             val data = ByteArray(fragments.values.sumOf { it.size })
@@ -114,7 +118,7 @@ class FrameReassembler(private val staleLimitMs: Long = DEFAULT_STALE_LIMIT_MS) 
                 payload.copyInto(data, offset)
                 offset += payload.size
             }
-            return ReassembledFrame(first.frameId, first.keyframe, first.codecConfig, first.timestamp, data)
+            return ReassembledFrame(first.frameId, first.keyframe, first.codecConfig, first.timestamp, data, arrivedAtMs)
         }
     }
 

@@ -7,9 +7,9 @@ struct StreamConfigNegotiationTests {
     private let tv = Resolution(width: 3840, height: 2160)
 
     @Test(arguments: [
-        (StreamProfile.lowLatency, 60, 12_000_000, 1662),
-        (StreamProfile.balanced, 60, 20_000_000, 1662),
-        (StreamProfile.quality, 30, 35_000_000, 3024),
+        (StreamProfile.lowLatency, 60, 12_000_000, 1920),
+        (StreamProfile.balanced, 60, 20_000_000, 1920),
+        (StreamProfile.quality, 30, 50_000_000, 3024),
     ])
     func profileDeterminesFpsAndBitrateCeiling(profile: StreamProfile, fps: Int, maxBitrate: Int, width: Int) throws {
         let config = try StreamConfigNegotiator.negotiate(
@@ -17,17 +17,17 @@ struct StreamConfigNegotiationTests {
 
         #expect(config.fps == fps)
         #expect(config.maxBitrate == maxBitrate)
-        #expect(config.bitrate == maxBitrate)
+        #expect(config.bitrate == min(maxBitrate, 12_000_000))
         #expect(config.resolution.width == width)
         #expect(config.codec == "h264")
     }
 
     @Test(arguments: [
-        (Resolution(width: 1000, height: 2000), Resolution(width: 540, height: 1080)),
-        (Resolution(width: 4000, height: 800), Resolution(width: 1920, height: 384)),
+        (Resolution(width: 1000, height: 2000), Resolution(width: 1000, height: 562)),
+        (Resolution(width: 4000, height: 800), Resolution(width: 1422, height: 800)),
         (Resolution(width: 1920, height: 1080), Resolution(width: 1920, height: 1080)),
     ])
-    func exceedingOnlyOneLimitStillScalesDown(mac: Resolution, expected: Resolution) {
+    func theStreamKeepsTheTvAspectWhateverTheMacShape(mac: Resolution, expected: Resolution) {
         let result = StreamConfigNegotiator.resolution(
             tv: Resolution(width: 1920, height: 1080), mac: mac, profile: .lowLatency)
         #expect(result == expected)
