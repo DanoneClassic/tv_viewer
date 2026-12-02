@@ -9,6 +9,7 @@ REAL_PLIST = os.path.join(ROOT, "mac", "Resources", "Info.plist")
 VALID = {
     "CFBundleIdentifier": "dev.tvcast.mac",
     "CFBundleExecutable": "TVCast",
+    "CFBundleIconFile": "AppIcon",
     "CFBundleShortVersionString": "0.1.0",
     "LSUIElement": True,
     "NSLocalNetworkUsageDescription": "Finds TVs on your network.",
@@ -34,7 +35,7 @@ def test_valid_plist_is_accepted(tmp_path, capsys):
 
 def test_each_missing_key_is_reported_and_fails_the_gate(tmp_path, capsys):
     for key in ("LSUIElement", "NSLocalNetworkUsageDescription", "NSBonjourServices",
-                "NSScreenCaptureUsageDescription", "CFBundleIdentifier"):
+                "NSScreenCaptureUsageDescription", "CFBundleIdentifier", "CFBundleIconFile"):
         broken = {k: v for k, v in VALID.items() if k != key}
         assert main(["check-plist", write(tmp_path, broken)]) == 1
         assert key in capsys.readouterr().out
