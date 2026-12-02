@@ -5,7 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-1.0.0}"
 APP_DIR="$ROOT/build/TVCast.app"
 DMG_NAME="$(cd "$ROOT" && python3 -m tools.packaging dmg-name "$VERSION")"
 DMG="$ROOT/build/$DMG_NAME"

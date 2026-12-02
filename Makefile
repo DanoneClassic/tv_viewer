@@ -17,7 +17,7 @@ BASE    ?= main
 CHANGED_OUT ?= reports/changed.json
 
 .PHONY: test test-mac test-tv test-tools arch crap crap-mac crap-tv mutation mutation-mac mutation-tv gate gate-changed \
-        tasks tasks-check next brief verdict merge-task mac-app mac-dmg tv-apk tv-release emu-up emu-link tv-install interop measure-mac
+        tasks tasks-check next brief verdict merge-task mac-app mac-dmg tv-apk tv-release release emu-up emu-link tv-install interop measure-mac
 
 ## ---------- tests ----------
 test: test-tools test-mac test-tv
@@ -113,6 +113,15 @@ tv-apk:
 tv-release:
 	$(GRADLE) :app:assembleRelease
 	@ls -1 tv/app/build/outputs/apk/release/*.apk
+
+## Both installers for one version, collected in dist/ (git-ignored).
+VERSION ?= 1.0.0
+release: export VERSION := $(VERSION)
+release: mac-dmg tv-release
+	@mkdir -p dist
+	cp build/TVCast-$(VERSION).dmg dist/
+	cp tv/app/build/outputs/apk/release/app-release.apk dist/TVCast-tv-$(VERSION).apk
+	@ls -1 dist/*$(VERSION)*
 
 emu-up:
 	tools/emulator/emu-up.sh

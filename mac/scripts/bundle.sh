@@ -5,13 +5,13 @@
 # asks for the Keychain item again after each rebuild. For a stable signature create a local
 # self-signed "Code Signing" certificate in Keychain Access and run:
 #   SIGN_IDENTITY="TV Cast Local" make mac-app
-# VERSION (default 0.1.0) is stamped into CFBundleShortVersionString.
+# VERSION (default 1.0.0) is stamped into CFBundleShortVersionString.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-1.0.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 echo "Building TVCast app $VERSION (sign: $SIGN_IDENTITY)..."

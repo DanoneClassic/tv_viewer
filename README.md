@@ -22,9 +22,13 @@ only to devices on your local network.
 You need the toolchains from `CLAUDE.md` (Xcode command line tools, JDK 17, Android SDK).
 
 ```
-make mac-dmg VERSION=0.1.0   # build/TVCast-0.1.0.dmg (needs macOS: swift, codesign, hdiutil)
-make tv-release              # tv/app/build/outputs/apk/release/app-release.apk
+make release                 # both installers into dist/: TVCast-1.0.0.dmg and TVCast-tv-1.0.0.apk
+make mac-dmg VERSION=1.0.0   # only build/TVCast-1.0.0.dmg (needs macOS: swift, codesign, hdiutil)
+make tv-release              # only tv/app/build/outputs/apk/release/app-release.apk
 ```
+
+The icons (`mac/Resources/AppIcon.icns`, the TV launcher layers and banner) are committed. To change
+the artwork edit `tools/icons/render.py` and run it (needs Pillow).
 
 ### Mac signing
 
