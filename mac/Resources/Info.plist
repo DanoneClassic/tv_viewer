@@ -11,6 +11,8 @@
     </array>
     <key>CFBundleExecutable</key>
     <string>TVCast</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>dev.tvcast.mac</string>
     <key>CFBundleName</key>

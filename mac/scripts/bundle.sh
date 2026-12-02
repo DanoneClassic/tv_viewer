@@ -25,6 +25,8 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_PATH/TVCastApp" "$APP_DIR/Contents/MacOS/TVCast"
 # Localized strings (en is the development language; ru is the second)
 cp -R "$ROOT/mac/Resources/"*.lproj "$APP_DIR/Contents/Resources/"
+# Finder, the DMG window and the permission prompts show this icon (the menu bar keeps its SF Symbol).
+cp "$ROOT/mac/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/"
 
 PLIST="$APP_DIR/Contents/Info.plist"
 cp "$ROOT/mac/Resources/Info.plist" "$PLIST"

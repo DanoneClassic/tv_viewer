@@ -12,6 +12,7 @@ from typing import List, Optional, Sequence
 REQUIRED_STRINGS = (
     "CFBundleIdentifier",
     "CFBundleExecutable",
+    "CFBundleIconFile",
     "NSLocalNetworkUsageDescription",
     "NSScreenCaptureUsageDescription",
 )
